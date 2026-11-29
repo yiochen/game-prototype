@@ -2,6 +2,14 @@ extends Control
 
 const FloorPresentation = preload("res://scripts/floor_presentation.gd")
 const FloorBook = preload("res://scripts/floor_book.gd")
+## Room grid (#86): a plain stand-in screen until the real home screen (#88).
+const GridScreen = preload("res://scripts/grid/grid_screen.gd")
+const Cheats = preload("res://scripts/cheats.gd")
+const CheatMenu = preload("res://scripts/cheat_menu.gd")
+const GridRules = preload("res://scripts/grid/grid.gd")
+var grid_screen: GridScreen
+## Floating DEV menu, present only with the cheat flag on. Screens register providers.
+var cheat_menu: CheatMenu
 var floor_ui: FloorPresentation
 var show_floor_gallery := false
 const RecipePicker = preload("res://scripts/recipe_picker.gd")
@@ -269,6 +277,7 @@ func _ready() -> void:
 	workshop_ui.upgrade_requested.connect(_workshop_upgrade)
 	workshop_ui.close_requested.connect(_leave_workshop)
 	transition = SceneTransition.new(); add_child(transition)
+	_make_grid_screen()
 	expedition_ui.leave_with = func(from: Vector2, work: Callable): transition.play(from, work, func(): return _landmark_point("Submarine"))
 	staff_ui.tray_source=editor_ui
 	staff_ui.recipe_overlay=recipe_ui
@@ -291,6 +300,7 @@ func _ready() -> void:
 		_make_recovery()
 	performance_overlay = PerformanceOverlay.new()
 	add_child(performance_overlay)
+	_make_cheat_menu()
 	resized.connect(_layout)
 	_layout()
 	_refresh()
@@ -355,6 +365,55 @@ func _ready() -> void:
 	if not show_gallery and not show_editor_gallery:
 		_resume_restaurant()
 		save_now()
+
+## The grid is reached from the cheat menu (or --grid at launch) until #88 makes it the home screen.
+func _make_grid_screen() -> void:
+	grid_screen = GridScreen.new()
+	add_child(grid_screen)
+	grid_screen.command_requested.connect(_grid_command)
+	grid_screen.close_requested.connect(func():
+		grid_screen.hide()
+		_refresh()
+		world.grab_focus())
+	if "--grid" in OS.get_cmdline_user_args() and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+
+func _toggle_grid() -> void:
+	if grid_screen.visible: grid_screen.close_requested.emit()
+	else: _open_grid()
+
+func _open_grid() -> void:
+	if save_blocked or backgrounded or transition.busy: return
+	grid_screen.open(session.snapshot())
+
+func _grid_command(request: Dictionary) -> void:
+	if save_blocked or backgrounded: return
+	var result := dispatch(request)
+	if result.get("ok", false): audio.play_cue("click")
+	_refresh()
+	grid_screen.refresh(world.state)
+	grid_screen.result(result)
+
+func _layout_grid(area: Rect2, top_inset: float) -> void:
+	if grid_screen != null:
+		grid_screen.position = area.position + Vector2(0, top_inset)
+		grid_screen.size = Vector2(area.size.x, area.size.y - top_inset)
+	if cheat_menu != null: cheat_menu.layout(Rect2(area.position + Vector2(0, top_inset), Vector2(area.size.x, area.size.y - top_inset)))
+
+func _make_cheat_menu() -> void:
+	if not Cheats.enabled() or show_gallery or show_editor_gallery: return
+	cheat_menu = CheatMenu.new()
+	add_child(cheat_menu)
+	cheat_menu.register("game", func(): return [
+		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
+		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+	])
+	cheat_menu.register("grid", func():
+		if not grid_screen.visible: return []
+		var served: Array = world.state.get("grid", {}).get("served", {}).keys()
+		var entries := [{"section": "Room grid", "info": "Stands in for #87 serving dishes. Served: %s" % (", ".join(served) if not served.is_empty() else "none")}]
+		for dish in GridRules.CHEAT_DISHES:
+			entries.append({"section": "Room grid", "label": "Serve %s" % dish, "keep_open": true, "action": func(): _grid_command({"type": "grid_cheat_serve", "dish": dish})})
+		return entries)
 
 func make_button(text: String, icon_name: String, disabled := false) -> Button:
 	var button := Button.new()
@@ -585,6 +644,7 @@ func _layout_for_safe_top(top_inset: float) -> void:
 		expedition_ui.safe_top = maxf(top_inset, world.diagnostic_header_height)
 		expedition_ui.layout(scene_area)
 	if workshop_ui != null: workshop_ui.layout(scene_area, maxf(top_inset, world.diagnostic_header_height))
+	_layout_grid(scene_area, maxf(top_inset, world.diagnostic_header_height))
 	_layout_hud(area, unit)
 	_place_native_button(shop, Rect2(Vector2(area.position.x + (440 * unit if show_gallery else 34 * unit), area.position.y + (112 * unit if show_gallery else 145 * unit)), Vector2(224, 108) * unit), unit, 34, 48)
 	_place_native_button(edit, Rect2(Vector2(area.end.x-190*unit,area.position.y+32*unit),Vector2(166,100)*unit),unit,32,38)
@@ -682,6 +742,7 @@ func _refresh() -> void:
 		workshop_ui.interaction_blocked = save_blocked or backgrounded
 		workshop_ui.refresh(world.state)
 	if transition != null: transition.reduced_motion = world.reduced_motion
+	if grid_screen != null and grid_screen.visible: grid_screen.refresh(world.state)
 	world.prune_dish_flights()
 	if recipe_ui != null: recipe_ui.refresh(world.state)
 	odometer.reduced_motion = world.reduced_motion

@@ -1,0 +1,268 @@
+extends SceneTree
+## Room grid rules (#86), headless. Mirrors the in-scope cases of
+## tests/room-grid.test.js; cases that need ticking belong to #87 onward.
+## Rules run on a plain state ({coins, grid}); the last cases go through the
+## session's command and save boundary.
+const Grid = preload("res://scripts/grid/grid.gd")
+const Session = preload("res://scripts/session.gd")
+var count := 0
+var failures: Array[String] = []
+
+func check(value: bool, message: String) -> void:
+	count += 1
+	if not value: failures.append(message); printerr("FAIL: " + message)
+
+func ok(result: Dictionary, message: String) -> Dictionary:
+	check(result.get("ok", false), "%s (%s)" % [message, result.get("reason", "")])
+	return result
+
+func refused(result: Dictionary, reason: String, message: String) -> void:
+	check(not result.get("ok", true) and result.get("reason") == reason, "%s: expected %s, got %s" % [message, reason, result])
+
+func _initialize() -> void: call_deferred("run")
+
+func fresh(coins := 150, salt := 1) -> Dictionary:
+	return {"coins": coins, "grid": Grid.initial(salt)}
+
+func rich(salt := 3) -> Dictionary:
+	return fresh(1000000, salt)
+
+func clear_all(s: Dictionary, c: int, r: int) -> void:
+	while Grid.plot(s.grid, c, r).get("state") == "trash": ok(Grid.clear(s, c, r), "clear %d,%d" % [c, r])
+
+## Opens and builds a room, skipping the variety gate (gate cases check it on their own).
+func room(s: Dictionary, c: int, r: int, kind: String) -> void:
+	s.grid.opened = 0
+	ok(Grid.open(s, c, r, 0.0), "open %d,%d" % [c, r])
+	clear_all(s, c, r)
+	ok(Grid.build(s, c, r, kind), "build %s at %d,%d" % [kind, c, r])
+
+func run() -> void:
+	var B: Dictionary = Grid.definition()
+	var guest := Vector2i(int(B.start.guest[0]), int(B.start.guest[1]))
+	var dock := Vector2i(int(B.start.dock[0]), int(B.start.dock[1]))
+
+	# The game starts with one guest room and, beside it on the shore, a dock under trash.
+	var s := fresh()
+	check(Grid.plot(s.grid, guest.x, guest.y).kind == "guest", "start room is a guest room")
+	check(Grid.plot(s.grid, dock.x, dock.y).state == "trash", "the dock starts under trash")
+	check(guest.y == Grid.shore() and dock.y == Grid.shore(), "both on the shore")
+	check(Grid.distance(Grid.key(guest.x, guest.y), Grid.key(dock.x, dock.y)) == 1, "dock beside the start room")
+	check(s.grid.plots.size() == 2, "only two plots open")
+	check(Grid.plot(s.grid, guest.x, guest.y).outs.size() == Grid.shape(guest.x, guest.y).out, "start room has its outlets")
+
+	# Every plot has a fixed, authored count of inlets and outlets, known before it opens.
+	check(Grid.shape(2, 2) == {"in": int(B.plots[2][2][0]), "out": int(B.plots[2][2][1])}, "shape from content")
+	for p in [Vector2i(1, 3), Vector2i(2, 2)]:
+		check(Grid.shape(p.x, p.y).in >= 2 and Grid.shape(p.x, p.y).out >= 1, "plot beside the start room suits either kind: %s" % p)
+	var a := rich(1)
+	var b := rich(99)
+	room(a, 2, 2, "kitchen"); room(b, 2, 2, "kitchen")
+	check(Grid.plot(a.grid, 2, 2).outs.size() == Grid.plot(b.grid, 2, 2).outs.size(), "the same pier in every game")
+	check(not a.grid.plots["2,2"].has("shape"), "shape is never stored")
+
+	# Clearing the dock trash reveals the dock itself.
+	s = fresh()
+	var pieces: int = B.start.dock_trash.size()
+	for i in pieces - 1: check(ok(Grid.clear(s, dock.x, dock.y), "clear dock").left == pieces - 1 - i, "pieces left")
+	check(ok(Grid.clear(s, dock.x, dock.y), "last dock piece").revealed == "dock", "the last piece reveals the dock")
+	check(Grid.plot(s.grid, dock.x, dock.y).kind == "dock", "the dock is a room")
+	var trash_total := 0
+	for price in B.start.dock_trash: trash_total += int(price)
+	check(s.coins == 150 - trash_total, "clearing costs each piece's price")
+	refused(Grid.clear(s, dock.x, dock.y), "nothing_to_clear", "cleared dock")
+	s = fresh(10)
+	refused(Grid.clear(s, dock.x, dock.y), "cash", "too poor to clear")
+	check(s.grid.plots["%d,%d" % [dock.x, dock.y]].pieces.size() == pieces and s.coins == 10, "a refused clear changes nothing")
+
+	# A plot opens only beside one already open, and each one opened costs more.
+	s = rich()
+	refused(Grid.can_open(s, 0, 0, 0.0), "not_beside_open", "far plot")
+	refused(Grid.can_open(s, 5, 3, 0.0), "off_grid", "off the pier")
+	refused(Grid.can_open(s, guest.x, guest.y, 0.0), "already_open", "open plot")
+	var before: int = s.coins
+	check(ok(Grid.open(s, 2, 2, 0.0), "open 2,2").cost == int(B.open_prices[0]), "first price")
+	check(before - s.coins == int(B.open_prices[0]), "cash paid")
+	check(Grid.open_price(s.grid) == int(B.open_prices[1]), "the next costs more")
+	s.grid.opened = B.open_prices.size()
+	check(Grid.open_price(s.grid) == roundi(float(B.open_prices[-1]) * 1.4), "past the list, x1.4")
+	s = fresh(int(B.open_prices[0]) - 1)
+	refused(Grid.open(s, 2, 2, 0.0), "cash", "too poor to open")
+	check(s.grid.plots.size() == 2 and s.grid.opened == 0, "a refused open changes nothing")
+
+	# A new plot has 3-5 pieces of trash, each pricier the more plots are open.
+	for salt in range(1, 30):
+		s = rich(salt)
+		ok(Grid.open(s, 2, 2, 0.0), "open")
+		var n: int = Grid.plot(s.grid, 2, 2).pieces.size()
+		check(n >= int(B.trash.min) and n <= int(B.trash.max), "trash count %d" % n)
+		for piece in Grid.plot(s.grid, 2, 2).pieces:
+			check(int(piece.price) % 5 == 0 and int(piece.price) >= 15 and int(piece.price) <= 45, "first plot's trash price %d" % piece.price)
+	s = rich(5)
+	s.grid.opened = 10
+	s.grid.served = {"a": 0.0, "b": 0.0, "c": 0.0, "d": 0.0, "e": 0.0, "f": 0.0, "g": 0.0}
+	ok(Grid.open(s, 2, 2, 0.0), "open the eleventh")
+	var highest := 0
+	for piece in Grid.plot(s.grid, 2, 2).pieces: highest = maxi(highest, int(piece.price))
+	check(highest > 45, "later plots' trash costs more (%d)" % highest)
+	s = fresh()
+	s.coins = 1000
+	ok(Grid.open(s, 2, 2, 0.0), "open")
+	clear_all(s, 2, 2)
+	check(Grid.plot(s.grid, 2, 2) == {"state": "empty"}, "the last piece leaves bare floor")
+
+	# Only guest rooms and kitchens can be built, on any plot; there is just the one dock.
+	s = rich()
+	room(s, 2, 2, "kitchen")
+	s.grid.opened = 0
+	ok(Grid.open(s, 1, 3, 0.0), "open 1,3")
+	refused(Grid.can_build(s, 1, 3, "guest"), "not_empty", "build on trash")
+	clear_all(s, 1, 3)
+	refused(Grid.can_build(s, 1, 3, "dock"), "not_buildable", "build a dock")
+	ok(Grid.can_build(s, 1, 3, "guest"), "build a guest room")
+	refused(Grid.can_build(s, 2, 2, "guest"), "not_empty", "build on a room")
+	before = s.coins
+	ok(Grid.build(s, 1, 3, "guest"), "build")
+	check(before - s.coins == int(B.build.guest.price) and Grid.plot(s.grid, 1, 3).spent == int(B.build.guest.price), "build price paid and counted")
+	check(Grid.plot(s.grid, 1, 3).name == "Guest room 2" and Grid.plot(s.grid, 2, 2).name == "Kitchen 1", "rooms are numbered by kind")
+	s.grid.opened = 0
+	ok(Grid.open(s, 1, 2, 0.0), "open 1,2")
+	clear_all(s, 1, 2)
+	s.coins = int(B.build.kitchen.price) - 1
+	refused(Grid.build(s, 1, 2, "kitchen"), "cash", "too poor to build")
+	check(Grid.plot(s.grid, 1, 2).state == "empty", "a refused build changes nothing")
+
+	# Variety gates new plots: guest rooms on market plates alone cannot grow.
+	s = rich(2)
+	ok(Grid.open(s, 2, 2, 0.0), "the first plot needs no variety")
+	clear_all(s, 2, 2)
+	ok(Grid.build(s, 2, 2, "guest"), "a second guest room")
+	check(Grid.variety_now(s.grid, 600.0) == 0, "market plates don't count")
+	var gate := Grid.can_open(s, 1, 3, 600.0)
+	refused(gate, "needs_variety", "second plot without variety")
+	check(gate.get("needed") == 1 and gate.get("now") == 0, "the gate says what it needs")
+	Grid.record_served(s.grid, "nigiri", 590.0)
+	check(Grid.variety_now(s.grid, 600.0) == 1, "a dish being served counts")
+	ok(Grid.can_open(s, 1, 3, 600.0), "variety met")
+
+	# Variety is counted live: a dish no longer served stops counting.
+	var window := float(B.variety_window_seconds)
+	check(Grid.variety_now(s.grid, 590.0 + window) == 1, "counts through the window")
+	check(Grid.variety_now(s.grid, 590.0 + window + 1.0) == 0, "stops after it")
+	refused(Grid.can_open(s, 1, 3, 590.0 + window + 30.0), "needs_variety", "stale dish")
+	Grid.record_served(s.grid, "nigiri", 700.0)
+	Grid.record_served(s.grid, "nigiri", 701.0)
+	check(Grid.variety_now(s.grid, 701.0) == 1, "one kind of dish counts once")
+
+	# An outlet sends down one pipe into one free inlet; pipes cost by distance and are paid once.
+	s = rich()
+	room(s, 2, 2, "kitchen"); room(s, 1, 2, "guest"); room(s, 0, 2, "guest")
+	check(Grid.link_cost(s.grid, "2,2", "0,2") == 2 * int(B.pipe_per_plot), "pipe cost by distance")
+	before = s.coins
+	ok(Grid.link(s, 2, 2, 0, "0,2"), "link to 0,2")
+	check(before - s.coins == 2 * int(B.pipe_per_plot), "pipe paid")
+	ok(Grid.link(s, 2, 2, 0, "2,3"), "switch to the start room")
+	check(Grid.plot(s.grid, 2, 2).outs[0].to == "2,3" and Grid.inbound(s.grid, "0,2").is_empty(), "an outlet has one pipe")
+	check(Grid.link_cost(s.grid, "2,2", "0,2") == 0, "switching back to a paid pipe is free")
+	before = s.coins
+	ok(Grid.link(s, 2, 2, 0, "0,2"), "switch back")
+	check(s.coins == before, "no charge to switch back")
+	check(Grid.plot(s.grid, 2, 2).spent == int(B.build.kitchen.price) + 2 * int(B.pipe_per_plot) + int(B.pipe_per_plot), "pipes count as spent once each")
+	refused(Grid.link(s, 2, 2, 0, "3,3"), "not_guest_room", "pipe into the dock's trash")
+	clear_all(s, dock.x, dock.y)
+	refused(Grid.link(s, 2, 2, 0, "3,3"), "not_guest_room", "pipe into the dock")
+	refused(Grid.link(s, 2, 2, 0, "2,2"), "self_link", "pipe to itself")
+	refused(Grid.link(s, 2, 2, 9, "2,3"), "no_outlet", "missing outlet")
+	refused(Grid.link(s, 4, 0, 0, "2,3"), "no_outlet", "unopened plot")
+	check(not Grid.link(s, dock.x, dock.y, 0, "2,3").ok, "the dock has no outlets")
+	ok(Grid.link(s, 1, 2, 0, "0,2"), "a guest room's outlet passes plates on")
+	# [0,2] has 2 inlets: they are full now, and a third pipe is refused.
+	room(s, 0, 1, "kitchen")
+	check(Grid.free_inlets(s.grid, "0,2") == 0, "inlets full")
+	var full := Grid.link(s, 0, 1, 0, "0,2")
+	refused(full, "no_free_inlet", "third pipe")
+	ok(Grid.link(s, 2, 2, 0, "0,2"), "relinking the same outlet to the same room is fine")
+	ok(Grid.link(s, 2, 2, 0, ""), "take a pipe out")
+	check(Grid.free_inlets(s.grid, "0,2") == 1, "its inlet is free again")
+	ok(Grid.link(s, 0, 1, 0, "0,2"), "the freed inlet takes a new pipe")
+	s.coins = 0
+	refused(Grid.link(s, 2, 2, 1, "0,2"), "no_free_inlet", "full again")
+	refused(Grid.link(s, 2, 2, 1, "1,2"), "cash", "too poor for a pipe")
+	check(Grid.plot(s.grid, 2, 2).outs[1].to == "", "a refused link changes nothing")
+
+	# Demolishing refunds half, leaves bare floor and takes out its pipes; the dock stays.
+	s = rich()
+	room(s, 2, 2, "kitchen")
+	ok(Grid.link(s, 2, 2, 0, "2,3"), "link")
+	var spent: int = Grid.plot(s.grid, 2, 2).spent
+	check(spent == int(B.build.kitchen.price) + Grid.pipe_cost("2,2", "2,3"), "spent counts build and pipes")
+	before = s.coins
+	check(ok(Grid.demolish(s, 2, 3), "demolish the start room").refund == roundi(float(B.build.guest.price) * float(B.demolish_refund)), "half back")
+	check(s.coins == before + roundi(float(B.build.guest.price) * 0.5), "refund paid")
+	check(Grid.plot(s.grid, 2, 3) == {"state": "empty"}, "bare floor, no trash")
+	check(Grid.plot(s.grid, 2, 2).outs[0].to == "", "its pipe is gone")
+	check(Grid.shape(2, 3) == {"in": int(B.plots[3][2][0]), "out": int(B.plots[3][2][1])}, "the plot keeps its connector counts")
+	before = s.coins
+	check(ok(Grid.demolish(s, 2, 2), "demolish the kitchen").refund == roundi(float(spent) * 0.5), "a room's pipes are refunded too")
+	ok(Grid.build(s, 2, 2, "guest"), "rebuild as another kind")
+	check(Grid.plot(s.grid, 2, 2).spent == int(B.build.guest.price), "a rebuilt room starts its own spending")
+	refused(Grid.demolish(s, dock.x, dock.y), "nothing_to_demolish", "dock under trash")
+	clear_all(s, dock.x, dock.y)
+	refused(Grid.demolish(s, dock.x, dock.y), "dock_stays", "the dock")
+	refused(Grid.demolish(s, 0, 0), "nothing_to_demolish", "locked plot")
+
+	# The same seed plays out the same.
+	var x := rich(11)
+	var y := rich(11)
+	for t in [x, y]:
+		room(t, 2, 2, "kitchen"); room(t, 1, 3, "guest"); room(t, 2, 1, "guest")
+		ok(Grid.link(t, 2, 2, 0, "2,1"), "link")
+	check(x == y, "same salt, same pier")
+
+	# Saving: the slice passes its own check and rejects broken pipes.
+	s = rich()
+	room(s, 2, 2, "kitchen"); ok(Grid.link(s, 2, 2, 0, "2,3"), "link")
+	check(Grid.valid(s), "a played grid is valid")
+	var round_trip: Dictionary = {"coins": 0, "grid": JSON.parse_string(JSON.stringify(s.grid))}
+	check(Grid.valid(round_trip), "valid after JSON")
+	Grid.normalize(round_trip)
+	check(round_trip.grid == s.grid, "normalized JSON matches")
+	var broken: Dictionary = s.duplicate(true)
+	broken.grid.plots["2,2"].outs[0].to = "3,3"
+	check(not Grid.valid(broken), "a pipe into a non-guest room is rejected")
+	broken = s.duplicate(true)
+	broken.grid.plots["2,2"].outs.append({"to": ""})
+	check(not Grid.valid(broken), "outlets must match the plot's shape")
+	broken = s.duplicate(true)
+	broken.grid.plots["9,9"] = {"state": "empty"}
+	check(not Grid.valid(broken), "plots off the pier are rejected")
+	broken = s.duplicate(true)
+	broken.grid.plots.erase("3,3")
+	check(not Grid.valid(broken), "exactly one dock")
+
+	# Through the session: commands are all or nothing, and the grid saves with the game.
+	var session := Session.new_session(4)
+	var view: Dictionary = session.snapshot().grid
+	check(view.plots.size() == 20 and view.columns == 5 and view.rows == 4, "snapshot shows every plot")
+	check(view.plots.filter(func(p): return p.state == "locked").size() == 18, "eighteen locked plots")
+	var coins: int = session.snapshot().coins
+	var result: Dictionary = session.command({"type": "grid_clear", "c": dock.x, "r": dock.y})
+	check(result.get("ok", false) and session.snapshot().coins == coins - int(B.start.dock_trash[0]), "grid_clear spends session cash")
+	check(session.command({"type": "grid_open", "c": 0, "r": 0}).get("reason") == "not_beside_open", "session refuses a far plot")
+	coins = session.snapshot().coins
+	check(session.command({"type": "cheat_cash", "amount": 1000}).get("ok", false) and session.snapshot().coins == coins + 1000, "the cash cheat adds cash")
+	check(session.command({"type": "grid_cheat_serve", "dish": "nigiri"}).get("ok", false) and session.snapshot().grid.variety_now == 1, "the serve cheat counts towards variety")
+	var data: Dictionary = session.save_data()
+	check(data.version == 4, "save version bumped")
+	var copy := Session.new_session(4)
+	check(copy.restore(JSON.parse_string(JSON.stringify(data))), "the save restores")
+	check(copy.snapshot().grid == session.snapshot().grid, "the grid survives a save")
+	var old: Dictionary = data.duplicate(true)
+	old.version = 3
+	check(not Session.new_session(4).restore(old), "older saves are discarded")
+	var tampered: Dictionary = JSON.parse_string(JSON.stringify(data))
+	tampered.engine.slices.grid.data.plots["2,3"].outs = []
+	check(not Session.new_session(4).restore(tampered), "a broken grid save is rejected")
+
+	print("grid tests: %d checks, %d failures" % [count, failures.size()])
+	quit(1 if failures.size() else 0)
