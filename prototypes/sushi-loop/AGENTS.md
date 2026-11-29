@@ -112,6 +112,9 @@
 
 # Native UI learnings
 
+- Verify every new screen with real input before handing it over (#86: the grid screen shipped with dead taps). Captures and tests that call handlers such as `_tap()` directly skip input routing entirely, so they prove nothing about taps. For each interactive control, a native test sends `InputEventScreenTouch` down/up at the control's centre (converted with `get_viewport_transform()`, see `tests/grid_screen_native_tests.gd`) and checks the result. Also click through the screen once in a desktop run (`--cheats`).
+- `Game._process` calls `_refresh()` every frame, so a screen's `refresh()` runs every frame. It must never free and rebuild buttons when nothing changed: rebuild only when the data a control shows changes, and update labels in place otherwise. A press whose button is freed before release is silently lost.
+
 - Separate decorative artwork from stable native hit targets when fixed nine-patch corners would enlarge a control's minimum size. Verify actual control bounds and measured font line heights after layout; assigned sizes alone do not prove containment.
 - Give wrapped labels a meaningful width before assigning long text, then apply final font and bounds. A zero-width initial layout can leave a stale, oversized height even after the text's true minimum shrinks.
 - Block input across the whole visible area of animated overlays, including passive backing exposed during transitions. Cancel both native press ownership and decorative feedback on interrupted touches, backgrounding and window focus loss, without activating an action or changing saved state.
