@@ -278,7 +278,7 @@ static func describe(outcome: Dictionary) -> String:
 		"off_grid": return "That's off the pier."
 		"already_open": return "Already open."
 		"not_beside_open": return "Open a plot next to the restaurant first."
-		"needs_variety": return "Needs %d kind%s of dish being served (now %d)." % [int(outcome.needed), "" if int(outcome.needed) == 1 else "s", int(outcome.now)]
+		"needs_variety": return "Needs %d kind%s of dish made (now %d)." % [int(outcome.needed), "" if int(outcome.needed) == 1 else "s", int(outcome.now)]
 		"cash": return "Not enough cash: costs %d." % int(outcome.cost)
 		"nothing_to_clear": return "Nothing to clear."
 		"not_buildable": return "That can't be built."

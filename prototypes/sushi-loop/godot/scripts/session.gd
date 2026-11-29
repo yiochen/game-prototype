@@ -5,7 +5,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const Doorway = preload("res://scripts/doorway.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const StaffBook = preload("res://scripts/staff_book.gd")
@@ -197,7 +197,7 @@ func _command(request: Dictionary) -> Dictionary:
 		var result := Expansion.command(_configuration,_state,request)
 		if result.get("ok",false) and result.get("changed",false): _rebuild_access()
 		return result
-	if request.get("type") in Grid.COMMANDS: return Grid.command(_state, request, float(_state.elapsed))
+	if request.get("type") in Grid.COMMANDS: return Grid.command(_state, request)
 	# A cheat (the floating menu offers it under --cheats only).
 	if request.get("type") == "cheat_cash":
 		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
@@ -330,7 +330,7 @@ func snapshot() -> Dictionary:
 		"stats": _state.stats.duplicate(true),
 		"tips": Tips.snapshot(_state, _objects()),
 		"workshop": WorkshopBook.snapshot(_state),
-		"grid": Grid.snapshot(_state, float(_state.elapsed)),
+		"grid": Grid.snapshot(_state),
 	}
 	var floor_offer := FloorBook.offer(_state)
 	if not floor_offer.is_empty(): result.shop.offers.push_front(floor_offer)

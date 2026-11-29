@@ -410,10 +410,11 @@ func _make_cheat_menu() -> void:
 	])
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
-		var served: Array = world.state.get("grid", {}).get("served", {}).keys()
-		var entries := [{"section": "Room grid", "info": "Stands in for #87 serving dishes. Served: %s" % (", ".join(served) if not served.is_empty() else "none")}]
+		var made: Array = world.state.get("grid", {}).get("made", [])
+		var entries := [{"section": "Room grid", "info": "Stands in for #87 kitchens finishing dishes. Made: %s" % (", ".join(made) if not made.is_empty() else "none")}]
 		for dish in GridRules.CHEAT_DISHES:
-			entries.append({"section": "Room grid", "label": "Serve %s" % dish, "keep_open": true, "action": func(): _grid_command({"type": "grid_cheat_serve", "dish": dish})})
+			if dish in made: continue
+			entries.append({"section": "Room grid", "label": "Make %s" % dish, "keep_open": true, "action": func(): _grid_command({"type": "grid_cheat_make", "dish": dish})})
 		return entries)
 
 func make_button(text: String, icon_name: String, disabled := false) -> Button:

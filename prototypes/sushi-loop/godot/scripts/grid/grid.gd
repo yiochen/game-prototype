@@ -2,7 +2,7 @@ extends RefCounted
 ## Room grid (#86): the pier of plots, opened, cleared, built on, demolished
 ## and linked by pipes. Owns the `grid` slice; cash is the session's `coins`.
 ## Ported from design/room-grid-preview/engine.js. No drawing and no ticking:
-## the whole-restaurant simulation (#87) records which dishes are served.
+## the whole-restaurant simulation (#87) records each dish the first time a kitchen makes it.
 ## Balance lives in content/grid.json; design in docs/room-grid-design.md.
 ##
 ## Plots are keyed "c,r". A plot never opened has no entry, but its inlet and
@@ -15,8 +15,8 @@ extends RefCounted
 ## Every check runs before anything changes, so a refused command writes nothing.
 const PATH := "res://content/grid.json"
 const KINDS := ["guest", "kitchen", "dock"]
-const COMMANDS := ["grid_open", "grid_clear", "grid_build", "grid_demolish", "grid_link", "grid_cheat_serve"]
-## grid_cheat_serve is a cheat (the floating menu offers it under --cheats only): a stand-in until #87 serves dishes.
+const COMMANDS := ["grid_open", "grid_clear", "grid_build", "grid_demolish", "grid_link", "grid_cheat_make"]
+## grid_cheat_make is a cheat (the floating menu offers it under --cheats only): a stand-in until #87 kitchens make dishes.
 const CHEAT_DISHES := ["nigiri", "seared", "maki", "roe", "tekka", "ika", "unagi"]
 static var _definition: Dictionary = {}
 
@@ -57,7 +57,7 @@ static func pipe_cost(a: String, b: String) -> int:
 
 static func initial(salt: int) -> Dictionary:
 	var start: Dictionary = definition().start
-	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "served": {}}
+	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "made": []}
 	var guest := Vector2i(int(start.guest[0]), int(start.guest[1]))
 	var dock := Vector2i(int(start.dock[0]), int(start.dock[1]))
 	grid.plots[key(guest.x, guest.y)] = _room(grid, "guest", guest.x, guest.y, int(definition().build.guest.price))
@@ -93,20 +93,21 @@ static func _neighbours(c: int, r: int) -> Array:
 
 # ---------------------------------------------------------------- variety
 
-## Kinds of dish served within the window before `now` (seconds). Market plates are never recorded.
-static func variety_now(grid: Dictionary, now: float) -> int:
-	var count := 0
-	for dish in grid.served:
-		if now - float(grid.served[dish]) <= float(definition().variety_window_seconds): count += 1
-	return count
+## Kinds of dish ever made. A dish counts from the first time a kitchen's last station
+## (the Plater) finishes it, and keeps counting forever: demolishing or re-piping never
+## lowers variety (user, 2026-11-29). Market plates are never recorded.
+static func variety_now(grid: Dictionary) -> int:
+	return grid.made.size()
 
 static func variety_needed(grid: Dictionary) -> int:
 	var table: Array = definition().variety
 	return int(table[mini(int(grid.opened), table.size() - 1)])
 
-## Called by the simulation (#87) when a guest eats a dish.
-static func record_served(grid: Dictionary, dish: String, now: float) -> void:
-	grid.served[dish] = now
+## Called by the simulation (#87) when a Plater finishes a dish. Returns whether it is new.
+static func record_made(grid: Dictionary, dish: String) -> bool:
+	if dish in grid.made: return false
+	grid.made.append(dish)
+	return true
 
 # ---------------------------------------------------------------- opening
 
@@ -117,7 +118,7 @@ static func open_price(grid: Dictionary) -> int:
 	if n < prices.size(): return int(prices[n])
 	return roundi(float(prices[-1]) * pow(float(definition().open_growth_past_list), n - prices.size() + 1))
 
-static func can_open(state: Dictionary, c: int, r: int, now: float) -> Dictionary:
+static func can_open(state: Dictionary, c: int, r: int) -> Dictionary:
 	var grid: Dictionary = state.grid
 	if not in_grid(c, r): return _no("off_grid")
 	if not plot(grid, c, r).is_empty(): return _no("already_open")
@@ -126,12 +127,12 @@ static func can_open(state: Dictionary, c: int, r: int, now: float) -> Dictionar
 		if in_grid(n.x, n.y) and not plot(grid, n.x, n.y).is_empty(): beside = true
 	if not beside: return _no("not_beside_open")
 	var need := variety_needed(grid)
-	if variety_now(grid, now) < need: return _no("needs_variety", {"needed": need, "now": variety_now(grid, now)})
+	if variety_now(grid) < need: return _no("needs_variety", {"needed": need, "now": variety_now(grid)})
 	if int(state.coins) < open_price(grid): return _no("cash", {"cost": open_price(grid)})
 	return {"ok": true, "cost": open_price(grid)}
 
-static func open(state: Dictionary, c: int, r: int, now: float) -> Dictionary:
-	var can := can_open(state, c, r, now)
+static func open(state: Dictionary, c: int, r: int) -> Dictionary:
+	var can := can_open(state, c, r)
 	if not can.ok: return can
 	var grid: Dictionary = state.grid
 	var trash: Dictionary = definition().trash
@@ -244,24 +245,23 @@ static func link(state: Dictionary, c: int, r: int, outlet: int, to: String) -> 
 
 # ---------------------------------------------------------------- boundary
 
-static func command(state: Dictionary, request: Dictionary, now: float) -> Dictionary:
+static func command(state: Dictionary, request: Dictionary) -> Dictionary:
 	var c := int(request.get("c", -1))
 	var r := int(request.get("r", -1))
 	match str(request.get("type", "")):
-		"grid_open": return open(state, c, r, now)
+		"grid_open": return open(state, c, r)
 		"grid_clear": return clear(state, c, r)
 		"grid_build": return build(state, c, r, str(request.get("kind", "")))
 		"grid_demolish": return demolish(state, c, r)
 		"grid_link": return link(state, c, r, int(request.get("outlet", -1)), str(request.get("to", "")))
-		"grid_cheat_serve":
+		"grid_cheat_make":
 			var dish := str(request.get("dish", ""))
 			if dish == "": return _no("no_dish")
-			record_served(state.grid, dish, now)
-			return {"ok": true, "changed": true}
+			return {"ok": true, "changed": record_made(state.grid, dish)}
 	return _no("unknown_command")
 
 ## Every plot with its shape, state and what may be done with it now, for the grid screen.
-static func snapshot(state: Dictionary, now: float) -> Dictionary:
+static func snapshot(state: Dictionary) -> Dictionary:
 	var grid: Dictionary = state.grid
 	var plots := []
 	for r in rows():
@@ -270,7 +270,7 @@ static func snapshot(state: Dictionary, now: float) -> Dictionary:
 			var entry: Dictionary = grid.plots.get(k, {"state": "locked"}).duplicate(true)
 			entry.merge({"key": k, "c": c, "r": r, "shape": shape(c, r)}, true)
 			match entry.state:
-				"locked": entry.open = can_open(state, c, r, now)
+				"locked": entry.open = can_open(state, c, r)
 				"trash": entry.next_price = int(entry.pieces[0].price)
 				"empty": entry.build = {"guest": can_build(state, c, r, "guest"), "kitchen": can_build(state, c, r, "kitchen")}
 				"room":
@@ -278,7 +278,7 @@ static func snapshot(state: Dictionary, now: float) -> Dictionary:
 					entry.inbound = inbound(grid, k)
 			plots.append(entry)
 	return {"columns": columns(), "rows": rows(), "plots": plots, "opened": int(grid.opened), "open_price": open_price(grid),
-		"variety_now": variety_now(grid, now), "variety_needed": variety_needed(grid), "served": grid.served.duplicate()}
+		"variety_now": variety_now(grid), "variety_needed": variety_needed(grid), "made": grid.made.duplicate()}
 
 # ---------------------------------------------------------------- saving
 
@@ -288,11 +288,13 @@ static func valid(state: Dictionary) -> bool:
 	if not (grid.get("salt") is int or (grid.get("salt") is float and grid.salt == floorf(grid.salt))): return false
 	for field in ["opened", "next_piece"]:
 		if not _whole(grid.get(field)): return false
-	if not grid.get("names") is Dictionary or not grid.get("plots") is Dictionary or not grid.get("served") is Dictionary: return false
+	if not grid.get("names") is Dictionary or not grid.get("plots") is Dictionary or not grid.get("made") is Array: return false
 	for kind in ["guest", "kitchen"]:
 		if not _whole(grid.names.get(kind)): return false
-	for dish in grid.served:
-		if not (grid.served[dish] is float or grid.served[dish] is int): return false
+	var seen := {}
+	for dish in grid.made:
+		if not dish is String or dish == "" or seen.has(dish): return false
+		seen[dish] = true
 	var docks := 0
 	for k in grid.plots:
 		var c := cell(str(k))
@@ -328,7 +330,6 @@ static func normalize(state: Dictionary) -> void:
 	var grid: Dictionary = state.grid
 	for field in ["salt", "opened", "next_piece"]: grid[field] = int(grid[field])
 	for kind in grid.names: grid.names[kind] = int(grid.names[kind])
-	for dish in grid.served: grid.served[dish] = float(grid.served[dish])
 	for p in grid.plots.values():
 		if p.has("spent"): p.spent = int(p.spent)
 		for piece in p.get("pieces", []): piece.price = int(piece.price)

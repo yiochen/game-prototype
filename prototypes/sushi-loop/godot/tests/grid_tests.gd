@@ -33,7 +33,7 @@ func clear_all(s: Dictionary, c: int, r: int) -> void:
 ## Opens and builds a room, skipping the variety gate (gate cases check it on their own).
 func room(s: Dictionary, c: int, r: int, kind: String) -> void:
 	s.grid.opened = 0
-	ok(Grid.open(s, c, r, 0.0), "open %d,%d" % [c, r])
+	ok(Grid.open(s, c, r), "open %d,%d" % [c, r])
 	clear_all(s, c, r)
 	ok(Grid.build(s, c, r, kind), "build %s at %d,%d" % [kind, c, r])
 
@@ -77,37 +77,37 @@ func run() -> void:
 
 	# A plot opens only beside one already open, and each one opened costs more.
 	s = rich()
-	refused(Grid.can_open(s, 0, 0, 0.0), "not_beside_open", "far plot")
-	refused(Grid.can_open(s, 5, 3, 0.0), "off_grid", "off the pier")
-	refused(Grid.can_open(s, guest.x, guest.y, 0.0), "already_open", "open plot")
+	refused(Grid.can_open(s, 0, 0), "not_beside_open", "far plot")
+	refused(Grid.can_open(s, 5, 3), "off_grid", "off the pier")
+	refused(Grid.can_open(s, guest.x, guest.y), "already_open", "open plot")
 	var before: int = s.coins
-	check(ok(Grid.open(s, 2, 2, 0.0), "open 2,2").cost == int(B.open_prices[0]), "first price")
+	check(ok(Grid.open(s, 2, 2), "open 2,2").cost == int(B.open_prices[0]), "first price")
 	check(before - s.coins == int(B.open_prices[0]), "cash paid")
 	check(Grid.open_price(s.grid) == int(B.open_prices[1]), "the next costs more")
 	s.grid.opened = B.open_prices.size()
 	check(Grid.open_price(s.grid) == roundi(float(B.open_prices[-1]) * 1.4), "past the list, x1.4")
 	s = fresh(int(B.open_prices[0]) - 1)
-	refused(Grid.open(s, 2, 2, 0.0), "cash", "too poor to open")
+	refused(Grid.open(s, 2, 2), "cash", "too poor to open")
 	check(s.grid.plots.size() == 2 and s.grid.opened == 0, "a refused open changes nothing")
 
 	# A new plot has 3-5 pieces of trash, each pricier the more plots are open.
 	for salt in range(1, 30):
 		s = rich(salt)
-		ok(Grid.open(s, 2, 2, 0.0), "open")
+		ok(Grid.open(s, 2, 2), "open")
 		var n: int = Grid.plot(s.grid, 2, 2).pieces.size()
 		check(n >= int(B.trash.min) and n <= int(B.trash.max), "trash count %d" % n)
 		for piece in Grid.plot(s.grid, 2, 2).pieces:
 			check(int(piece.price) % 5 == 0 and int(piece.price) >= 15 and int(piece.price) <= 45, "first plot's trash price %d" % piece.price)
 	s = rich(5)
 	s.grid.opened = 10
-	s.grid.served = {"a": 0.0, "b": 0.0, "c": 0.0, "d": 0.0, "e": 0.0, "f": 0.0, "g": 0.0}
-	ok(Grid.open(s, 2, 2, 0.0), "open the eleventh")
+	s.grid.made = ["a", "b", "c", "d", "e", "f", "g"]
+	ok(Grid.open(s, 2, 2), "open the eleventh")
 	var highest := 0
 	for piece in Grid.plot(s.grid, 2, 2).pieces: highest = maxi(highest, int(piece.price))
 	check(highest > 45, "later plots' trash costs more (%d)" % highest)
 	s = fresh()
 	s.coins = 1000
-	ok(Grid.open(s, 2, 2, 0.0), "open")
+	ok(Grid.open(s, 2, 2), "open")
 	clear_all(s, 2, 2)
 	check(Grid.plot(s.grid, 2, 2) == {"state": "empty"}, "the last piece leaves bare floor")
 
@@ -115,7 +115,7 @@ func run() -> void:
 	s = rich()
 	room(s, 2, 2, "kitchen")
 	s.grid.opened = 0
-	ok(Grid.open(s, 1, 3, 0.0), "open 1,3")
+	ok(Grid.open(s, 1, 3), "open 1,3")
 	refused(Grid.can_build(s, 1, 3, "guest"), "not_empty", "build on trash")
 	clear_all(s, 1, 3)
 	refused(Grid.can_build(s, 1, 3, "dock"), "not_buildable", "build a dock")
@@ -126,7 +126,7 @@ func run() -> void:
 	check(before - s.coins == int(B.build.guest.price) and Grid.plot(s.grid, 1, 3).spent == int(B.build.guest.price), "build price paid and counted")
 	check(Grid.plot(s.grid, 1, 3).name == "Guest room 2" and Grid.plot(s.grid, 2, 2).name == "Kitchen 1", "rooms are numbered by kind")
 	s.grid.opened = 0
-	ok(Grid.open(s, 1, 2, 0.0), "open 1,2")
+	ok(Grid.open(s, 1, 2), "open 1,2")
 	clear_all(s, 1, 2)
 	s.coins = int(B.build.kitchen.price) - 1
 	refused(Grid.build(s, 1, 2, "kitchen"), "cash", "too poor to build")
@@ -134,25 +134,26 @@ func run() -> void:
 
 	# Variety gates new plots: guest rooms on market plates alone cannot grow.
 	s = rich(2)
-	ok(Grid.open(s, 2, 2, 0.0), "the first plot needs no variety")
+	ok(Grid.open(s, 2, 2), "the first plot needs no variety")
 	clear_all(s, 2, 2)
 	ok(Grid.build(s, 2, 2, "guest"), "a second guest room")
-	check(Grid.variety_now(s.grid, 600.0) == 0, "market plates don't count")
-	var gate := Grid.can_open(s, 1, 3, 600.0)
+	check(Grid.variety_now(s.grid) == 0, "market plates don't count")
+	var gate := Grid.can_open(s, 1, 3)
 	refused(gate, "needs_variety", "second plot without variety")
 	check(gate.get("needed") == 1 and gate.get("now") == 0, "the gate says what it needs")
-	Grid.record_served(s.grid, "nigiri", 590.0)
-	check(Grid.variety_now(s.grid, 600.0) == 1, "a dish being served counts")
-	ok(Grid.can_open(s, 1, 3, 600.0), "variety met")
+	check(Grid.record_made(s.grid, "nigiri"), "a first nigiri is new")
+	check(Grid.variety_now(s.grid) == 1, "a dish made counts")
+	ok(Grid.can_open(s, 1, 3), "variety met")
 
-	# Variety is counted live: a dish no longer served stops counting.
-	var window := float(B.variety_window_seconds)
-	check(Grid.variety_now(s.grid, 590.0 + window) == 1, "counts through the window")
-	check(Grid.variety_now(s.grid, 590.0 + window + 1.0) == 0, "stops after it")
-	refused(Grid.can_open(s, 1, 3, 590.0 + window + 30.0), "needs_variety", "stale dish")
-	Grid.record_served(s.grid, "nigiri", 700.0)
-	Grid.record_served(s.grid, "nigiri", 701.0)
-	check(Grid.variety_now(s.grid, 701.0) == 1, "one kind of dish counts once")
+	# Variety is permanent: once made, a dish counts forever, whatever happens to its kitchen.
+	check(not Grid.record_made(s.grid, "nigiri"), "making it again is not new")
+	check(Grid.variety_now(s.grid) == 1, "one kind of dish counts once")
+	s = rich(2)
+	room(s, 2, 2, "kitchen")
+	Grid.record_made(s.grid, "nigiri")
+	ok(Grid.demolish(s, 2, 2), "demolish the kitchen that made it")
+	check(Grid.variety_now(s.grid) == 1, "demolishing the kitchen keeps its variety")
+	check(not Grid.can_open(s, 1, 3).get("reason", "") == "needs_variety", "the gate stays met after a demolish")
 
 	# An outlet sends down one pipe into one free inlet; pipes cost by distance and are paid once.
 	s = rich()
@@ -251,15 +252,19 @@ func run() -> void:
 	check(session.command({"type": "grid_open", "c": 0, "r": 0}).get("reason") == "not_beside_open", "session refuses a far plot")
 	coins = session.snapshot().coins
 	check(session.command({"type": "cheat_cash", "amount": 1000}).get("ok", false) and session.snapshot().coins == coins + 1000, "the cash cheat adds cash")
-	check(session.command({"type": "grid_cheat_serve", "dish": "nigiri"}).get("ok", false) and session.snapshot().grid.variety_now == 1, "the serve cheat counts towards variety")
+	check(session.command({"type": "grid_cheat_make", "dish": "nigiri"}).get("ok", false) and session.snapshot().grid.variety_now == 1, "the make cheat counts towards variety")
 	var data: Dictionary = session.save_data()
-	check(data.version == 4, "save version bumped")
+	check(data.version == 5, "save version bumped")
 	var copy := Session.new_session(4)
 	check(copy.restore(JSON.parse_string(JSON.stringify(data))), "the save restores")
 	check(copy.snapshot().grid == session.snapshot().grid, "the grid survives a save")
 	var old: Dictionary = data.duplicate(true)
-	old.version = 3
-	check(not Session.new_session(4).restore(old), "older saves are discarded")
+	for version in [3, 4]:
+		old.version = version
+		check(not Session.new_session(4).restore(old), "version %d saves are discarded" % version)
+	var twice: Dictionary = JSON.parse_string(JSON.stringify(data))
+	twice.engine.slices.grid.data.made = ["nigiri", "nigiri"]
+	check(not Session.new_session(4).restore(twice), "a dish listed twice is rejected")
 	var tampered: Dictionary = JSON.parse_string(JSON.stringify(data))
 	tampered.engine.slices.grid.data.plots["2,3"].outs = []
 	check(not Session.new_session(4).restore(tampered), "a broken grid save is rejected")

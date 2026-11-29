@@ -65,7 +65,7 @@ func run() -> void:
 	await settle(0.3)
 	await capture("05-grid-dev-menu")
 	app.cheat_menu.close()
-	send({"type": "grid_cheat_serve", "dish": "nigiri"})
+	send({"type": "grid_cheat_make", "dish": "nigiri"})
 	app.grid_screen._start_link("2,2", 1)
 	await settle(0.3)
 	await capture("06-link-mode")

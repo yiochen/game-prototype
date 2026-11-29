@@ -73,12 +73,13 @@ Three gates, each tied to one activity:
 
 | Gate | Counts | Gates | Pays |
 |---|---|---|---|
-| Variety | Different dishes being served right now across all rooms (market dish excluded) | Opening plots, checked when you open one. Plots already open never relock. | — |
+| Variety | Different dishes ever made: a dish counts the first time a kitchen's last station (the Plater) finishes it, and never stops counting (market dish excluded) | Opening plots, checked when you open one. Plots already open never relock. | — |
 | Reputation ★ | Guests served | How far guest rooms can be upgraded | An achievement to claim at each level |
 | Mastery | Dishes leaving a kitchen through a pipe | Machine tiers and kitchen upgrades, unlocks machines | An achievement to claim at each level |
 
 - **Rewards are claimed, not paid automatically** (user, 2026-11-28). Each reputation or mastery level unlocks an achievement. The full-screen Achievements page opens from 🏆 on the grid HUD, which shows a red count when rewards are ready, and you claim each reward there. Reputation and mastery show as bars only, with no numbers.
 - Variety pushes you to cook many different dishes. Reputation rewards serving more. Mastery rewards cooking more.
+- **Variety is permanent** (user, 2026-11-29). It used to count dishes served in the last two minutes, which let you open a plot right after demolishing the kitchen behind it. Tracking whether a dish is still being made proved bug-prone: the same line can stop making a dish when a new join brings in another ingredient. So the first plating is an achievement that stays. The HTML prototype still uses the two-minute window; Godot (`scripts/grid/grid.gd`) follows this rule.
 - The required variety rises with each opened plot (first guess: 1, 2, 3, 5, 7 kinds), set in `balance.js`.
 
 ## Kitchens
