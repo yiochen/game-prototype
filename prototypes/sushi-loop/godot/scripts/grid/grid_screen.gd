@@ -5,6 +5,8 @@ extends Control
 ## sends them through dispatch() and calls refresh() with the new snapshot.
 signal command_requested(request: Dictionary)
 signal close_requested
+## A tile was tapped (for the click sound).
+signal tapped
 const GridRules = preload("res://scripts/grid/grid.gd")
 
 const KIND_COLORS := {"guest": Color("d9774f"), "kitchen": Color("5f8fb3"), "dock": Color("6f9f6a")}
@@ -67,10 +69,17 @@ func open(snapshot: Dictionary) -> void:
 	show()
 	refresh(snapshot)
 
+## The game calls this every frame. Rebuilding frees the tile buttons, which would
+## drop a press in progress, so only a changed grid rebuilds; cash alone updates the header.
 func refresh(snapshot: Dictionary) -> void:
-	_grid = snapshot.get("grid", {})
-	_coins = int(snapshot.get("coins", 0))
-	if visible: _rebuild()
+	var grid: Dictionary = snapshot.get("grid", {})
+	var coins := int(snapshot.get("coins", 0))
+	var changed := grid != _grid or _tiles.is_empty()
+	_grid = grid
+	_coins = coins
+	if not visible: return
+	if changed: _rebuild()
+	else: _header.text = _header_text()
 
 ## The outcome of the last command: a refusal is explained under the board.
 func result(outcome: Dictionary) -> void:
@@ -91,7 +100,7 @@ func _rebuild() -> void:
 	_unit = clampf(minf(size.x / 390.0, size.y / 700.0), 0.6, 2.5)
 	var pad := 12.0 * _unit
 	var view := _grid
-	_header.text = "Cash %d   ·   Variety %d / %d needed   ·   Plots opened %d (next %d)" % [_coins, int(view.variety_now), int(view.variety_needed), int(view.opened), int(view.open_price)]
+	_header.text = _header_text()
 	_header.add_theme_font_size_override("font_size", int(16 * _unit))
 	_back.add_theme_font_size_override("font_size", int(16 * _unit))
 	_back.size = Vector2(80, 40) * _unit
@@ -139,6 +148,9 @@ func _rebuild() -> void:
 	_fill_sheet()
 	queue_redraw()
 
+func _header_text() -> String:
+	return "Cash %d   ·   Variety %d / %d needed   ·   Plots opened %d (next %d)" % [_coins, int(_grid.variety_now), int(_grid.variety_needed), int(_grid.opened), int(_grid.open_price)]
+
 func _tile(p: Dictionary) -> Button:
 	var button := Button.new()
 	button.clip_text = true
@@ -170,8 +182,14 @@ func _tile(p: Dictionary) -> Button:
 	if p.state == "locked" and p.open.ok:
 		style.border_color = Color("9fe07a")
 		style.set_border_width_all(int(2 * _unit))
-	for state in ["normal", "hover", "pressed", "focus"]:
-		button.add_theme_stylebox_override(state, style)
+	var hover: StyleBoxFlat = style.duplicate()
+	hover.bg_color = color.lightened(0.12)
+	var pressed: StyleBoxFlat = style.duplicate()
+	pressed.bg_color = color.darkened(0.3)
+	pressed.content_margin_top = 4 * _unit
+	for state in ["normal", "focus"]: button.add_theme_stylebox_override(state, style)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
 	button.pressed.connect(_tap.bind(str(p.key)))
 	return button
 
@@ -239,6 +257,7 @@ func _start_link(from: String, outlet: int) -> void:
 	_rebuild()
 
 func _tap(plot_key: String) -> void:
+	tapped.emit()
 	if not _linking.is_empty():
 		var from := GridRules.cell(_linking.from)
 		command_requested.emit({"type": "grid_link", "c": from.x, "r": from.y, "outlet": int(_linking.outlet), "to": plot_key})

@@ -371,6 +371,7 @@ func _make_grid_screen() -> void:
 	grid_screen = GridScreen.new()
 	add_child(grid_screen)
 	grid_screen.command_requested.connect(_grid_command)
+	grid_screen.tapped.connect(func(): audio.play_cue("click"))
 	grid_screen.close_requested.connect(func():
 		grid_screen.hide()
 		_refresh()
