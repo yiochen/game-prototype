@@ -5,7 +5,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const Doorway = preload("res://scripts/doorway.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const StaffBook = preload("res://scripts/staff_book.gd")

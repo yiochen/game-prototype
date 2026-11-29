@@ -57,7 +57,7 @@ static func pipe_cost(a: String, b: String) -> int:
 
 static func initial(salt: int) -> Dictionary:
 	var start: Dictionary = definition().start
-	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "made": []}
+	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "made": {}}
 	var guest := Vector2i(int(start.guest[0]), int(start.guest[1]))
 	var dock := Vector2i(int(start.dock[0]), int(start.dock[1]))
 	grid.plots[key(guest.x, guest.y)] = _room(grid, "guest", guest.x, guest.y, int(definition().build.guest.price))
@@ -97,7 +97,10 @@ static func _neighbours(c: int, r: int) -> Array:
 ## (the Plater) finishes it, and keeps counting forever: demolishing or re-piping never
 ## lowers variety (user, 2026-11-29). Market plates are never recorded.
 static func variety_now(grid: Dictionary) -> int:
-	return grid.made.size()
+	var count := 0
+	for dish in grid.made:
+		if grid.made[dish]: count += 1
+	return count
 
 static func variety_needed(grid: Dictionary) -> int:
 	var table: Array = definition().variety
@@ -105,8 +108,8 @@ static func variety_needed(grid: Dictionary) -> int:
 
 ## Called by the simulation (#87) when a Plater finishes a dish. Returns whether it is new.
 static func record_made(grid: Dictionary, dish: String) -> bool:
-	if dish in grid.made: return false
-	grid.made.append(dish)
+	if grid.made.get(dish, false): return false
+	grid.made[dish] = true
 	return true
 
 # ---------------------------------------------------------------- opening
@@ -288,13 +291,11 @@ static func valid(state: Dictionary) -> bool:
 	if not (grid.get("salt") is int or (grid.get("salt") is float and grid.salt == floorf(grid.salt))): return false
 	for field in ["opened", "next_piece"]:
 		if not _whole(grid.get(field)): return false
-	if not grid.get("names") is Dictionary or not grid.get("plots") is Dictionary or not grid.get("made") is Array: return false
+	if not grid.get("names") is Dictionary or not grid.get("plots") is Dictionary or not grid.get("made") is Dictionary: return false
 	for kind in ["guest", "kitchen"]:
 		if not _whole(grid.names.get(kind)): return false
-	var seen := {}
 	for dish in grid.made:
-		if not dish is String or dish == "" or seen.has(dish): return false
-		seen[dish] = true
+		if not dish is String or dish == "" or not grid.made[dish] is bool: return false
 	var docks := 0
 	for k in grid.plots:
 		var c := cell(str(k))

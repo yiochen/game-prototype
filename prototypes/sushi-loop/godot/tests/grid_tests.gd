@@ -100,7 +100,7 @@ func run() -> void:
 			check(int(piece.price) % 5 == 0 and int(piece.price) >= 15 and int(piece.price) <= 45, "first plot's trash price %d" % piece.price)
 	s = rich(5)
 	s.grid.opened = 10
-	s.grid.made = ["a", "b", "c", "d", "e", "f", "g"]
+	s.grid.made = {"a": true, "b": true, "c": true, "d": true, "e": true, "f": true, "g": true}
 	ok(Grid.open(s, 2, 2), "open the eleventh")
 	var highest := 0
 	for piece in Grid.plot(s.grid, 2, 2).pieces: highest = maxi(highest, int(piece.price))
@@ -143,6 +143,10 @@ func run() -> void:
 	check(gate.get("needed") == 1 and gate.get("now") == 0, "the gate says what it needs")
 	check(Grid.record_made(s.grid, "nigiri"), "a first nigiri is new")
 	check(Grid.variety_now(s.grid) == 1, "a dish made counts")
+	check(s.grid.made == {"nigiri": true}, "the save keeps which dishes were made, not a count")
+	s.grid.made["roe"] = false
+	check(Grid.variety_now(s.grid) == 1, "a false flag doesn't count")
+	s.grid.made.erase("roe")
 	ok(Grid.can_open(s, 1, 3), "variety met")
 
 	# Variety is permanent: once made, a dish counts forever, whatever happens to its kitchen.
@@ -254,17 +258,17 @@ func run() -> void:
 	check(session.command({"type": "cheat_cash", "amount": 1000}).get("ok", false) and session.snapshot().coins == coins + 1000, "the cash cheat adds cash")
 	check(session.command({"type": "grid_cheat_make", "dish": "nigiri"}).get("ok", false) and session.snapshot().grid.variety_now == 1, "the make cheat counts towards variety")
 	var data: Dictionary = session.save_data()
-	check(data.version == 5, "save version bumped")
+	check(data.version == 6, "save version bumped")
 	var copy := Session.new_session(4)
 	check(copy.restore(JSON.parse_string(JSON.stringify(data))), "the save restores")
 	check(copy.snapshot().grid == session.snapshot().grid, "the grid survives a save")
 	var old: Dictionary = data.duplicate(true)
-	for version in [3, 4]:
+	for version in [3, 4, 5]:
 		old.version = version
 		check(not Session.new_session(4).restore(old), "version %d saves are discarded" % version)
-	var twice: Dictionary = JSON.parse_string(JSON.stringify(data))
-	twice.engine.slices.grid.data.made = ["nigiri", "nigiri"]
-	check(not Session.new_session(4).restore(twice), "a dish listed twice is rejected")
+	var flagged: Dictionary = JSON.parse_string(JSON.stringify(data))
+	flagged.engine.slices.grid.data.made = {"nigiri": 1}
+	check(not Session.new_session(4).restore(flagged), "a made flag must be a boolean")
 	var tampered: Dictionary = JSON.parse_string(JSON.stringify(data))
 	tampered.engine.slices.grid.data.plots["2,3"].outs = []
 	check(not Session.new_session(4).restore(tampered), "a broken grid save is rejected")

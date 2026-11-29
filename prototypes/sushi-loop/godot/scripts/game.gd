@@ -410,7 +410,7 @@ func _make_cheat_menu() -> void:
 	])
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
-		var made: Array = world.state.get("grid", {}).get("made", [])
+		var made: Array = world.state.get("grid", {}).get("made", {}).keys().filter(func(dish): return world.state.grid.made[dish])
 		var entries := [{"section": "Room grid", "info": "Stands in for #87 kitchens finishing dishes. Made: %s" % (", ".join(made) if not made.is_empty() else "none")}]
 		for dish in GridRules.CHEAT_DISHES:
 			if dish in made: continue
