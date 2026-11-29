@@ -1,0 +1,26 @@
+{
+  "_comment": "Room grid (#86) tuning, ported from design/room-grid-preview/balance.js. Rules live in scripts/grid/grid.gd; design in docs/room-grid-design.md. Plots are [inlets, outlets] by row then column; row 3 is the shore.",
+  "columns": 5,
+  "rows": 4,
+  "plots": [
+    [[2, 1], [3, 1], [1, 2], [4, 1], [2, 2]],
+    [[3, 2], [1, 1], [3, 3], [2, 1], [3, 1]],
+    [[2, 2], [4, 1], [3, 2], [1, 2], [2, 1]],
+    [[3, 1], [2, 1], [2, 1], [0, 0], [4, 2]]
+  ],
+  "start": {
+    "guest": [2, 3],
+    "dock": [3, 3],
+    "dock_trash": [20, 25, 30, 35]
+  },
+  "open_prices": [120, 220, 380, 600, 900, 1300],
+  "open_growth_past_list": 1.4,
+  "variety": [0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7, 7, 7, 7],
+  "trash": {"min": 3, "max": 5, "price": [15, 45], "grow": 0.2, "round_to": 5},
+  "build": {
+    "guest": {"name": "Guest room", "price": 150},
+    "kitchen": {"name": "Kitchen", "price": 250}
+  },
+  "demolish_refund": 0.5,
+  "pipe_per_plot": 60
+}

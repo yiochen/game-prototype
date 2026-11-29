@@ -5,7 +5,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 3
+const SAVE_VERSION := 6
 const Doorway = preload("res://scripts/doorway.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const StaffBook = preload("res://scripts/staff_book.gd")
@@ -23,10 +23,11 @@ const Tips = preload("res://scripts/features/tips.gd")
 const WorkshopBook = preload("res://scripts/workshop_book.gd")
 const Tea = preload("res://scripts/features/tea.gd")
 const Away = preload("res://scripts/features/away.gd")
+const Grid = preload("res://scripts/grid/grid.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
-const SLICES := {"shop": 3, "floor_styles": 1, "recipe_book": 1, "staff": 1, "expansion": 1, "inventory": 2, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1}
+const SLICES := {"shop": 3, "floor_styles": 1, "recipe_book": 1, "staff": 1, "expansion": 1, "inventory": 2, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1}
 ## Commands that may place, move or remove layout objects.
 const LAYOUT_COMMANDS := ["staff_place", "unassign_chef", "fire_chef"]
 const BeltRoutes = preload("res://scripts/belt_routes.gd")
@@ -140,6 +141,7 @@ static func _slices_written(type: String) -> Array:
 	# Steering and advancing run every frame and never fail after a change.
 	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "floor_styles", "recipe_book", "shop", "away"]
 	if type in AWAY_COMMANDS: return ["away"]
+	if type in Grid.COMMANDS: return ["grid"]
 	if type.begins_with("editor_"): return ["editor", "inventory", "tips"]
 	if type in TIP_COMMANDS: return ["tips"]
 	if type.begins_with("workshop_"): return ["workshop", "expedition"]
@@ -195,6 +197,11 @@ func _command(request: Dictionary) -> Dictionary:
 		var result := Expansion.command(_configuration,_state,request)
 		if result.get("ok",false) and result.get("changed",false): _rebuild_access()
 		return result
+	if request.get("type") in Grid.COMMANDS: return Grid.command(_state, request)
+	# A cheat (the floating menu offers it under --cheats only).
+	if request.get("type") == "cheat_cash":
+		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
+		return {"ok": true, "changed": true}
 	if request.get("type") == "shop_purchase": return ShopBook.command(_state, request)
 	if request.get("type") == "shop_seen": return ShopBook.seen(_state)
 	if request.get("type") in AWAY_COMMANDS: return _away_command(request)
@@ -323,6 +330,7 @@ func snapshot() -> Dictionary:
 		"stats": _state.stats.duplicate(true),
 		"tips": Tips.snapshot(_state, _objects()),
 		"workshop": WorkshopBook.snapshot(_state),
+		"grid": Grid.snapshot(_state),
 	}
 	var floor_offer := FloorBook.offer(_state)
 	if not floor_offer.is_empty(): result.shop.offers.push_front(floor_offer)
@@ -516,7 +524,7 @@ func _valid_store(store: Store, config: Dictionary, state: Dictionary = {}) -> b
 	if not FloorBook.valid(config, view) or not view.editor.get("floor_brush", "") is String: return false
 	if view.editor.get("floor_brush", "") != "" and not view.editor.floor_brush in view.floor_styles.owned: return false
 	if not ShopBook.valid(view) or not Expansion.valid(config, view) or not ExpeditionBook.valid(view): return false
-	if not Tips.valid(view) or not _valid_cash(view, config) or not WorkshopBook.valid(view) or not Away.valid(view): return false
+	if not Tips.valid(view) or not _valid_cash(view, config) or not WorkshopBook.valid(view) or not Away.valid(view) or not Grid.valid(view): return false
 	if not StaffBook.valid(config, view, store) or not RecipeBook.valid(config, view): return false
 	return _valid_saved_state(view, config, store)
 
@@ -526,6 +534,7 @@ func _normalize_restored_numbers() -> void:
 	Tips.normalize(_state)
 	WorkshopBook.normalize(_state)
 	Away.normalize(_state)
+	Grid.normalize(_state)
 	# A pour sheet is not saved: a guest saved mid-pour is asking again.
 	for customer in Customers.rows(_store):
 		if customer.get("tea_phase") == "pouring": customer.tea_phase = "requested"
@@ -595,6 +604,7 @@ func _start() -> void:
 	ExpeditionBook.initialize(_state,_staff_seed)
 	_state.workshop = WorkshopBook.initial()
 	_state.away = Away.initial()
+	_state.grid = Grid.initial(_staff_seed)
 	BeltRoutes.initialize(_state.objects)
 	_store = _new_store()
 	Chefs.extract(_state, _store, _configuration)
