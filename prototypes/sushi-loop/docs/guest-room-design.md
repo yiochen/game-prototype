@@ -1,6 +1,6 @@
 # Guest room design
 
-Status: prototype the user approved on 2026-11-25. Not yet built in Godot.
+Status: prototype the user approved on 2026-11-25. Not yet built in Godot. The room grid ([room-grid-design.md](room-grid-design.md), agreed 2026-11-27) changes some rules; see [In the room grid](#in-the-room-grid).
 
 - Prototype: [`design/guest-room-preview/`](../design/guest-room-preview/). Rules live in `engine.js` and tuning lives in `balance.js`.
 - Tests:
@@ -17,6 +17,7 @@ Status: prototype the user approved on 2026-11-25. Not yet built in Godot.
 ## The room
 
 - The room is 7×7. A fixed belt loop runs out of the kitchen hatch in the west wall and back, like a conveyor-sushi counter. Plates arrive at the kitchen's rate.
+- In the room grid the old single restaurant floor becomes the first guest room, and the hatch becomes the plot's inlets (see below).
 - The street door is on the south wall.
 - Floor runs round the loop on three sides:
   - a top seat row with an aisle behind it;
@@ -56,6 +57,7 @@ A seat has to touch the belt somewhere.
   - A room all in one style gets ×1.4. A mix of three gets about ×0.87.
 - Repainting a piece to another style is free.
 - **Upgrades** (★ to ★★★) multiply a piece's charm, and seats add a tip to every plate.
+- In the room grid, how far pieces can be upgraded is gated by **reputation** (guests served).
 - Selling refunds everything spent on a piece.
 
 ### Capacity and queue
@@ -78,6 +80,19 @@ The engine test confirmed the trade-off. Entertainment lowers how many guests th
 
 - **Arches and tunnels** stand over a belt tile, and plates run underneath. They are pure charm. Their name follows the style: Torii arch, Lantern arch or Wave tunnel.
 - **Kitchen speed** (plates per minute) is bought from the dock in this prototype. It stands in for the kitchen line.
+
+## In the room grid
+
+The [room grid](room-grid-design.md) puts guest rooms on plots of a pier and links them to kitchens with pipes:
+
+- **Inlets and outlets come from the plot**, not one fixed hatch. Each plot has an authored count, visible before it's opened. Every inlet takes one pipe from a kitchen or another guest room, and every outlet sends plates on to another guest room.
+- **Dropped plates.** A plate the room can't take is dropped, and the room shows a "plates dropped" signal so you know this is the room to grow. The kitchen that sent it never slows down.
+- **Market plates.** A room with no pipe eats market plates: one basic dish at a small profit, so the game earns before the first kitchen. Once a pipe feeds the room, it eats only what arrives. Market plates don't count toward variety.
+- **Arrivals are the room's own.** Each guest room's traffic comes from its own appeal, and rooms never compete. The walk from the pier gate is only a picture.
+- **Tips are cash notes** dropped on the floor near the seat, as in the current game. Tap a tile in the room to collect them, or tap the room on the grid to collect them all at full value. Each room holds a capped number of notes, and guests stop dropping them once it's full. Plate sales still pay automatically.
+- No VIP guests.
+- Pieces are bought from the room's build palette as you place them. There is no Shop or inventory. Floor paint is an option in the palette.
+- A room can be demolished to change its type. It refunds about half of what it cost to build.
 
 ## Controls (prototype)
 

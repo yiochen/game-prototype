@@ -1,6 +1,6 @@
 # Kitchen line design
 
-Status: prototype the user approved, including the seared-nigiri fix. Not yet built in Godot.
+Status: prototype the user approved, including the seared-nigiri fix. Not yet built in Godot. The room grid ([room-grid-design.md](room-grid-design.md), agreed 2026-11-27) changes some rules; they are marked below and summed up in [In the room grid](#in-the-room-grid).
 
 - Prototype: [`design/kitchen-line-preview/`](../design/kitchen-line-preview/). Rules live in `engine.js` and tuning lives in `balance.js`.
 - Tests:
@@ -22,6 +22,7 @@ The user steered the design toward these principles:
 ## The split: kitchens make, guest rooms serve
 
 - Chefs and stations leave the dining room. A **kitchen** is a room of its own that builds dishes on an assembly line.
+- **There are no chefs at all.** A kitchen is machines only. Staff hiring, chef development and the recipe picker are removed from the game.
 - The kitchen sends dishes through wall connectors to the **guest rooms** (see [guest-room-design.md](guest-room-design.md)).
 - Every room is **7×7**, the size the final graphics will draw. A tile of wall separates rooms, and belt never crosses it.
 
@@ -31,11 +32,12 @@ The user steered the design toward these principles:
 
 - **Inlets** are the only source of ingredients and the only place a line can start.
   - Tap an inlet to choose what it delivers: any ingredient the kitchen has unlocked, or nothing.
+  - A creature's first catch on an expedition unlocks it as an ingredient at the inlets of every kitchen.
   - Each plate arrives already plated, with a single ingredient on it. There is no empty-plate station.
 - **Outlets** are where a line ends. Tap an outlet to switch it between **serving** its room and **clearing** the line (throwing everything away).
   - An outlet never puts anything back on the belt.
 - Connectors are scattered over all four walls, and two may share a wall. An inlet never faces an outlet straight across the room, so every line has to turn.
-- Rooms deliberately have different counts of inlets and outlets (3/1, 3/2, 4/1, 3/3).
+- Rooms deliberately have different counts of inlets and outlets (3/1, 3/2, 4/1, 3/3). In the room grid the counts belong to the plot, are authored, and are visible before the plot is opened.
 
 ### Belt carries the direction
 
@@ -71,6 +73,7 @@ The machines:
 | **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. |
 | **Sear** | 2 tiles | Sears everything already on the plate. |
 | **Press** | 2×2 | Stands on a corner of its own block, so the only two free faces are at right angles. The belt has to turn through it. |
+| **Plater** | 1 tile | Placed last, just before an outlet. Sets the plate color: no Plater gives a plain plate, and each Plater level gives the next color. Levels cost coins and are gated by mastery. (Room grid; not in the prototype yet.) |
 
 - Select a machine to **turn** it with the Turn button or **drag** it somewhere else. Belt stays where it was drawn, so moving a machine can leave loose ends.
 - Erasing refunds a piece in full.
@@ -86,11 +89,25 @@ Seared nigiri and Pressed tuna teach the process rule from opposite sides:
 
 The full recipe list, with ingredients, values and unlock stages, is in `balance.js`.
 
+- The recipe sets a dish's base price, and the plate color from the Plater sets its multiplier. Plate colors no longer come from chef levels.
+- The recipe book becomes a discovery log of the dishes you've made, with their price, and a small celebration the first time you make one.
+
 ### Progression
 
 - Rooms A to D open over seven stages. Each stage has a dish count to reach and a dish one room asks for, which it pays a bonus for (`wantBonus` 1.6×).
-- A room takes whatever its belt brings. A full room backs the line up rather than throwing dishes away.
+- A room takes whatever its belt brings. In this prototype a full room backs the line up rather than throwing dishes away. **In the room grid this is replaced:** a kitchen always runs at full speed, and a plate the far room can't take is dropped there.
 - Stages, unlock levels (`from`) and prices are all in `balance.js`.
+
+## In the room grid
+
+The [room grid](room-grid-design.md) places kitchens on plots and links them to guest rooms with pipes:
+
+- Each outlet sends to one pipe, to one guest room's inlet. A pipe's cost grows with distance.
+- **No back-pressure between rooms.** A plate the guest room can't take is dropped at that room, and the "plates dropped" signal shows on that room, not on the kitchen.
+- A dish counts toward **mastery** once it leaves through an outlet that has a pipe, even if it's dropped later. A kitchen with no pipe earns nothing.
+- **Variety**, the number of different dishes being served across all rooms, gates opening new plots. A guest-only restaurant can't grow, so every player needs a kitchen.
+- **Rush:** each kitchen has an energy bar filled by its delivered dishes. When it's full, tap it in the kitchen and everything in that kitchen speeds up (first guess 2× for 15 seconds). The bar doesn't fill during a rush. On the grid it holds at full and the kitchen shows "Rush ready"; rush can only be started in the kitchen.
+- Machines are placed from the room's build palette and paid for as they go. There is no Shop or inventory.
 
 ## Rejected or replaced along the way
 
@@ -108,3 +125,5 @@ These ideas were tried in earlier prototypes, which are not kept:
 - Terrain such as fountains and trees.
 - Surplus-only connectors.
 - A chute in front of outlets.
+- Chefs as the source at an inlet, or as a bonus to a kitchen (room grid interview).
+- Rush energy from every machine (room grid interview). It charges from delivered dishes instead.
