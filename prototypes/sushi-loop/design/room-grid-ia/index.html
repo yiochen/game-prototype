@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#efe9dd">
+<title>Sushi Loop · Room grid IA</title>
+<style>
+:root { --bg: #efe9dd; --card: #f8f4eb; --ink: #2a2f45; --muted: #7a7566; --gold: #e0a12f; --line: #d8cfbd;
+  --red: #b8402c; --teal: #1f8a8a; --coral: #c2562a; --green: #4a9b5f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 40px 0 8px; }
+.lede { color: var(--muted); max-width: 760px; margin: 0 0 8px; }
+.card { background: var(--card); border-radius: 16px; padding: 16px; }
+.map { overflow-x: auto; }
+.map svg { display: block; min-width: 760px; width: 100%; height: auto; }
+.frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 28px 20px; }
+figure { margin: 0; }
+figure svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 0 auto; filter: drop-shadow(0 6px 14px rgba(42,47,69,.16)); }
+figcaption { max-width: 320px; margin: 10px auto 0; font-size: 13px; }
+figcaption b { display: block; font-size: 15px; margin-bottom: 2px; }
+figcaption ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+figcaption li b { display: inline; font-size: 13px; color: var(--ink); }
+.wide figure svg { max-width: 640px; }
+.wide figcaption { max-width: 640px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.scroll { overflow-x: auto; }
+.q { display: grid; gap: 10px; }
+.q div { background: var(--card); border-radius: 12px; padding: 10px 14px; }
+.q div b { display: block; }
+.q div span { color: var(--muted); font-size: 14px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--ink); color: #fff; margin-right: 6px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Room grid · information architecture</h1>
+  <p class="lede">How the room grid, the rooms and the expedition fit together on a portrait phone (390 × 844, with iPhone safe areas). The design comes from <code>docs/room-grid-design.md</code>. The wireframes show layout and hierarchy, not final art.</p>
+
+  <h2>Map of screens</h2>
+  <div class="card map" id="sitemap"></div>
+
+  <h2>Grid (home)</h2>
+  <div class="frames" id="f-grid"></div>
+
+  <h2>Inside a room</h2>
+  <div class="frames" id="f-rooms"></div>
+
+  <h2>Callouts and overlays</h2>
+  <div class="frames" id="f-over"></div>
+
+  <h2>Space budget</h2>
+  <div class="card scroll">
+    <table>
+      <tr><th>Band</th><th>390 × 844</th><th>360 × 740 (small Android)</th><th>Rule</th></tr>
+      <tr><td>Status bar / safe top</td><td>47</td><td>24</td><td>System</td></tr>
+      <tr><td>HUD: coins, salvage, 🏆, 📖, ☰</td><td>44</td><td>44</td><td>Fixed. Coins stay in the same spot on every screen.</td></tr>
+      <tr><td>Goal strip: variety, reputation, mastery</td><td>40</td><td>40</td><td>Only on the grid. Tapping variety opens a popover of dishes served.</td></tr>
+      <tr><td>Pier grid, 5 × 4 + walkways</td><td>286 (plot 52)</td><td>264 (plot 48)</td><td>Width-driven: plot = (width − 32) / 6.8. Never smaller than 44.</td></tr>
+      <tr><td>Sea</td><td>rest of the screen</td><td>rest of the screen</td><td>No blank space. Sheets slide up over the sea.</td></tr>
+      <tr><td>Bottom sheet</td><td>none · open ≤ 300</td><td>none · open ≤ 260</td><td>Only while a plot is selected. Never covers the selected plot.</td></tr>
+      <tr><td>Safe bottom</td><td>34</td><td>16</td><td>System</td></tr>
+      <tr><td>Room active view, 7 × 7</td><td>357 (cell 51)</td><td>329 (cell 47)</td><td>The whole room fits with no pan. The palette tray sits below it.</td></tr>
+    </table>
+  </div>
+
+  <h2>Just-in-time callouts</h2>
+  <p class="lede">These replace the explanation text on screens. A callout is one short line, anchored to the room, button or bubble it's about. Only one shows at a time, and it fades after about 3 seconds or on any tap. It never blocks input. "Once" callouts are saved, so they never repeat; problem callouts repeat at most once a minute for each room.</p>
+  <div class="card scroll">
+    <table>
+      <tr><th>When</th><th>Callout</th><th>Anchored to</th><th>How often</th></tr>
+      <tr><td>Tapping Open while variety is short</td><td>Serve 1 more kind of dish</td><td>Open button</td><td>Every time</td></tr>
+      <tr><td>The first notes drop</td><td>Tap 💵 to collect tips</td><td>The 💵 bubble</td><td>Once</td></tr>
+      <tr><td>A room starts dropping plates</td><td>Full: plates lost</td><td>That room</td><td>At most once a minute per room</td></tr>
+      <tr><td>A guest room has no pipe in</td><td>Serving market nigiri</td><td>That room</td><td>Once</td></tr>
+      <tr><td>The first pipe is laid</td><td>Dishes down a pipe raise mastery</td><td>The mastery chip</td><td>Once</td></tr>
+      <tr><td>A kitchen outlet has no pipe</td><td>Link me to a guest room</td><td>The outlet</td><td>Once</td></tr>
+      <tr><td>The rush bar fills for the first time</td><td>Full! Tap to rush</td><td>Rush button (in the kitchen) or 🔥 bubble (on the grid)</td><td>Once in each place</td></tr>
+      <tr><td>Tapping a dim room in link mode</td><td>No free inlet</td><td>That room</td><td>Every time</td></tr>
+      <tr><td>An achievement completes (including a reputation or mastery level)</td><td>★3 · reward ready</td><td>🏆 in the HUD; NEW dot on the tray tab for unlocked pieces</td><td>Every level</td></tr>
+      <tr><td>A first catch</td><td>🦑 Ika is now an inlet ingredient</td><td>Dock, after results</td><td>Each new creature</td></tr>
+      <tr><td>Back after time away</td><td>💵 +12,400 while away</td><td>Under the coins</td><td>Every return</td></tr>
+      <tr><td>The quick trip, used for the first time</td><td>Uses the dive charge</td><td>⚓ bubble</td><td>Once</td></tr>
+    </table>
+  </div>
+
+  <h2>Tap rules</h2>
+  <div class="card scroll">
+    <table>
+      <tr><th>Where</th><th>Tap</th><th>Result</th></tr>
+      <tr><td>Grid · bubble over a room (💵 notes, ⚓ trip ready)</td><td>Tap</td><td>Collects or runs the quick action at once. The bubble is its own 44 px target above the plot.</td></tr>
+      <tr><td>Grid · a room</td><td>Tap</td><td>Selects it and opens its sheet. The sheet's main button is <b>Enter</b>.</td></tr>
+      <tr><td>Grid · a room</td><td>Double-tap</td><td>Enters the room through the iris (Enter in the sheet does the same).</td></tr>
+      <tr><td>Grid · a locked or empty plot</td><td>Tap</td><td>Opens its sheet: shape, price, gate, or Build.</td></tr>
+      <tr><td>Grid · empty sea or walkway</td><td>Tap</td><td>Closes the sheet.</td></tr>
+      <tr><td>Room · ‹ Pier, or system back</td><td>Tap</td><td>Back to the grid with the same room still selected.</td></tr>
+      <tr><td>Grid · 🏆</td><td>Tap</td><td>Achievements, full screen.</td></tr>
+      <tr><td>Grid · variety bar</td><td>Tap</td><td>Popover of the dishes being served now.</td></tr>
+      <tr><td>Dock · submarine (charged)</td><td>Tap</td><td>Dive preparation, as today. Start spends the charge.</td></tr>
+      <tr><td>Results · Pier</td><td>Tap</td><td>Back to the grid, with the dock selected (replaces "Restaurant").</td></tr>
+    </table>
+  </div>
+
+  <h2>Decisions this IA makes (for review)</h2>
+  <div class="q">
+    <div><b><span class="tag">1</span>Tap opens the sheet; double-tap enters.</b><span>Decided 2026-11-28. The sheet gives the grid a home for pipes, upgrades and demolish. Quick actions sit in bubbles, so collecting never needs the sheet.</span></div>
+    <div><b><span class="tag">2</span>Pipes are edited only on the grid.</b><span>Rooms show their inlets and outlets but don't edit links. A connector tapped inside a room jumps to the grid in link mode for that outlet.</span></div>
+    <div><b><span class="tag">3</span>Clearing trash happens in the plot's sheet.</b><span>One button per piece, with its price. At 52 px a plot is too small to tap the pieces themselves.</span></div>
+    <div><b><span class="tag">4</span>Demolish sits behind ⋯ in the sheet and asks to confirm, showing the refund.</b><span>It never appears inside the room.</span></div>
+    <div><b><span class="tag">5</span>Building happens in the room, not in a global shop.</b><span>Each room has a bottom tray of its own pieces (guest room: seats, decor, belt; kitchen: belt, machines, Plater). You pay as you place. Locked pieces show what unlocks them.</span></div>
+    <div><b><span class="tag">6</span>Achievements are a full screen with claimable rewards.</b><span>🏆 stays on the grid HUD with a red count when something is ready. Reputation and mastery level-ups are achievements, so their coins are claimed instead of paid automatically. 📖 opens the recipe log as its own full screen.</span></div>
+    <div><b><span class="tag">7</span>Portrait only.</b><span>No landscape layout, including the web prototype.</span></div>
+    <div><b><span class="tag">8</span>Rules are taught by callouts, not labels.</b><span>Screens show only icons, numbers, bars and buttons. Rooms have no names: a pipe's target is shown on a tiny pier map and by highlighting the pipe. Each rule is explained once, at the moment it first matters (see the callouts table). The away credit becomes a toast instead of a dialog.</span></div>
+  </div>
+</main>
+
+<script>
+const C = { bg:'#efe9dd', card:'#f8f4eb', ink:'#2a2f45', muted:'#7a7566', gold:'#e0a12f', line:'#d8cfbd', red:'#b8402c',
+  teal:'#1f8a8a', coral:'#c2562a', green:'#4a9b5f', sea:'#8fcfcf', deep:'#4f9fb0', wood:'#d9b98a', steel:'#dfe3e6', dim:'rgba(42,47,69,.45)' };
+
+// ---------- tiny svg helpers ----------
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const R = (x,y,w,h,o={}) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${o.rx??0}" fill="${o.fill??'none'}" stroke="${o.stroke??'none'}" stroke-width="${o.sw??1}" ${o.dash?`stroke-dasharray="${o.dash}"`:''} ${o.op!=null?`opacity="${o.op}"`:''}/>`;
+const T = (x,y,s,o={}) => `<text x="${x}" y="${y}" font-size="${o.size??12}" font-weight="${o.w??500}" fill="${o.fill??C.ink}" text-anchor="${o.a??'start'}" ${o.op!=null?`opacity="${o.op}"`:''} font-family="system-ui,-apple-system,Segoe UI,sans-serif">${esc(s)}</text>`;
+const Ci = (x,y,r,o={}) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${o.fill??'none'}" stroke="${o.stroke??'none'}" stroke-width="${o.sw??1}" ${o.dash?`stroke-dasharray="${o.dash}"`:''}/>`;
+const L = (pts,o={}) => `<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${o.stroke??C.ink}" stroke-width="${o.sw??2}" stroke-linecap="round" stroke-linejoin="round" ${o.dash?`stroke-dasharray="${o.dash}"`:''} ${o.op!=null?`opacity="${o.op}"`:''}/>`;
+const btn = (x,y,w,h,label,o={}) => R(x,y,w,h,{rx:h/2.6,fill:o.primary?C.ink:o.ghost?'none':C.bg,stroke:o.ghost?C.line:'none',op:o.off?.5:null})
+  + T(x+w/2,y+h/2+4.5,label,{a:'middle',size:o.size??13,w:700,fill:o.primary?'#fff':o.danger?C.red:C.ink,op:o.off?.5:null});
+const pill = (x,y,w,label,o={}) => R(x,y,w,22,{rx:11,fill:o.fill??C.card}) + T(x+w/2,y+15,label,{a:'middle',size:11,w:700,fill:o.color??C.ink});
+
+function phone(inner, o={}) {
+  const W = o.w ?? 390, H = o.h ?? 844, land = W > H;
+  return `<svg viewBox="0 0 ${W+20} ${H+20}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(o.label??'')}">
+    <rect x="2" y="2" width="${W+16}" height="${H+16}" rx="54" fill="#1d2030"/>
+    <svg x="10" y="10" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+      <defs><clipPath id="clip${o.id}"><rect width="${W}" height="${H}" rx="46"/></clipPath>
+        <pattern id="hatch${o.id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#e4ddcf"/><line x1="0" y1="0" x2="0" y2="6" stroke="#d3c9b6" stroke-width="3"/></pattern></defs>
+      <g clip-path="url(#clip${o.id})">
+        ${R(0,0,W,H,{fill:o.bg??C.bg})}
+        ${inner.replaceAll('HATCH',`url(#hatch${o.id})`)}
+        ${land ? '' : T(34,31,'9:41',{size:15,w:700,fill:o.statusInk??C.ink}) + R(W/2-62,10,124,34,{rx:17,fill:'#111'})}
+        ${land ? R(W/2-70,H-12,140,5,{rx:2.5,fill:C.ink,op:.35}) : R(W/2-67,H-13,134,5,{rx:2.5,fill:o.statusInk??C.ink,op:.4})}
+      </g>
+    </svg></svg>`;
+}
+
+// ---------- the pier grid ----------
+// kinds: guest, kitchen, dock, locked, trash, empty
+const PLOTS = [
+  [[2,1],[3,1],[1,2],[4,1],[2,2]],
+  [[3,2],[1,1],[3,3],[2,1],[3,1]],
+  [[2,2],[4,1],[3,2],[1,2],[2,1]],
+  [[3,1],[2,1],[2,1],[0,0],[4,2]],
+];
+const MID = { // a mid-game pier
+  '1,3':{k:'kitchen',rush:true}, '2,3':{k:'guest',notes:4}, '3,3':{k:'dock',ready:true},
+  '2,2':{k:'kitchen'}, '1,2':{k:'guest',drop:true}, '3,2':{k:'empty'}, '2,1':{k:'trash'},
+};
+const LINKS = [ ['2,2','2,3'], ['1,3','1,2'], ['2,3','1,2'] ];
+
+function grid(o={}) {
+  const u = o.u ?? 52, g = u*.3, x0 = o.x ?? 18, y0 = o.y ?? 170, plots = o.plots ?? MID;
+  const px = c => x0 + g + c*(u+g), py = r => y0 + g + r*(u+g);
+  const W = 5*u+6*g, H = 4*u+5*g;
+  let s = '';
+  // pier deck + sea
+  if (o.ocean !== false) {
+    s += R(0, y0+H-6, 1000, 900, {fill:C.sea}) + R(0, y0+H+120, 1000, 900, {fill:'#7ec2c6'}) + R(0, y0+H+260, 1000, 900, {fill:'#6db4bb'});
+    for (const [wx,wy] of [[40,70],[230,110],[120,170],[300,210],[60,260],[250,300],[150,350],[320,390]]) s += L([[wx,y0+H+wy],[wx+14,y0+H+wy-5],[wx+28,y0+H+wy]],{stroke:'#fff',sw:1.5,op:.5});
+    s += `<ellipse cx="300" cy="${y0+H+150}" rx="22" ry="7" fill="#5ea6ae" opacity=".6"/>` + `<ellipse cx="90" cy="${y0+H+330}" rx="16" ry="5" fill="#5ea6ae" opacity=".6"/>`;
+    s += Ci(330,y0+H+60,6,{fill:C.red}) + R(329,y0+H+44,2,12,{fill:C.ink}); // buoy
+    s += `<path d="M150 ${y0+H+240} l46 0 l-8 12 l-30 0z" fill="#c89d68"/>` + R(170,y0+H+214,2,26,{fill:C.ink}) + `<path d="M172 ${y0+H+216} l16 18 l-16 0z" fill="#fff"/>`; // boat
+  }
+  s += R(x0-6, y0+H-6, W+12, 60, {fill:C.sea}) + L([[x0-6,y0+H+22],[x0+40,y0+H+16],[x0+90,y0+H+24],[x0+150,y0+H+17],[x0+210,y0+H+24],[x0+270,y0+H+16],[x0+W+6,y0+H+22]],{stroke:'#fff',sw:1.5,op:.6});
+  s += R(x0, y0, W, H, {rx:10, fill:C.wood});
+  // gate on the shore walkway (left)
+  s += R(x0-6, py(3)+u/2-10, 10, 20, {rx:3, fill:C.red}) + T(x0-8, py(3)+u/2+26, 'gate', {size:8, fill:C.muted});
+  // pipes under walkways
+  const centre = k => { const [c,r]=k.split(',').map(Number); return [px(c)+u/2, py(r)+u/2]; };
+  for (const [a,b] of (o.links ?? LINKS)) {
+    const [ax,ay]=centre(a), [bx,by]=centre(b);
+    const lane = ay + u/2 + g/2; // below source
+    const pts = ax===bx ? [[ax,ay+u/2],[ax,by-u/2]] : [[ax,ay+u/2],[ax,lane],[bx - (bx>ax?u/2+g/2:-u/2-g/2),lane],[bx-(bx>ax?u/2+g/2:-u/2-g/2), by-u/2-g/2],[bx,by-u/2-g/2],[bx,by-u/2]];
+    s += L(pts,{stroke:'#7a5a32',sw:5}) + L(pts,{stroke:'#b08a58',sw:2});
+  }
+  for (let r=0;r<4;r++) for (let c=0;c<5;c++) {
+    const k = `${c},${r}`, p = plots[k] ?? {k:'locked'}, x=px(c), y=py(r), [ni,no]=PLOTS[r][c];
+    const sel = o.sel===k, dim = o.only && !o.only.includes(k);
+    s += tile(x,y,u,p,ni,no);
+    if (o.cost && o.cost[k]) s += R(x+u/2-17,y-12,34,18,{rx:9,fill:C.gold}) + T(x+u/2,y+1,o.cost[k],{a:'middle',size:10,w:800});
+    if (dim) s += R(x-2,y-2,u+4,u+4,{rx:9,fill:C.wood,op:.72});
+    if (o.glow && o.glow.includes(k)) s += R(x-3,y-3,u+6,u+6,{rx:10,stroke:C.green,sw:3});
+    if (sel) s += R(x-4,y-4,u+8,u+8,{rx:11,stroke:C.ink,sw:3});
+  }
+  return s;
+}
+function tile(x,y,u,p,ni,no) {
+  let s = '';
+  const fills = {guest:'#fbf3e2', kitchen:C.steel, dock:'#b8dde6', locked:'HATCH', trash:'#cdbfa6', empty:'#efe6d4'};
+  s += R(x,y,u,u,{rx:7,fill:fills[p.k],stroke:p.k==='empty'?C.muted:'rgba(0,0,0,.12)',dash:p.k==='empty'?'4 3':null});
+  // connectors: inlets teal on top, outlets coral on bottom
+  const tick = (n,yy,col) => { for(let i=0;i<n;i++){ const xx = x + u*(i+1)/(n+1); s += R(xx-4,yy,8,4,{rx:1.5,fill:col}); } };
+  if (p.k!=='dock') { tick(ni,y-2,C.teal); tick(no,y+u-2,C.coral); }
+  if (p.k==='guest') { for (let i=0;i<3;i++) s += Ci(x+12+i*14,y+u*.42,4,{fill:C.wood}); s += R(x+8,y+u*.62,u-16,5,{rx:2,fill:C.red,op:.6}); }
+  if (p.k==='kitchen') { s += R(x+7,y+u*.36,u-14,5,{rx:2,fill:'#9aa3ab'}); s += R(x+10,y+u*.52,10,10,{rx:2,fill:'#7c8790'}) + R(x+u-20,y+u*.52,10,10,{rx:2,fill:'#7c8790'}); }
+  if (p.k==='dock') { s += `<ellipse cx="${x+u/2}" cy="${y+u*.58}" rx="${u*.3}" ry="${u*.14}" fill="#f2c230"/>` + Ci(x+u/2+5,y+u*.56,3,{fill:'#5b8fb0'}); s += R(x+u-14,y+5,8,13,{rx:2,fill:'none',stroke:C.ink,sw:1.2}) + R(x+u-12.5,y+(p.ready?6.5:12),5,p.ready?10:4.5,{fill:C.green}); }
+  if (p.k==='locked') { s += T(x+u/2,y+u/2-2,'🔒',{a:'middle',size:13}); s += T(x+u/2,y+u/2+14,`${ni}↓ ${no}↑`,{a:'middle',size:10,w:800,fill:C.muted}); }
+  if (p.k==='trash') { s += Ci(x+u*.35,y+u*.6,7,{fill:'#9b8664'}) + Ci(x+u*.6,y+u*.5,9,{fill:'#87734f'}) + Ci(x+u*.62,y+u*.72,5,{fill:'#a9946f'}); }
+  if (p.k==='empty') s += T(x+u/2,y+u/2+4,'+ Build',{a:'middle',size:9,w:700,fill:C.muted});
+  // status bubbles (own tap targets above the plot)
+  const bub = (label,col) => R(x+u/2-15,y-14,30,20,{rx:10,fill:col}) + `<path d="M${x+u/2-4} ${y+5} l4 5 l4 -5z" fill="${col}"/>` + T(x+u/2,y+1,label,{a:'middle',size:11,w:800,fill:'#fff'});
+  if (p.notes) s += bub(`💵${p.notes}`, C.green);
+  if (p.ready) s += bub('⚓', C.teal);
+  if (p.rush) s += bub('🔥', C.coral);
+  if (p.drop) s += bub('⚠', C.red);
+  return s;
+}
+
+// ---------- grid chrome ----------
+function hud(o={}) {
+  const W = o.w ?? 390, y = o.y ?? 50;
+  let s = R(16,y,108,32,{rx:16,fill:C.card}) + Ci(34,y+16,8,{fill:C.gold,stroke:'#c4861c',sw:2.5}) + T(48,y+21,o.coins??'12,480',{size:15,w:800});
+  s += R(130,y,72,32,{rx:16,fill:C.card}) + T(142,y+21,'🔩',{size:13}) + T(160,y+21,o.salv??'86',{size:14,w:800,fill:'#3d5a73'});
+  if (o.back) s = R(16,y,74,32,{rx:16,fill:C.ink}) + T(53,y+21,'‹ Pier',{a:'middle',size:13,w:700,fill:'#fff'}) + R(98,y,100,32,{rx:16,fill:C.card}) + Ci(116,y+16,8,{fill:C.gold,stroke:'#c4861c',sw:2.5}) + T(130,y+21,o.coins??'12,480',{size:15,w:800});
+  if (!o.back) s += R(W-140,y,36,32,{rx:16,fill:C.card}) + T(W-122,y+21,'🏆',{a:'middle',size:15}) + (o.claim===0?'':Ci(W-108,y+3,8,{fill:C.red}) + T(W-108,y+7,String(o.claim??2),{a:'middle',size:10,w:800,fill:'#fff'}))
+    + R(W-96,y,36,32,{rx:16,fill:C.card}) + T(W-78,y+21,'📖',{a:'middle',size:15});
+  s += R(W-52,y,36,32,{rx:16,fill:C.card}) + T(W-34,y+21,'☰',{a:'middle',size:15,w:700});
+  return s;
+}
+function goals(y=92, short=true) {
+  const box = (x,label,frac,col,val) => R(x,y,114,38,{rx:11,fill:C.card}) + T(x+9,y+15,label,{size:9,w:700,fill:C.muted}) + (val?T(x+105,y+15,val,{a:'end',size:11,w:800}):'') + R(x+9,y+23,96,7,{rx:3.5,fill:C.line}) + R(x+9,y+23,96*frac,7,{rx:3.5,fill:col});
+  return box(16,'VARIETY',.75,short?C.gold:C.green,'3 / 4') + box(138,'★ REPUTATION',.52,C.teal) + box(260,'MASTERY',.62,C.coral);
+}
+const hint = (s, y=146, warn=false) => Ci(22,y-4,4.5,{fill:warn?C.red:C.green}) + T(32,y,s,{size:12,w:600,fill:warn?C.red:C.ink});
+
+function sheet(y, inner, o={}) {
+  const W = o.w ?? 390, H = o.h ?? 844;
+  return R(0,y,W,H-y+20,{rx:22,fill:C.card}) + R(0,y,W,1,{fill:C.line}) + R(W/2-20,y+7,40,4,{rx:2,fill:C.line}) + inner;
+}
+const h2 = (x,y,title,sub) => T(x,y,title,{size:17,w:800}) + (sub?T(x,y+18,sub,{size:12,fill:C.muted}):'');
+const row = (x,y,w,label,val,o={}) => T(x,y,label,{size:12,fill:C.muted}) + T(x+w,y,val,{size:12,w:700,a:'end',fill:o.col??C.ink});
+
+// ---------- frames ----------
+const frames = {};
+
+// ---- guest room active view
+function room7(x,y,cell,kind) {
+  let s = R(x,y,cell*7,cell*7,{rx:6,fill:kind==='guest'?'#f6ecd8':'#e7eaec',stroke:'rgba(0,0,0,.15)'});
+  for (let i=1;i<7;i++) { s += L([[x+i*cell,y],[x+i*cell,y+7*cell]],{stroke:'rgba(0,0,0,.06)',sw:1}) + L([[x,y+i*cell],[x+7*cell,y+i*cell]],{stroke:'rgba(0,0,0,.06)',sw:1}); }
+  return s;
+}
+function guestRoom() {
+  const x=16, y=168, c=51;
+  let s = room7(x,y,c,'guest');
+  // inlets on top edge (2), outlet on bottom (1)
+  s += R(x+c*1+8,y-6,c-16,10,{rx:3,fill:C.teal}) + R(x+c*4+8,y-6,c-16,10,{rx:3,fill:C.teal}) + R(x+c*3+8,y+7*c-4,c-16,10,{rx:3,fill:C.coral});
+  s += T(x+c*1.5,y-10,'🔪',{a:'middle',size:12,w:700,fill:C.teal}) + T(x+c*4.5,y-10,'+',{a:'middle',size:9,w:700,fill:C.teal}) + T(x+c*3.5,y+7*c+20,'→ 🍣',{a:'middle',size:9,w:700,fill:C.coral});
+  // belt loop
+  s += L([[x+c*1.5,y+4],[x+c*1.5,y+c*1.5],[x+c*5.5,y+c*1.5],[x+c*5.5,y+c*5.5],[x+c*1.5,y+c*5.5],[x+c*1.5,y+c*1.5]],{stroke:C.red,sw:10,op:.35});
+  s += L([[x+c*4.5,y+4],[x+c*4.5,y+c*1.5]],{stroke:C.red,sw:10,op:.35}) + L([[x+c*3.5,y+c*5.5],[x+c*3.5,y+7*c]],{stroke:C.red,sw:10,op:.35});
+  for (const [i,j] of [[2,2.5],[3,2.5],[4,2.5],[2,4.5],[4,4.5]]) s += R(x+c*i+10,y+c*j-6,c-20,c-20,{rx:6,fill:C.wood});
+  for (const [i,j] of [[2,3],[3,3],[4,3]]) s += Ci(x+c*i+c/2,y+c*j+c/2,10,{fill:'#7fa6c9'});
+  for (const [i,j] of [[1.6,1.6],[5.8,4],[3.3,4.3],[0.7,6.2]]) s += R(x+c*i,y+c*j,20,12,{rx:2,fill:'#7cc47f',stroke:'#3d7d45'});
+  return s;
+}
+function tray(y, tabs, items, o={}) {
+  let s = sheet(y,'');
+  tabs.forEach((t,i)=>{ s += R(16+i*88,y+20,84,30,{rx:10,fill:i===0?C.ink:C.bg}) + T(58+i*88,y+40,t,{a:'middle',size:12,w:700,fill:i===0?'#fff':C.ink}); });
+  items.forEach((it,i)=>{ const xx=16+i*90, yy=y+62; s += R(xx,yy,84,92,{rx:12,fill:it.lock?'#ece7dc':'#fff',stroke:C.line}) + T(xx+42,yy+38,it.icon,{a:'middle',size:26,op:it.lock?.35:null}) + T(xx+42,yy+60,it.name,{a:'middle',size:11,w:700,op:it.lock?.5:null}) + T(xx+42,yy+78,it.price,{a:'middle',size:11,w:800,fill:it.lock?C.muted:'#9a6a0c'}); });
+  return s;
+}
+function kitchenRoom() {
+  const x=16, y=168, c=51;
+  let s = room7(x,y,c,'kitchen');
+  const ins = [[1,'🍚'],[3,'🐟'],[5,'🥒']];
+  for (const [i,ic] of ins) s += R(x+c*i+6,y-8,c-12,14,{rx:4,fill:C.teal}) + T(x+c*i+c/2,y-14,ic,{a:'middle',size:14});
+  for (const i of [1,3]) s += R(x+c*i+6,y+7*c-6,c-12,12,{rx:4,fill:C.coral});
+  s += T(x+c*1.5,y+7*c+20,'1 →',{a:'middle',size:9,w:700,fill:C.coral}) + T(x+c*3.5,y+7*c+20,'2 · +',{a:'middle',size:9,w:700,fill:C.muted});
+  s += L([[x+c*5.5,y+4],[x+c*5.5,y+c*3.5],[x+c*3.5,y+c*3.5]],{stroke:'#8d969e',sw:10,op:.5});
+  // belts
+  s += L([[x+c*1.5,y+4],[x+c*1.5,y+c*2.5],[x+c*3.5,y+c*2.5]],{stroke:'#8d969e',sw:10,op:.5});
+  s += L([[x+c*3.5,y+4],[x+c*3.5,y+c*6.9]],{stroke:'#8d969e',sw:10,op:.5});
+  s += L([[x+c*3.5,y+c*4.5],[x+c*1.5,y+c*4.5],[x+c*1.5,y+c*6.9]],{stroke:'#8d969e',sw:10,op:.5});
+  const m = (i,j,label,col) => R(x+c*i+5,y+c*j+5,c-10,c-10,{rx:7,fill:col}) + T(x+c*i+c/2,y+c*j+c/2+4,label,{a:'middle',size:9,w:800,fill:'#fff'});
+  s += m(3,1,'CUT','#6f7b86') + m(3,3,'JOIN','#6f7b86') + m(3,5,'PLATE',C.gold) + m(1,5,'PLATE',C.gold) + m(2,4,'TORCH',C.coral);
+  return s;
+}
+
+// toast: dark one-line pill; `tail` = x of a pointer below (or above with up:true) anchoring it to the thing it's about
+const toast = (x,y,w,text,o={}) => {
+  const f = o.fill ?? C.ink;
+  let s = R(x,y,w,34,{rx:17,fill:f});
+  if (o.tail!=null) s += o.up ? `<path d="M${o.tail-7} ${y} l7 -8 l7 8z" fill="${f}"/>` : `<path d="M${o.tail-7} ${y+34} l7 8 l7 -8z" fill="${f}"/>`;
+  return s + T(x+w/2,y+22,text,{a:'middle',size:13,w:700,fill:'#fff'});
+};
+// a plot shown large, with arrows flowing into its inlets and out of its outlets
+const flowThumb = (x,y,sz,ni,no) => {
+  let s = R(x,y,sz,sz,{rx:12,fill:'HATCH'}) + T(x+sz/2,y+sz/2+7,'🔒',{a:'middle',size:20});
+  const arrow = (cx,cy,col,delay) => `<g opacity="0"><path d="M${cx-6} ${cy-5} l6 7 l6 -7" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<animateTransform attributeName="transform" type="translate" values="0 -10;0 8" dur="1.2s" begin="${delay}s" repeatCount="indefinite"/>`
+    + `<animate attributeName="opacity" values="0;1;1;0" dur="1.2s" begin="${delay}s" repeatCount="indefinite"/></g>`;
+  for (let i=0;i<ni;i++) { const cx = x+sz*(i+1)/(ni+1); s += R(cx-8,y-3,16,6,{rx:2,fill:C.teal}) + arrow(cx,y-12,C.teal,i*.2) + arrow(cx,y-12,C.teal,i*.2+.6); }
+  for (let i=0;i<no;i++) { const cx = x+sz*(i+1)/(no+1); s += R(cx-8,y+sz-3,16,6,{rx:2,fill:C.coral}) + arrow(cx,y+sz+12,C.coral,i*.2+.3) + arrow(cx,y+sz+12,C.coral,i*.2+.9); }
+  return s;
+};
+// a tiny 5x4 pier map with the target plot lit, so a pipe's target needs no name
+const locator = (x,y,from,to) => { let s=''; for (let r=0;r<4;r++) for (let c=0;c<5;c++) { const k=`${c},${r}`; s += R(x+c*7,y+r*7,5,5,{rx:1,fill:k===to?C.coral:k===from?C.ink:C.line}); } return s; };
+const chip = (x,y,label,o={}) => { const w = o.w ?? (label.length*7+18); return R(x,y,w,26,{rx:13,fill:o.fill??C.bg}) + T(x+w/2,y+17.5,label,{a:'middle',size:12,w:700,fill:o.color??C.ink}); };
+const shapeIcon = (x,y,sz,ni,no) => { let s = R(x,y,sz,sz,{rx:8,fill:'HATCH'}); for(let i=0;i<ni;i++) s+=R(x+sz*(i+1)/(ni+1)-5,y-2,10,5,{rx:2,fill:C.teal}); for(let i=0;i<no;i++) s+=R(x+sz*(i+1)/(no+1)-5,y+sz-3,10,5,{rx:2,fill:C.coral}); return s; };
+
+frames.home = phone(
+  hud() + goals() + grid({y:150}),
+  {id:'a', label:'Grid home'});
+
+frames.locked = phone(
+  hud() + goals() + grid({y:150, sel:'3,1'}) +
+  sheet(610, flowThumb(28,650,88,2,1) +
+    chip(140,640,'🗑 4') + chip(190,640,'🍽 3 / 4',{fill:'#f6e0da',color:C.red}) +
+    btn(140,680,230,52,'Open · 380 💵',{off:true}) +
+    toast(140,746,230,'Serve 1 more kind of dish',{fill:C.red,tail:255,up:true}) ),
+  {id:'b', label:'Locked plot sheet'});
+
+frames.kitchen = phone(
+  hud() + goals() + grid({y:150, sel:'2,2'}) +
+  sheet(560, chip(20,584,'🔪 Lv 2') + chip(92,584,'18 / min') + chip(166,584,'● Yellow',{color:'#9a7a10'}) + chip(252,584,'🔥 ▰▰▰▰▱',{color:C.coral}) + T(370,602,'⋯',{a:'end',size:20,w:800}) +
+    R(20,622,350,36,{rx:10,fill:C.bg}) + T(32,645,'1   🍣',{size:14,w:700}) + T(250,645,'→',{size:14,w:700,fill:C.muted}) + locator(272,626,'2,2','2,3') + T(358,645,'›',{a:'end',size:16,w:800,fill:C.muted}) +
+    R(20,664,350,36,{rx:10,fill:C.bg,stroke:C.line,dash:'4 3'}) + T(32,687,'2   🔥',{size:14,w:700,fill:C.muted}) + T(358,687,'+ Link',{a:'end',size:13,w:800,fill:C.coral}) +
+    btn(20,720,228,52,'Enter',{primary:true}) + btn(256,720,114,52,'⬆ 1,000') ),
+  {id:'c', label:'Kitchen sheet on the grid'});
+
+frames.link = phone(
+  hud() + toast(16,96,358,'Outlet 2 → tap a green room') +
+  grid({y:150, sel:'2,2', only:['2,2','2,3','1,2'], glow:['2,3','1,2'], cost:{'2,3':'60','1,2':'85'}}) +
+  btn(110,740,170,48,'Cancel',{ghost:true}),
+  {id:'d', label:'Link mode'});
+
+frames.guest = phone(
+  hud({back:true}) + chip(16,98,'🍣 Lv 2') + chip(88,98,'🪑 6 / 9') + chip(162,98,'💵 4 / 6',{color:C.green}) + guestRoom() +
+  tray(560,['Seats','Decor','Belt','⬆ ★3'],[{icon:'🪑',name:'Stool',price:'40 💵'},{icon:'🛋',name:'Booth',price:'120 💵'},{icon:'🏮',name:'Lantern',price:'★3',lock:true},{icon:'🪴',name:'Plant',price:'★3',lock:true}]),
+  {id:'e', label:'Guest room active view'});
+
+frames.kitchenActive = phone(
+  hud({back:true}) + chip(16,98,'🔪 Lv 2') + chip(88,98,'18 / min') + chip(162,98,'● Yellow',{color:'#9a7a10'}) + kitchenRoom() +
+  tray(560,['Belt','Machines','Plater','⬆'],[{icon:'⬛',name:'Belt',price:'10 💵'},{icon:'🔪',name:'Cutter',price:'90 💵'},{icon:'🔥',name:'Torch',price:'160 💵'},{icon:'🌀',name:'Roller',price:'Mastery 4',lock:true}]) +
+  R(16,746,250,52,{rx:16,fill:C.coral}) + T(141,778,'🔥 Rush',{a:'middle',size:17,w:800,fill:'#fff'}) + R(274,746,100,52,{rx:16,fill:C.bg}) + T(324,777,'Inlets',{a:'middle',size:13,w:700}) +
+  toast(16,700,196,'Full! Tap to rush',{fill:C.coral,tail:141}),
+  {id:'f', label:'Kitchen active view'});
+
+frames.dock = phone(
+  hud({back:true}) + chip(16,98,'⚓ Lv 2') +
+  R(0,146,390,414,{fill:'#bfe2ea'}) + R(0,420,390,140,{fill:C.deep}) + R(0,404,390,22,{fill:C.wood}) +
+  R(40,240,120,166,{rx:6,fill:'#c89d68'}) + R(70,300,60,106,{rx:30,fill:'#6b4a2c'}) + R(52,252,96,30,{rx:6,fill:C.card}) + T(100,272,'WORKSHOP',{a:'middle',size:12,w:800}) +
+  `<ellipse cx="270" cy="438" rx="88" ry="36" fill="#f2c230"/>` + Ci(300,432,13,{fill:'#5b8fb0',stroke:'#2a2f45',sw:3}) + R(250,388,26,24,{rx:5,fill:'#f2c230'}) +
+  R(320,330,26,44,{rx:5,stroke:C.ink,sw:2.5,fill:'#fff'}) + R(324,336,18,34,{rx:2,fill:C.green}) +
+  sheet(620, btn(20,656,228,60,'',{primary:true}) + T(134,682,'Dive',{a:'middle',size:16,w:800,fill:'#fff'}) + T(134,702,'💵  🔩🔩🔩  🐟?',{a:'middle',size:12,fill:'#cfd3e0'}) +
+    btn(256,656,114,60,'') + T(313,682,'Quick trip',{a:'middle',size:13,w:800}) + T(313,702,'🔩 12',{a:'middle',size:12,fill:C.muted}) ),
+  {id:'g', label:'Dock active view'});
+
+frames.expedition = phone(
+  R(0,0,390,844,{fill:'#2f7f97'}) + R(0,600,390,244,{fill:'#246679'}) +
+  R(16,50,110,22,{rx:11,fill:'rgba(255,255,255,.25)'}) + R(18,52,80,18,{rx:9,fill:'#9fe0a8'}) + T(195,66,'🔩 24',{a:'middle',size:15,w:800,fill:'#fff'}) + R(340,48,34,26,{rx:13,fill:'rgba(255,255,255,.25)'}) + T(357,66,'II',{a:'middle',size:13,w:800,fill:'#fff'}) +
+  `<ellipse cx="195" cy="560" rx="44" ry="20" fill="#f2c230"/>` + Ci(212,556,7,{fill:'#5b8fb0'}) +
+  R(150,180,90,40,{rx:20,fill:'#405a8a'}) + T(195,256,'(existing dive)',{a:'middle',size:13,w:700,fill:'#fff'}) +
+  R(40,640,310,150,{rx:22,fill:C.card}) + T(195,676,'Results',{a:'middle',size:18,w:800}) + T(195,700,'🔩 24 · 💵 120 · 🦑 NEW',{a:'middle',size:13,w:700}) +
+  btn(70,720,250,48,'Pier',{primary:true}),
+  {id:'h', label:'Expedition and results', statusInk:'#fff'});
+
+const ach = (y,icon,title,frac,reward,state) => {
+  const claim = state==='claim', done = state==='done';
+  let s = R(16,y,358,72,{rx:14,fill:claim?'#fff7e2':'#fff',stroke:claim?C.gold:C.line,sw:claim?2:1});
+  s += Ci(48,y+36,20,{fill:done?C.line:claim?'#f6dfa6':C.bg}) + T(48,y+43,icon,{a:'middle',size:19,op:done?.5:null});
+  s += T(80,y+28,title,{size:14,w:800,op:done?.5:null});
+  if (!done) s += R(80,y+40,claim?150:190,7,{rx:3.5,fill:C.line}) + R(80,y+40,(claim?150:190)*frac,7,{rx:3.5,fill:claim?C.gold:C.teal});
+  s += T(80,y+64,reward,{size:12,w:700,fill:done?C.muted:'#9a6a0c'});
+  if (claim) s += btn(256,y+18,104,38,'Claim',{primary:true});
+  else if (done) s += T(352,y+42,'✓',{a:'end',size:18,w:800,fill:C.green});
+  return s;
+};
+frames.achieve = phone(
+  R(0,92,390,800,{fill:C.bg}) + R(16,50,44,32,{rx:16,fill:C.card}) + T(38,71,'‹',{a:'middle',size:18,w:800}) + T(195,72,'Achievements',{a:'middle',size:18,w:800}) +
+  R(286,50,88,32,{rx:16,fill:C.card}) + Ci(304,66,8,{fill:C.gold,stroke:'#c4861c',sw:2.5}) + T(318,71,'12,480',{size:12,w:800}) +
+  T(16,118,'READY',{size:10,w:800,fill:'#9a6a0c'}) +
+  ach(128,'★','Reputation ★3',1,'💵 300 · 🏮 🪴 unlocked','claim') +
+  ach(208,'🍽','Serve 4 kinds at once',1,'🔩 20','claim') +
+  T(16,312,'IN PROGRESS',{size:10,w:800,fill:C.muted}) +
+  ach(322,'🔪','Mastery 4',.62,'💵 700 · 🌀 Roller','') +
+  ach(402,'🏝','Open 6 plots',.66,'💵 500','') +
+  ach(482,'⚡','Catch a Storm Eel',0,'🔩 40','') +
+  ach(562,'💵','Collect 100 tip notes',.4,'💵 200','') +
+  T(16,666,'DONE',{size:10,w:800,fill:C.muted}) +
+  ach(676,'🍣','Serve your first guest',1,'💵 50','done') +
+  ach(756,'🔗','Lay a pipe',1,'💵 80','done'),
+  {id:'i', label:'Achievements'});
+
+frames.variety = phone(
+  hud() + goals() + grid({y:150}) +
+  `<path d="M60 136 l8 -8 l8 8z" fill="${C.ink}"/>` + R(16,136,250,58,{rx:16,fill:C.ink}) +
+  [['🍣',1],['🔥',1],['🥒',1],['🟠',0]].map((d,i)=> Ci(44+i*44,165,17,{fill:d[1]?'#3d5a4a':'#3a3f55'}) + T(44+i*44,172,d[0],{a:'middle',size:17,op:d[1]?null:.35}) + (d[1]?Ci(56+i*44,153,6,{fill:C.green})+T(56+i*44,156.5,'✓',{a:'middle',size:8,w:800,fill:'#fff'}):'')).join('') +
+  T(238,170,'🔓',{a:'middle',size:16,op:.5}),
+  {id:'m', label:'Variety popover'});
+
+frames.away = phone(
+  hud({coins:'24,880'}) + goals() + grid({y:150, plots:{...MID,'2,3':{...MID['2,3'],notes:6},'1,2':{...MID['1,2'],notes:6,drop:false},'2,2':{...MID['2,2'],rush:true}}}) +
+  R(16,86,190,30,{rx:15,fill:C.green}) + T(111,106,'💵 +12,400 while away',{a:'middle',size:13,w:800,fill:'#fff'}),
+  {id:'j', label:'Away toast'});
+
+// grid with just-in-time callouts anchored to rooms
+const U=52, G=U*.3, PX=c=>18+G+c*(U+G), PY=r=>150+G+r*(U+G);
+frames.jit = phone(
+  hud() + goals() + grid({y:150}) +
+  toast(PX(0)-4,PY(2)-58,150,'Full: plates lost',{fill:C.red,tail:PX(1)+U/2}) +
+  toast(PX(2)-20,PY(3)+U+16,210,'Tap 💵 to collect tips',{tail:PX(2)+U/2,up:true}) +
+  toast(60,650,270,'🏆 ★3 · reward ready',{fill:C.teal}),
+  {id:'l', label:'Just-in-time callouts'});
+
+// ---------- sitemap ----------
+function sitemap() {
+  const node = (x,y,w,label,sub,o={}) => R(x,y,w,52,{rx:12,fill:o.fill??'#fff',stroke:o.stroke??C.line,sw:o.sw??1.5}) + T(x+w/2,y+22,label,{a:'middle',size:14,w:800,fill:o.ink??C.ink}) + T(x+w/2,y+40,sub,{a:'middle',size:11,fill:o.ink?'#d7dbe6':C.muted});
+  const arrow = (pts,label,o={}) => L(pts,{stroke:o.col??C.muted,sw:1.8,dash:o.dash}) + (()=>{const [a,b]=pts.slice(-2);const ang=Math.atan2(b[1]-a[1],b[0]-a[0]);const p=(t)=>[b[0]-9*Math.cos(ang+t),b[1]-9*Math.sin(ang+t)];return `<path d="M${b[0]} ${b[1]} L${p(.45).join(' ')} L${p(-.45).join(' ')}z" fill="${o.col??C.muted}"/>`})() + (label?T(o.lx??(pts[0][0]+pts[1][0])/2,o.ly??(pts[0][1]+pts[1][1])/2-6,label,{a:'middle',size:10,w:700,fill:o.col??C.muted}):'');
+  let s = `<svg viewBox="0 0 1180 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Map of screens">`;
+  s += T(20,28,'LEVEL 0 · HOME',{size:10,w:800,fill:C.muted}) + T(20,168,'LEVEL 1 · ROOMS (iris)',{size:10,w:800,fill:C.muted}) + T(20,318,'LEVEL 2 · INSIDE A ROOM',{size:10,w:800,fill:C.muted});
+  s += node(470,40,240,'Pier grid','5 × 4 plots · HUD · goal strip',{fill:C.ink,stroke:C.ink,ink:'#fff'});
+  // grid sheets & overlays
+  s += node(780,40,170,'Plot sheet','locked · trash · build · room');
+  s += node(980,40,180,'Link mode','pick an inlet, pay the pipe');
+  s += node(200,40,170,'Achievements 🏆','full screen · claim rewards');
+  s += node(20,40,150,'Recipe log 📖','full screen');
+  s += node(200,104,170,'Menu ☰','settings · sound · reset') + node(20,104,150,'Variety popover','tap the variety bar');
+  s += arrow([[710,66],[780,66]],'tap plot') + arrow([[950,66],[980,66]],'+ Link') + arrow([[470,66],[370,66]],'🏆') + arrow([[200,80],[170,80]],'') + arrow([[470,84],[370,124]],'☰',{lx:420,ly:96});
+  // level 1
+  s += node(240,180,190,'Guest room','7 × 7 · tip notes · seat');
+  s += node(500,180,190,'Kitchen','7 × 7 line · rush');
+  s += node(760,180,190,'Dock','submarine · Workshop hut');
+  s += arrow([[540,92],[335,180]],'Enter',{lx:420,ly:132}) + arrow([[590,92],[595,180]],'Enter',{lx:618,ly:140}) + arrow([[640,92],[855,180]],'Enter',{lx:772,ly:132});
+    s += T(980,124,'Quick actions on the grid',{size:11,w:800}) + T(980,142,'💵 collect · ⚓ quick trip',{size:11,fill:C.muted}) + T(980,160,'(no screen change)',{size:11,fill:C.muted});
+  // level 2
+  s += node(200,330,130,'Build tray','seats · decor · belt');
+  s += node(340,330,120,'Room upgrade','gated by ★');
+  s += node(470,330,130,'Build tray','belt · machines · Plater');
+  s += node(610,330,110,'Inlets','pick ingredient');
+  s += node(730,330,120,'Workshop','paid in 🔩');
+  s += node(860,330,130,'Dive prep','Start spends charge');
+  s += node(1000,330,110,'Dive','existing');
+  s += node(1000,410,110,'Results','→ Pier',{stroke:C.teal});
+  s += arrow([[300,232],[265,330]]) + arrow([[360,232],[400,330]]) + arrow([[560,232],[535,330]]) + arrow([[630,232],[665,330]]) + arrow([[820,232],[790,330]]) + arrow([[890,232],[925,330]]) + arrow([[990,356],[1000,356]]) + arrow([[1055,382],[1055,410]]);
+  s += arrow([[1110,436],[1160,436],[1160,20],[590,20],[590,40]],'Pier',{col:C.teal,lx:1140,ly:240});
+  s += L([[700,232],[700,270],[600,270]],{stroke:C.coral,sw:1.5,dash:'4 3'}) + T(560,266,'🔥 Rush only here',{a:'middle',size:10,w:700,fill:C.coral});
+  s += T(20,460,'Back (‹ Pier or system back) from any level-1 room returns to the grid with that room still selected.',{size:12,fill:C.muted});
+  return s + '</svg>';
+}
+
+// ---------- render ----------
+const fig = (svg, title, notes) => `<figure>${svg}<figcaption><b>${title}</b><ul>${notes.map(n=>`<li>${n}</li>`).join('')}</ul></figcaption></figure>`;
+document.getElementById('sitemap').innerHTML = sitemap();
+document.getElementById('f-grid').innerHTML = [
+  fig(frames.home,'1 · Pier grid',['HUD: coins, salvage, 🏆 achievements (red count when something can be claimed), 📖 recipes, ☰.','Reputation and mastery are bars only. Variety keeps its count because it is a target.','The sea fills everything below the pier.']),
+  fig(frames.locked,'2 · Locked plot',['A large thumbnail with arrows flowing into the inlets and out of the outlets (animated).','Chips for trash and the variety gate. A blocked Open raises the callout.']),
+  fig(frames.kitchen,'3 · Kitchen',['No room names. Chips: type and level, rate, plate colour, rush.','Each outlet row shows its dish and a tiny pier map with the target lit. The pipe is also highlighted on the grid.']),
+  fig(frames.link,'4 · Link mode',['One line at the top. Green rooms take the pipe and show its price.']),
+].join('');
+document.getElementById('f-rooms').innerHTML = [
+  fig(frames.guest,'5 · Guest room',['No title. Chips under the HUD.','Connectors show the kind of room on the other end (🔪, 🍣), or + when free.']),
+  fig(frames.kitchenActive,'6 · Kitchen',['Rush is the big thumb button. The first time it fills, a callout points at it.']),
+  fig(frames.dock,'7 · Dock',['Tap the hut for the Workshop. Two buttons show their rewards as icons.']),
+  fig(frames.expedition,'8 · Dive and results',['The dive is unchanged. Results lead to the Pier.']),
+].join('');
+document.getElementById('f-over').innerHTML = [
+  fig(frames.jit,'9 · Just-in-time callouts',['Three examples drawn together here. In play only one shows at a time, anchored to what it is about.','Red means a problem, teal means an unlock, dark is a tip.']),
+  fig(frames.achieve,'10 · Achievements',['Full screen, from 🏆 on the grid HUD.','Rewards wait to be claimed. Ready ones are first, in gold, with Claim; claimed coins fly to the HUD.','Reputation and mastery level-ups are achievements too, so their rewards are claimed here.']),
+  fig(frames.variety,'11 · Variety popover',['Tapping the variety bar shows the dishes being served now, ticked, and the ones that would count next.','It closes on the next tap.']),
+  fig(frames.away,'12 · Back after time away',['A toast under the coins, as in #29. No modal.']),
+].join('');
+</script>
+</body>
+</html>
