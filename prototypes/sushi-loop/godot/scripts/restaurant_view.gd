@@ -188,15 +188,14 @@ func _room_plan() -> Array:
 		var at := int(door.at)
 		var slot := _room_slot(door.wall, at)
 		var depth: float = top - 0.6 if door.wall == "N" else bottom if door.wall == "S" else top + at
-		result.append(_room_piece("room-door", slot, depth, 6, ROOM_FACE[door.wall]))
+		result.append(_room_piece("room-door", slot, depth, 7, ROOM_FACE[door.wall]))
 		var across: bool = door.wall in ["N", "S"]
 		for side in [-1.0, 1.0]:
 			var lantern := slot + (Vector2(0.8 * side, 0.1) if across else Vector2(0.0, 0.8 * side))
 			var prop := _prop("lantern-gold", lantern.x, lantern.y, "static")
 			prop.depth = depth + (0.0 if across else 0.8 * side)
-			prop.priority = 7
+			prop.priority = 8
 			result.append(prop)
-		if door.wall == "S": result.append(_room_piece("room-doormat", Vector2(at, bottom + 0.02), bottom - 0.4, 0))
 	for hatch in hatches:
 		var at := int(hatch.at)
 		var position: Vector2
@@ -669,10 +668,15 @@ func render_plan() -> Array:
 	# Floor cash sorts with its row, so furniture and guests in front hide it.
 	for pile in state.get("tips", {}).get("cash", []):
 		result.append({"kind": "cash", "value": pile, "depth": float(pile.y), "priority": 5})
+	# sort_custom is not stable: ties fall back to build order so overlapping
+	# pieces (a door cut into its wall) always draw the same way.
+	for i in result.size(): result[i].order = i
 	result.sort_custom(func(a: Dictionary, b: Dictionary):
 		if not is_equal_approx(float(a.depth), float(b.depth)):
 			return float(a.depth) < float(b.depth)
-		return int(a.get("priority", 0)) < int(b.get("priority", 0)))
+		if int(a.get("priority", 0)) != int(b.get("priority", 0)):
+			return int(a.get("priority", 0)) < int(b.get("priority", 0))
+		return int(a.order) < int(b.order))
 	return result
 
 func _prop(key: String, x: float, y: float, clip := "static", direction := "S") -> Dictionary:

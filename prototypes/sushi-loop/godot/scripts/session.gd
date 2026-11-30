@@ -411,6 +411,7 @@ func snapshot() -> Dictionary:
 			"tea_progress": clampf(1.0 - float(customer.tea_elapsed) / maxf(0.001, float(Tips.definition().tea.request_seconds)), 0.0, 1.0) if customer.tea_phase == "requested" else 0.0,
 		}
 		Doorway.present(visible, customer, float(_configuration.service.walking_cells_per_second))
+		if _configuration.has("room"): GuestRoom.present_walk(visible, customer, _configuration.room)
 		result.customers.append(visible)
 	return result
 
@@ -1047,7 +1048,7 @@ func _step_arrivals(delta: float, events: Array) -> void:
 		if lanes.size() == 1: door_motion.offset_x = _offset_for_lane(float(door_motion.offset_x), entrance.x)
 	# A new arrival never materializes inside an existing visitor at the door.
 	for customer in _customers():
-		if customer.has("door_motion") or customer.phase == "entrance_wait" or _render_position(customer).distance_to(Vector2(entrance)) < _customer_number("personal_space"):
+		if customer.has("door_motion") or customer.has("street_walk") or customer.phase == "entrance_wait" or _render_position(customer).distance_to(Vector2(entrance)) < _customer_number("personal_space"):
 			return
 	var choices := _arrival_seat_choices(entrance_guest)
 	var preferred := ""
@@ -1072,6 +1073,9 @@ func _step_arrivals(delta: float, events: Array) -> void:
 		_assign_arrival_seat(customer, choice, preferred)
 	if Doorway.enabled(_configuration.floor):
 		customer.door_motion = door_motion
+	elif GuestRoom.street_walks(_configuration.get("room")):
+		GuestRoom.begin_walk(customer, "enter")
+		_set_visual(customer, "walk")
 	_state.next_customer_id += 1
 	_store.set_row(Customers.WORLD, "customer", str(customer.id), customer)
 	_state.stats.arrivals += 1
@@ -1128,18 +1132,38 @@ func _begin_door_exit(customer: Dictionary) -> void:
 	_clear_seated_route(customer)
 	_set_visual(customer, "walk")
 
+func _begin_street_exit(customer: Dictionary) -> void:
+	# The exit route ends on the door tile's centre; this only clears rounding.
+	customer.x = float(_configuration.floor.entrance.x)
+	customer.y = float(_configuration.floor.entrance.y)
+	GuestRoom.begin_walk(customer, "exit")
+	customer.yielding = false
+	_clear_seated_route(customer)
+	_set_visual(customer, "walk")
+
 func _step_door_motion(customer: Dictionary, delta: float) -> bool:
 	var motion: Dictionary = customer.door_motion
 	motion.distance = minf(Doorway.TRAVEL, float(motion.distance) + delta * float(_configuration.service.walking_cells_per_second))
 	if float(motion.distance) + 0.000000001 < Doorway.TRAVEL: return false
 	if motion.direction == "exit": return true
 	customer.erase("door_motion")
+	customer.erase("street_walk")
 	return false
 
 func _step_customers(delta: float, events: Array) -> void:
 	var departed: Array = []
 	for customer in _customers():
 		customer.layout_pending = false
+		if customer.has("street_walk"):
+			if GuestRoom.step_walk(customer, delta, float(_configuration.service.walking_cells_per_second)):
+				var leaving: bool = customer.street_walk.direction == "exit"
+				customer.erase("street_walk")
+				if leaving:
+					departed.append(customer)
+					events.append({"type": "departed", "customer_id": customer.id, "reason": customer.departure_reason})
+				elif customer.phase == "entrance_wait":
+					_set_visual(customer, "stand")
+			continue
 		if customer.has("door_motion"):
 			if _step_door_motion(customer, delta):
 				departed.append(customer)
@@ -1161,7 +1185,12 @@ func _step_customers(delta: float, events: Array) -> void:
 			else:
 				customer.entrance_wait_elapsed = _clock_advance(float(customer.entrance_wait_elapsed), delta)
 				if float(customer.entrance_wait_elapsed) + 0.000000001 >= _customer_number("entrance_wait_seconds"):
-					if Doorway.enabled(_configuration.floor):
+					if GuestRoom.street_walks(_configuration.get("room")):
+						customer.phase = "leaving"
+						customer.departure_reason = "no_seat"
+						customer.entrance_wait_elapsed = 0.0
+						_begin_street_exit(customer)
+					elif Doorway.enabled(_configuration.floor):
 						customer.phase = "leaving"
 						customer.departure_reason = "no_seat"
 						customer.entrance_wait_elapsed = 0.0
@@ -1189,7 +1218,9 @@ func _step_customers(delta: float, events: Array) -> void:
 					continue
 				if _step_navigation(customer, delta):
 					if customer.phase == "leaving":
-						if Doorway.enabled(_configuration.floor):
+						if GuestRoom.street_walks(_configuration.get("room")):
+							_begin_street_exit(customer)
+						elif Doorway.enabled(_configuration.floor):
 							_begin_door_exit(customer)
 						else:
 							departed.append(customer)
@@ -1464,7 +1495,7 @@ func _choose_wander_route(customer: Dictionary) -> void:
 	_apply_navigation_route(customer, {"path": route, "origin": {"x": position.x, "y": position.y}})
 
 func _replan_navigation(customer: Dictionary) -> void:
-	if customer.get("door_motion", {}).get("direction") == "exit": return
+	if customer.get("door_motion", {}).get("direction") == "exit" or customer.get("street_walk", {}).get("direction") == "exit": return
 	if customer.phase == "standing":
 		_clear_seated_route(customer)
 		return
@@ -1503,8 +1534,9 @@ func _walk_with_traffic(customer: Dictionary, delta: float) -> bool:
 	var desired := right * _customer_number("passing_offset")
 	var goal := _navigation_goal(customer)
 	# Small simulation fixtures retain their cell-edge departure boundary.
-	# The restaurant reaches its selected doorway lane before walking outside.
-	if not Doorway.enabled(_configuration.floor) and customer.phase == "leaving" and customer.navigation_mode == "goal" and Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)) <= 0.5:
+	# The restaurant reaches its selected doorway lane before walking outside,
+	# and a room's guests reach the door tile's centre before the street walk.
+	if not Doorway.enabled(_configuration.floor) and not GuestRoom.street_walks(_configuration.get("room")) and customer.phase == "leaving" and customer.navigation_mode == "goal" and Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)) <= 0.5:
 		return true
 	# Return to the anchor when arriving at a seat or exiting through the door.
 	desired *= minf(1.0, Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)))
@@ -1779,7 +1811,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 	var reservations: Dictionary = {}
 	var entrance_wait_reserved := false
 	for customer in state.customers:
-		if not customer is Dictionary or not Doorway.valid(customer, config.floor) or _id_index(customer.get("id"), "customer-") == 0 or customer_ids.has(customer.id):
+		if not customer is Dictionary or not Doorway.valid(customer, config.floor) or not GuestRoom.valid_walk(customer, config.get("room")) or _id_index(customer.get("id"), "customer-") == 0 or customer_ids.has(customer.id):
 			return false
 		if _id_index(customer.id, "customer-") >= int(state.next_customer_id):
 			return false
@@ -2493,6 +2525,7 @@ func _nearest_customer_cell(customer: Dictionary) -> Dictionary:
 
 func _stand_customer(customer: Dictionary) -> void:
 	customer.erase("door_motion")
+	customer.erase("street_walk")
 	customer.seat_id = ""
 	if customer.phase != "leaving": customer.phase = "standing"
 	customer.render_offset_x = 0.0
@@ -2569,6 +2602,7 @@ func _editor_customer_change(request: Dictionary) -> Dictionary:
 	if _customers().any(func(guest): return guest.id != customer.id and _customer_touches(guest, cell)): return _editor_fail("customer_busy")
 	var before := _state.duplicate(true)
 	customer.erase("door_motion")
+	customer.erase("street_walk")
 	customer.x = float(cell.x)
 	customer.y = float(cell.y)
 	customer.render_offset_x = 0.0

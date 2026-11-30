@@ -193,3 +193,54 @@ static func normalize(state: Dictionary) -> void:
 static func signal_on(state: Dictionary, room: Dictionary) -> bool:
 	var data: Variant = state.get("room")
 	return data is Dictionary and data.since_drop != null and float(data.since_drop) < float(room.get("drop_signal_seconds", 10))
+
+# ---------------------------------------------------------------- street walk
+## Guests cross between the street and the tile inside the door (user, #89):
+## `customer.street_walk` {direction "enter"/"exit", distance} holds them on
+## the entrance tile while the view slides them along the door's outward step.
+## South, west and east doors only; a north door opens behind the shoji wall.
+const STREET_TRAVEL := 1.8
+## The first and last cells of the walk fade, so guests come out of the street.
+const STREET_FADE := 0.45
+
+static func street_walks(room: Variant) -> bool:
+	if not room is Dictionary: return false
+	return parse_slot(room.get("door")).get("wall", "N") in ["S", "W", "E"]
+
+static func outward(room: Dictionary) -> Vector2:
+	return Vector2(STEP[OPPOSITE[INWARD[parse_slot(room.door).wall]]])
+
+static func begin_walk(customer: Dictionary, direction: String) -> void:
+	customer.street_walk = {"direction": direction, "distance": 0.0}
+	customer.render_offset_x = 0.0
+	customer.render_offset_y = 0.0
+
+## Advances a walk; true once it is over (an entering guest then carries on
+## with their visit, a leaving guest departs).
+static func step_walk(customer: Dictionary, delta: float, speed: float) -> bool:
+	var walk: Dictionary = customer.street_walk
+	walk.distance = minf(STREET_TRAVEL, float(walk.distance) + delta * speed)
+	customer.visual_elapsed = float(customer.get("visual_elapsed", 0.0)) + delta
+	return float(walk.distance) + 0.000000001 >= STREET_TRAVEL
+
+static func present_walk(visible: Dictionary, saved: Dictionary, room: Dictionary) -> void:
+	if not saved.has("street_walk"): return
+	var walk: Dictionary = saved.street_walk
+	var entering: bool = walk.direction == "enter"
+	var away := STREET_TRAVEL - float(walk.distance) if entering else float(walk.distance)
+	var step := outward(room)
+	visible.x = float(saved.x) + step.x * away
+	visible.y = float(saved.y) + step.y * away
+	var heading := -step if entering else step
+	for key in STEP:
+		if Vector2(STEP[key]) == heading: visible.facing = key
+	visible.visual_phase = "walk"
+	visible.doorway = true
+	visible.door_alpha = 1.0 - smoothstep(STREET_TRAVEL - STREET_FADE, STREET_TRAVEL, away)
+
+static func valid_walk(customer: Dictionary, room: Variant) -> bool:
+	if not customer.has("street_walk"): return true
+	var walk: Variant = customer.street_walk
+	if not street_walks(room) or not walk is Dictionary or not walk.get("direction") in ["enter", "exit"]: return false
+	var distance: Variant = walk.get("distance")
+	return (distance is float or distance is int) and is_finite(float(distance)) and float(distance) >= 0.0 and float(distance) < STREET_TRAVEL

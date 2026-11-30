@@ -14,6 +14,8 @@ from pathlib import Path
 GODOT = Path(__file__).resolve().parents[1]
 KIT = GODOT.parent / "design/guest-room-89-preview/kit"
 OUT = GODOT / "assets/room"
+# Kit pieces the game leaves out: the doormat read as a red carpet (user, #89).
+SKIP = {"doormat"}
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -30,6 +32,8 @@ def main() -> None:
         shutil.rmtree(sprites)
     sprites.mkdir(parents=True)
     for piece, record in sorted(info["pieces"].items()):
+        if piece in SKIP:
+            continue
         identity = f"room-{piece}"
         folder = sprites / identity
         folder.mkdir()

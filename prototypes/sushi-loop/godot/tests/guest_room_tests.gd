@@ -25,6 +25,7 @@ func run() -> void:
 	save_round_trip()
 	time_away()
 	commands_and_locks()
+	street_walk()
 	print("guest_room_tests: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if not failures.is_empty() else 0)
 
@@ -180,6 +181,42 @@ func commands_and_locks() -> void:
 	check(not removed.ok and removed.reason == "fixed_loop", "a chute cannot be removed")
 	var stool := session.command({"type": "editor_move", "id": "seat-1", "x": 2, "y": 4})
 	check(stool.ok, "stools still move: %s" % stool)
+
+func street_walk() -> void:
+	var session := room_session()
+	var entering := {}
+	for i in range(400):
+		session.advance(0.05)
+		var found := session._customers().filter(func(c): return c.has("street_walk"))
+		if not found.is_empty(): entering = found[0]; break
+	check(not entering.is_empty() and entering.street_walk.direction == "enter", "a new guest walks in from the street")
+	var view: Dictionary = session.snapshot().customers.filter(func(c): return c.id == entering.get("id"))[0]
+	check(float(view.y) > float(entering.y) + 1.0 and view.facing == "north" and view.doorway, "they start on the street below the south door, facing in: %s" % view.y)
+	check(float(view.door_alpha) < 0.5, "they fade in out of the street")
+	# Mid-walk saves load.
+	var restored := Session.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(session.save_data()))), "a save taken mid-walk loads")
+	session.advance(GuestRoom.STREET_TRAVEL / float(session._configuration.service.walking_cells_per_second) + 0.1)
+	var after := session._customers().filter(func(c): return c.id == entering.id)
+	check(not after.is_empty() and not after[0].has("street_walk"), "the walk ends on the tile inside the door")
+	var exits := 0
+	var departed := 0
+	var worst := 0.0
+	var leaving := {}
+	for i in range(2400):
+		for event in session.advance(0.25):
+			if event.type == "departed": departed += 1
+		for c in session._customers():
+			if c.phase == "leaving" and not c.has("street_walk"): leaving[c.id] = Vector2(float(c.x), float(c.y))
+			elif c.get("street_walk", {}).get("direction") == "exit":
+				exits += 1
+				if leaving.has(c.id): worst = maxf(worst, leaving[c.id].distance_to(Vector2(float(c.x), float(c.y)))); leaving.erase(c.id)
+		if departed >= 2: break
+	check(departed >= 1 and exits > 0, "leaving guests walk out onto the street before they go: %d departed" % departed)
+	check(worst < 0.2, "a leaving guest reaches the door's centre before stepping out, with no jump: %.2f tiles" % worst)
+	var west := Session.new_room_session(7, {"room": {"door": "W5"}})
+	check(GuestRoom.outward(west._configuration.room) == Vector2.LEFT, "a west door walks guests out to the west")
+	check(not GuestRoom.street_walks({"door": "N3"}), "a north door has no street walk")
 
 class BeltRoutesHelper:
 	static func incoming(objects: Array, identity: String) -> Dictionary:

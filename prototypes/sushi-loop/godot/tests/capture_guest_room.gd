@@ -1,5 +1,5 @@
 extends SceneTree
-## #89 review captures: a new game opens on the grid, the room earning, Edit
+## #89 review captures: a new game opens on the grid, the room earning, guests\n## walking in from and out to the street, Edit
 ## without belts or People, notes at the cap, a piped room dropping plates.
 ##   python3 tools/test_native.py --script tests/capture_guest_room.gd --visible --resolution 390x844 --output review/89/phone
 
@@ -50,6 +50,15 @@ func run() -> void:
 	app.grid_screen.enter_room_requested.emit()
 	await settle(0.4)
 	await capture("01-room")
+	# A guest halfway in from the street, and one walking back out to it.
+	for direction in ["enter", "exit"]:
+		for i in 2400:
+			app.session.advance(0.05)
+			var walking: Array = app.session._customers().filter(func(c): return c.get("street_walk", {}).get("direction") == direction and float(c.street_walk.distance) > (0.7 if direction == "enter" else 1.2))
+			if not walking.is_empty(): break
+		app._refresh()
+		await settle(0.2)
+		await capture("01-street-%s" % direction)
 	run_room(60.0)
 	await settle(0.4)
 	await capture("02-room-after-a-minute")
