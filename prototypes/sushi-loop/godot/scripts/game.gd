@@ -147,7 +147,8 @@ func _ready() -> void:
 	show_gallery = show_gallery or "--gallery" in OS.get_cmdline_user_args() or show_staff_gallery or show_chef_gallery or show_shop_gallery or show_clearance_gallery or show_expedition_gallery or show_workshop_gallery
 	show_editor_gallery = show_editor_gallery or show_floor_gallery or "--editor-gallery" in OS.get_cmdline_user_args()
 	store = Persistence.new()
-	session = Session.new_session(int(Time.get_unix_time_from_system()) % 2147483647)
+	# A new game is one guest room (#89); galleries keep the legacy restaurant.
+	session = Session.new_room_session(int(Time.get_unix_time_from_system()) % 2147483647) if not show_gallery and not show_editor_gallery else Session.new_session(int(Time.get_unix_time_from_system()) % 2147483647)
 	if not show_gallery and not show_editor_gallery:
 		var saved: Dictionary = store.load_session(_valid_saved_session)
 		if not saved.is_empty():
@@ -376,7 +377,16 @@ func _make_grid_screen() -> void:
 		grid_screen.hide()
 		_refresh()
 		world.grab_focus())
-	if "--grid" in OS.get_cmdline_user_args() and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+	grid_screen.enter_room_requested.connect(func(): grid_screen.close_requested.emit())
+	grid_screen.dock_requested.connect(func(destination: String):
+		grid_screen.hide()
+		_refresh()
+		_open_landmark(destination))
+	# A guest room game opens on the grid (#89), the home screen until #88.
+	if ("--grid" in OS.get_cmdline_user_args() or _room_game()) and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+
+func _room_game() -> bool:
+	return session != null and session._configuration.has("room")
 
 func _toggle_grid() -> void:
 	if grid_screen.visible: grid_screen.close_requested.emit()
@@ -408,6 +418,15 @@ func _make_cheat_menu() -> void:
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
 	])
+	# Guest room (#89): stand-ins for a kitchen's pipe and for tips piling up.
+	cheat_menu.register("room", func():
+		if not _room_game() or grid_screen.visible: return []
+		var room: Dictionary = world.state.get("room", {})
+		return [
+			{"section": "Room", "info": "Drops %d · notes %d of %d piles" % [int(room.get("drops", 0)), int(room.get("piles", 0)), int(room.get("piles_max", 6))]},
+			{"section": "Room", "label": "DEV · Pipe plates in: %s" % ("on" if room.get("piped", false) else "off"), "keep_open": true, "action": func(): _grid_command({"type": "room_cheat_pipe"})},
+			{"section": "Room", "label": "DEV · Fill notes", "action": func(): _grid_command({"type": "room_cheat_fill_notes"})},
+		])
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
 		var made: Array = world.state.get("grid", {}).get("made", {}).keys().filter(func(dish): return world.state.grid.made[dish])
@@ -732,7 +751,10 @@ func advance_time(elapsed: float, refresh_view := true) -> Array:
 	return events
 
 func _refresh() -> void:
+	var was_room: bool = not world.state.get("room", {}).is_empty()
 	world.state = session.snapshot()
+	# A guest room frames its side walls (#89): re-lay out when that changes.
+	if was_room != not world.state.get("room", {}).is_empty(): world.update_layout()
 	_clamp_camera()
 	world.floor_visuals_active = not save_blocked and not shop_ui.visible and not recipe_ui.visible and not staff_ui.modal.visible and not clearance_ui.visible
 	if dock_unlock_pending and not save_blocked and not backgrounded and not world.dock_revealing():
@@ -1404,6 +1426,8 @@ func _enter_unlocked_submarine() -> void:
 
 func _open_landmark(destination: String) -> void:
 	if save_blocked or backgrounded or clearance_ui.visible or world.dock_revealing(): return
+	# In a guest room game the dock is a grid plot (#89): its buttons only show once it is cleared.
+	if _room_game(): _open_dock(destination);return
 	var expansion: Dictionary = session.snapshot().expansion
 	if not expansion.dock_open:
 		if not expansion.dock_ready: _show_clearance_notice("Clear all surrounding trash first.");return
@@ -1427,9 +1451,21 @@ func _open_landmark(destination: String) -> void:
 	if destination == "Workshop": _enter_workshop();return
 	clearance_ui.open_destination(destination,session.snapshot());_refresh()
 
+func _open_dock(destination: String) -> void:
+	_cancel_gesture()
+	if destination == "Workshop": _enter_workshop();return
+	var charge := ExpeditionBook.charge(session._state, Time.get_unix_time_from_system())
+	var pending: Dictionary = session.snapshot().expedition
+	if pending.run != null or pending.result != null: expedition_ui.resume_suspended(session.snapshot());return
+	if not charge.ready:
+		var seconds := int(ceil(float(charge.remaining)))
+		_show_clearance_notice("Charging · ready in %d:%02d" % [seconds / 60, seconds % 60]);return
+	transition.play(_landmark_point("Submarine"), func(): expedition_ui.open_prep(session.snapshot()), func(): return expedition_ui.get_global_rect().get_center())
+
 ## Back at the bar: recentre the starter restaurant floor.
 ## Screen point of a dock landmark (the iris closes or reopens on it).
 func _landmark_point(destination: String) -> Vector2:
+	if _room_game(): return get_viewport_rect().size * 0.5
 	var scene: Dictionary = world.state.get("expansion", {})
 	var dock_x := float(scene.get("offset_x", 0))
 	var base: Vector2 = world.cell_base(7.5 + dock_x if destination == "Submarine" else 8.8 + dock_x, 7.2)
