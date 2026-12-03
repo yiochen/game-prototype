@@ -108,12 +108,132 @@ func update_layout() -> void:
 	portrait = Rect2((size.x - width) * 0.5, 0, width, size.y)
 	var floor_data: Dictionary = state.get("floor", {})
 	cell = width / float(floor_data.get("viewport_columns", floor_data.get("columns", 7)))
+	# A guest room (#89) shows its side walls too: 7 tiles plus a wall strip each side.
+	if _is_room(): cell = width / (float(floor_data.get("columns", 7)) + 2.0 * ROOM_WALL)
 	# Full-width scenery begins below a quiet, fixed camera-clearance strip.
 	var unit := width / 720.0
 	sky_height = 0.0 if show_gallery else maxf(80.0 * unit, safe_top + maxf(12.0 * unit, diagnostic_header_height))
-	floor_origin = portrait.position + Vector2(0, sky_height)
+	floor_origin = portrait.position + Vector2(ROOM_WALL * cell if _is_room() else 0.0, sky_height)
 	if state.get("expansion",{}).get("enabled",false): cell = maxf(cell,(portrait.size.y-sky_height)/float(floor_data.rows))
 	queue_redraw()
+
+# ---------------------------------------------------------------- guest room (#89)
+## The approved preview's layout (design/guest-room-89-preview/app.js), in floor
+## cells: side walls in a strip ROOM_WALL tiles wide, the south wall just below
+## the floor, a boardwalk street STREET tiles deep fading into the night.
+const ROOM_WALL := 0.42
+const ROOM_SOUTH := 0.13
+const ROOM_STREET := 2.5
+const ROOM_NIGHT := Color("151b3c")
+## Kit pieces face into the room from each wall.
+const ROOM_FACE := {"N": "S", "S": "N", "W": "E", "E": "W"}
+## Street dressing: [sprite, x, rows below the floor's last row + 1].
+const ROOM_STREET_PROPS := [["room-street-lantern", 0.1, 0.25], ["room-street-lantern", 5.9, 0.25],
+	["room-street-lantern", 1.6, 1.45], ["room-street-lantern", 4.6, 1.45], ["room-planter", 0.15, 1.5], ["room-bench", 5.65, 1.5]]
+
+func _is_room() -> bool:
+	return not state.get("room", {}).is_empty()
+
+func _room_top() -> float:
+	return float(state.floor.get("backdrop_rows", 3))
+
+## The row just past the room's floor, where the street starts.
+func _room_bottom() -> float:
+	return _room_top() + 7.0
+
+func _room_door() -> Dictionary:
+	return state.room.get("door", {})
+
+func _room_slot(wall: String, at: int) -> Vector2:
+	var top := _room_top()
+	match wall:
+		"N": return Vector2(at, top - 0.5)
+		"S": return Vector2(at, _room_bottom() - 0.5 + ROOM_SOUTH)
+		"W": return Vector2(-0.5 - ROOM_WALL * 0.5, top + at)
+		_: return Vector2(6.5 + ROOM_WALL * 0.5, top + at)
+
+## The street under everything, then the night it fades into.
+func _room_ground() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), ROOM_NIGHT)
+	var bottom := _room_bottom()
+	for y in range(int(bottom) - 1, int(ceil(bottom + ROOM_STREET)) + 1):
+		for x in range(-1, 8): sprite("room-boardwalk", cell_base(x, y))
+	var fade_top := cell_base(0, bottom + ROOM_STREET - 1.6).y
+	var fade_end := cell_base(0, bottom + ROOM_STREET - 0.3).y
+	var clear := Color(ROOM_NIGHT, 0.0)
+	draw_polygon(PackedVector2Array([Vector2(0, fade_top), Vector2(size.x, fade_top), Vector2(size.x, fade_end), Vector2(0, fade_end)]),
+		PackedColorArray([clear, clear, ROOM_NIGHT, ROOM_NIGHT]))
+	draw_rect(Rect2(0, fade_end, size.x, maxf(0.0, size.y - fade_end)), ROOM_NIGHT)
+
+## Walls, door, hatches and street props, depth-sorted with everything else.
+func _room_plan() -> Array:
+	var result: Array = []
+	var top := _room_top()
+	var bottom := _room_bottom()
+	var door := _room_door()
+	# The south wall sorts on its own line, the door's threshold: guests inside
+	# stay behind it, and a guest on the door step or the street draws in front.
+	var threshold := _room_slot("S", 0).y
+	var hatches: Array = state.room.get("hatches", [])
+	var is_door := func(wall: String, at: int) -> bool: return door.get("wall") == wall and int(door.get("at", -1)) == at
+	for y in 7:
+		for wall in ["W", "E"]:
+			if is_door.call(wall, y): continue
+			result.append(_room_piece("room-wall" if y % 2 else "room-wall-post", _room_slot(wall, y), top + y + 0.45, 6, "E"))
+	var south_hatch := {}
+	for hatch in hatches:
+		if hatch.wall == "S": south_hatch[int(hatch.at)] = true
+	for x in 7:
+		if is_door.call("S", x) or south_hatch.has(x): continue
+		result.append(_room_piece("room-wall" if x % 2 else "room-wall-post", _room_slot("S", x), threshold, 6))
+	for wall in ["W", "E"]: result.append(_room_piece("room-corner", Vector2(_room_slot(wall, 0).x, _room_slot("S", 0).y), threshold, 6))
+	if not door.is_empty():
+		var at := int(door.at)
+		var slot := _room_slot(door.wall, at)
+		var depth: float = top - 0.6 if door.wall == "N" else threshold if door.wall == "S" else top + at
+		result.append(_room_piece("room-door", slot, depth, 7, ROOM_FACE[door.wall]))
+		var across: bool = door.wall in ["N", "S"]
+		for side in [-1.0, 1.0]:
+			var lantern := slot + (Vector2(0.8 * side, 0.1) if across else Vector2(0.0, 0.8 * side))
+			var prop := _prop("lantern-gold", lantern.x, lantern.y, "static")
+			prop.depth = depth + (0.0 if across else 0.8 * side)
+			prop.priority = 8
+			result.append(prop)
+	for hatch in hatches:
+		var at := int(hatch.at)
+		var position: Vector2
+		match hatch.wall:
+			"N": position = Vector2(at, top - 0.86)
+			"S": position = _room_slot("S", at)
+			"W": position = Vector2(-0.7, top + at)
+			_: position = Vector2(6.7, top + at)
+		var depth: float = top - 1.0 if hatch.wall == "N" else threshold if hatch.wall == "S" else top + at
+		result.append(_room_piece("room-hatch-%s" % hatch.kind, position, depth, 7, ROOM_FACE[hatch.wall]))
+	for entry in ROOM_STREET_PROPS:
+		var x := float(entry[1])
+		var row := bottom + float(entry[2])
+		if door.get("wall") == "S" and absf(x - float(door.at)) < 1.1 and row < bottom + 1.0: continue
+		result.append(_room_piece(str(entry[0]), Vector2(x, row), row, 1))
+	return result
+
+func _room_piece(key: String, at: Vector2, depth: float, priority := 6, direction := "S") -> Dictionary:
+	return {"kind": "sprite", "key": key, "base": cell_base(at.x, at.y), "clip": "static", "direction": direction, "depth": depth, "priority": priority}
+
+## Warm light round the street lanterns, kept off the room itself.
+func _room_glow() -> void:
+	var limit := cell_base(0, _room_bottom() - 0.5 + ROOM_SOUTH + 0.15).y
+	var floor_limit := cell_base(0, _room_bottom() + ROOM_STREET - 0.9).y
+	for entry in ROOM_STREET_PROPS:
+		if entry[0] != "room-street-lantern": continue
+		var centre := cell_base(float(entry[1]), _room_bottom() + float(entry[2]))
+		var radius := cell * 1.3
+		for ring in 6:
+			var r := radius * (1.0 - float(ring) / 6.0)
+			var points := PackedVector2Array()
+			for i in 24:
+				var p := centre + Vector2.from_angle(TAU * i / 24.0) * r
+				points.append(Vector2(p.x, clampf(p.y, limit, floor_limit)))
+			draw_colored_polygon(points, Color(1.0, 0.63, 0.24, 0.035))
 
 func hud_area() -> Rect2:
 	return Rect2(portrait.position + Vector2(0, sky_height), portrait.size - Vector2(0, sky_height))
@@ -186,7 +306,8 @@ func _draw() -> void:
 func _room() -> void:
 	if state.is_empty():
 		return
-	draw_rect(portrait, Color("e9cda3"))
+	if _is_room(): _room_ground()
+	else: draw_rect(portrait, Color("e9cda3"))
 	var camera: Dictionary = state.camera
 	var rows := int(state.floor.rows)
 	var columns := int(state.floor.world_columns)
@@ -202,7 +323,7 @@ func _room() -> void:
 				continue
 			# Clearance availability is indicated on the object, never its tile.
 			var tint := Color.WHITE if expanded or Expansion.usable(usable_state,state.floor,Vector2i(x,y)) else Color("e8e3d9")
-			var identity := "floor-cream" if expanded else ("floor-blue-wave" if y == rows - 1 else "floor-cream")
+			var identity := "floor-cream" if expanded or _is_room() else ("floor-blue-wave" if y == rows - 1 else "floor-cream")
 			var pattern: String = "cream" if painted.is_empty() else painted.get("%s,%s"%[x,y],"cream")
 			if pattern == "cream": sprite(identity, base, "static", "S", 0.0, -1.0, tint)
 			else: draw_texture_rect(FloorPattern.texture(pattern),Rect2(base-Vector2.ONE*cell*.5,Vector2.ONE*cell),false)
@@ -229,6 +350,7 @@ func _room() -> void:
 	_editor_ground()
 	_render_room_items(items)
 	_editor_ghost()
+	if _is_room(): _room_glow()
 	_draw_dish_flights()
 	_belt_target_overlay()
 	_customer_selection_overlay()
@@ -549,10 +671,15 @@ func render_plan() -> Array:
 	# Floor cash sorts with its row, so furniture and guests in front hide it.
 	for pile in state.get("tips", {}).get("cash", []):
 		result.append({"kind": "cash", "value": pile, "depth": float(pile.y), "priority": 5})
+	# sort_custom is not stable: ties fall back to build order so overlapping
+	# pieces (a door cut into its wall) always draw the same way.
+	for i in result.size(): result[i].order = i
 	result.sort_custom(func(a: Dictionary, b: Dictionary):
 		if not is_equal_approx(float(a.depth), float(b.depth)):
 			return float(a.depth) < float(b.depth)
-		return int(a.get("priority", 0)) < int(b.get("priority", 0)))
+		if int(a.get("priority", 0)) != int(b.get("priority", 0)):
+			return int(a.get("priority", 0)) < int(b.get("priority", 0))
+		return int(a.order) < int(b.order))
 	return result
 
 func _prop(key: String, x: float, y: float, clip := "static", direction := "S") -> Dictionary:
@@ -575,6 +702,7 @@ func _decor_plan() -> Array:
 	if state.is_empty():
 		return []
 	var result: Array = []
+	if _is_room(): return _room_plan()
 	if not state.get("expansion",{}).get("enabled",false): return result
 	var dock_x := float(state.expansion.offset_x)
 	# These are permanent layers. Openings in the cloth reveal the actual
@@ -616,6 +744,12 @@ func backdrop_plan() -> Array:
 	# arrival cell. The registered baseline is exactly the bottom of row three.
 	var result: Array = []
 	if state.is_empty(): return result
+	if _is_room():
+		# The game's backdrop gives the blue roof; the kit's shoji wall covers its body.
+		for column in range(-1, 8):
+			result.append({"key": "backdrop-wall", "x": column, "width": 1, "base": cell_base(column, 2.5)})
+			result.append({"key": "room-north-wall", "x": column, "width": 1, "base": cell_base(column, 2.5)})
+		return result
 	var x := 0
 	while x < int(state.floor.world_columns):
 		var gate := x == 3

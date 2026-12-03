@@ -15,6 +15,9 @@ const EXPANSION_DIRECTORY := "res://assets/expansion/"
 ## #61 cash piles, tip jar and tip feedback, baked by tools/bake_tip_art.gd.
 const TIPS_MANIFEST := "res://assets/tips/manifest.json"
 const TIPS_DIRECTORY := "res://assets/tips/"
+## #89 guest room walls, door, hatches and street, synced by tools/sync_room_kit.py.
+const ROOM_MANIFEST := "res://assets/room/manifest.json"
+const ROOM_DIRECTORY := "res://assets/room/"
 const PICK_ALPHA := 0.1
 ## Android builds trim, downscale and repack every frame (tools/pack_runtime_sprites.gd)
 ## and describe the result here. Approved manifests stay byte-identical.
@@ -57,7 +60,7 @@ func reload() -> void:
 	_registrations.clear()
 	_clips.clear()
 	texture_scale = 1.0
-	for directory in [DIRECTORY, MEAL_DIRECTORY, CHEF_DIRECTORY, FEEDBACK_DIRECTORY, EXPANSION_DIRECTORY, TIPS_DIRECTORY]:
+	for directory in [DIRECTORY, MEAL_DIRECTORY, CHEF_DIRECTORY, FEEDBACK_DIRECTORY, EXPANSION_DIRECTORY, TIPS_DIRECTORY, ROOM_DIRECTORY]:
 		_load_pack(directory)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
 	if data is Dictionary:
@@ -79,6 +82,11 @@ func reload() -> void:
 		for identity in tips.get("objects", {}):
 			if not objects.has(identity): objects[identity] = tips.objects[identity].duplicate(true)
 	_merge_variants(TIPS_MANIFEST, TIPS_DIRECTORY)
+	var room: Variant = JSON.parse_string(FileAccess.get_file_as_string(ROOM_MANIFEST))
+	if room is Dictionary:
+		for identity in room.get("objects", {}):
+			if not objects.has(identity): objects[identity] = room.objects[identity].duplicate(true)
+	_merge_variants(ROOM_MANIFEST, ROOM_DIRECTORY)
 
 func _merge_variants(path: String, directory: String) -> void:
 	var variants: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

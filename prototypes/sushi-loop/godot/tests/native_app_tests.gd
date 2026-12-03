@@ -40,6 +40,8 @@ func _run() -> void:
 	await _frames()
 	# Fix the service generator so revenue probes do not depend on wall-clock seed.
 	app.session=Session.new_session(41)
+	# The legacy restaurant under test: close the grid a new room game opens on (#89).
+	app.grid_screen.hide()
 	app._refresh();app.save_now()
 	print("Native UI viewport: window=%s canvas=%s transform=%s" % [root.size, app.size, app.get_viewport_transform()])
 	_expect(not app.session.snapshot().is_empty(), "The actual main scene opens an operating public session")

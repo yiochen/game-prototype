@@ -41,6 +41,8 @@ func set_state(value: Dictionary, portrait: Rect2) -> void:
 	# navigation; there is no alternate Live-only visibility state to inherit.
 	for control in [category_rail, live, shop]: control.show()
 	for button in layers.values(): button.show()
+	# A guest room has no chefs (#89), so no People tab.
+	if not value.get("room", {}).is_empty(): layers["people"].hide()
 
 class PhotoFrame extends Control:
 	const PhotoArt = preload("res://scripts/recipe_art.gd")
@@ -511,9 +513,16 @@ func refresh_layout() -> void:
 	_layout_goods(layer)
 	_layout_people_actions(layer)
 	var x := 14.0
+	# A guest room has no chefs (#89): People leaves the rail and the rest widen.
+	var no_people: bool = not state.get("room", {}).is_empty()
+	layers["people"].visible = not no_people
+	var weights: Array = [0.0,1.6,1.3,1.1] if no_people else [1.08,1.36,1.0,0.92]
+	var total := 0.0
+	for weight in weights: total += float(weight)
 	for i in range(4):
 		var button: Button = layers[["people","layout","floor"][i]] if i<3 else shop
-		var width: float = 662.0*[1.08,1.36,1.0,0.92][i]/4.36
+		if weights[i] == 0.0: continue
+		var width: float = (662.0 + (10.0 if no_people else 0.0))*weights[i]/total
 		button.custom_minimum_size = Vector2.ZERO
 		button.position = Vector2(x,0)*unit
 		button.size = Vector2(width,header_height)*unit

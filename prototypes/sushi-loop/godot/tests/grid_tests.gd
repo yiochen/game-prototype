@@ -258,7 +258,7 @@ func run() -> void:
 	check(session.command({"type": "cheat_cash", "amount": 1000}).get("ok", false) and session.snapshot().coins == coins + 1000, "the cash cheat adds cash")
 	check(session.command({"type": "grid_cheat_make", "dish": "nigiri"}).get("ok", false) and session.snapshot().grid.variety_now == 1, "the make cheat counts towards variety")
 	var data: Dictionary = session.save_data()
-	check(data.version == 6, "save version bumped")
+	check(data.version == Session.SAVE_VERSION and data.version >= 6, "save version bumped")
 	var copy := Session.new_session(4)
 	check(copy.restore(JSON.parse_string(JSON.stringify(data))), "the save restores")
 	check(copy.snapshot().grid == session.snapshot().grid, "the grid survives a save")

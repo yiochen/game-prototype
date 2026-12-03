@@ -128,6 +128,9 @@ var recovery_title: Label
 var recovery_message: Label
 var recovery_retry: Button
 var recovery_close: Button
+## Erases the saves and starts a new game; the first press arms it.
+var recovery_fresh: Button
+var _clear_armed := false
 var performance_overlay: PerformanceOverlay
 var skin: UISkin
 
@@ -147,7 +150,8 @@ func _ready() -> void:
 	show_gallery = show_gallery or "--gallery" in OS.get_cmdline_user_args() or show_staff_gallery or show_chef_gallery or show_shop_gallery or show_clearance_gallery or show_expedition_gallery or show_workshop_gallery
 	show_editor_gallery = show_editor_gallery or show_floor_gallery or "--editor-gallery" in OS.get_cmdline_user_args()
 	store = Persistence.new()
-	session = Session.new_session(int(Time.get_unix_time_from_system()) % 2147483647)
+	# A new game is one guest room (#89); galleries keep the legacy restaurant.
+	session = Session.new_room_session(int(Time.get_unix_time_from_system()) % 2147483647) if not show_gallery and not show_editor_gallery else Session.new_session(int(Time.get_unix_time_from_system()) % 2147483647)
 	if not show_gallery and not show_editor_gallery:
 		var saved: Dictionary = store.load_session(_valid_saved_session)
 		if not saved.is_empty():
@@ -376,7 +380,16 @@ func _make_grid_screen() -> void:
 		grid_screen.hide()
 		_refresh()
 		world.grab_focus())
-	if "--grid" in OS.get_cmdline_user_args() and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+	grid_screen.enter_room_requested.connect(func(): grid_screen.close_requested.emit())
+	grid_screen.dock_requested.connect(func(destination: String):
+		grid_screen.hide()
+		_refresh()
+		_open_landmark(destination))
+	# A guest room game opens on the grid (#89), the home screen until #88.
+	if ("--grid" in OS.get_cmdline_user_args() or _room_game()) and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+
+func _room_game() -> bool:
+	return session != null and session._configuration.has("room")
 
 func _toggle_grid() -> void:
 	if grid_screen.visible: grid_screen.close_requested.emit()
@@ -407,7 +420,19 @@ func _make_cheat_menu() -> void:
 	cheat_menu.register("game", func(): return [
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+		# Old saves from earlier builds must never trap a tester: erase and restart.
+		{"section": "Game", "label": "DEV · Tap again to erase all saved data" if _clear_armed else "DEV · Clear saved data", "keep_open": not _clear_armed,
+			"action": func(): if _clear_armed: start_fresh() else: _clear_armed = true},
 	])
+	# Guest room (#89): stand-ins for a kitchen's pipe and for tips piling up.
+	cheat_menu.register("room", func():
+		if not _room_game() or grid_screen.visible: return []
+		var room: Dictionary = world.state.get("room", {})
+		return [
+			{"section": "Room", "info": "Drops %d · notes %d of %d piles" % [int(room.get("drops", 0)), int(room.get("piles", 0)), int(room.get("piles_max", 6))]},
+			{"section": "Room", "label": "DEV · Pipe plates in: %s" % ("on" if room.get("piped", false) else "off"), "keep_open": true, "action": func(): _grid_command({"type": "room_cheat_pipe"})},
+			{"section": "Room", "label": "DEV · Fill notes", "action": func(): _grid_command({"type": "room_cheat_fill_notes"})},
+		])
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
 		var made: Array = world.state.get("grid", {}).get("made", {}).keys().filter(func(dish): return world.state.grid.made[dish])
@@ -664,7 +689,7 @@ func _layout_for_safe_top(top_inset: float) -> void:
 	if recovery != null:
 		recovery.add_theme_stylebox_override("panel", skin.style("container-modal", unit))
 		recovery.position = area.position + Vector2(34 * unit, area.size.y * 0.28)
-		recovery.size = Vector2(652, 680) * unit
+		recovery.size = Vector2(652, 680 if pending_edit_save else 810) * unit
 		recovery_title.position = Vector2(32, 32) * unit
 		recovery_title.size = Vector2(588, 120) * unit
 		recovery_title.add_theme_font_size_override("font_size", int(44 * unit))
@@ -674,6 +699,7 @@ func _layout_for_safe_top(top_inset: float) -> void:
 		recovery_message.size = Vector2(588, 300) * unit
 		_place_native_button(recovery_retry, Rect2(Vector2(32, 500) * unit, Vector2(288, 110) * unit), unit, 34, 44)
 		_place_native_button(recovery_close, Rect2(Vector2(344, 500) * unit, Vector2(276, 110) * unit), unit, 34, 44)
+		if recovery_fresh != null and recovery_fresh.visible: _place_native_button(recovery_fresh, Rect2(Vector2(32, 640) * unit, Vector2(588, 110) * unit), unit, 34, 44)
 
 func _process(delta: float) -> void:
 	if store != null:
@@ -732,7 +758,10 @@ func advance_time(elapsed: float, refresh_view := true) -> Array:
 	return events
 
 func _refresh() -> void:
+	var was_room: bool = not world.state.get("room", {}).is_empty()
 	world.state = session.snapshot()
+	# A guest room frames its side walls (#89): re-lay out when that changes.
+	if was_room != not world.state.get("room", {}).is_empty(): world.update_layout()
 	_clamp_camera()
 	world.floor_visuals_active = not save_blocked and not shop_ui.visible and not recipe_ui.visible and not staff_ui.modal.visible and not clearance_ui.visible
 	if dock_unlock_pending and not save_blocked and not backgrounded and not world.dock_revealing():
@@ -1205,7 +1234,7 @@ func _pan(change: Vector2) -> void:
 func _cancel_native_button_presses() -> void:
 	if clearance_ui != null: clearance_ui.cancel_interactions()
 	if shop_ui != null: shop_ui.cancel_interactions()
-	var buttons: Array = [shop, edit, recovery_retry, recovery_close]
+	var buttons: Array = [shop, edit, recovery_retry, recovery_close, recovery_fresh]
 	buttons.append_array(gallery_buttons)
 	for candidate in buttons:
 		if not is_instance_valid(candidate) or not candidate.has_meta("visual"): continue
@@ -1404,6 +1433,8 @@ func _enter_unlocked_submarine() -> void:
 
 func _open_landmark(destination: String) -> void:
 	if save_blocked or backgrounded or clearance_ui.visible or world.dock_revealing(): return
+	# In a guest room game the dock is a grid plot (#89): its buttons only show once it is cleared.
+	if _room_game(): _open_dock(destination);return
 	var expansion: Dictionary = session.snapshot().expansion
 	if not expansion.dock_open:
 		if not expansion.dock_ready: _show_clearance_notice("Clear all surrounding trash first.");return
@@ -1427,9 +1458,21 @@ func _open_landmark(destination: String) -> void:
 	if destination == "Workshop": _enter_workshop();return
 	clearance_ui.open_destination(destination,session.snapshot());_refresh()
 
+func _open_dock(destination: String) -> void:
+	_cancel_gesture()
+	if destination == "Workshop": _enter_workshop();return
+	var charge := ExpeditionBook.charge(session._state, Time.get_unix_time_from_system())
+	var pending: Dictionary = session.snapshot().expedition
+	if pending.run != null or pending.result != null: expedition_ui.resume_suspended(session.snapshot());return
+	if not charge.ready:
+		var seconds := int(ceil(float(charge.remaining)))
+		_show_clearance_notice("Charging · ready in %d:%02d" % [seconds / 60, seconds % 60]);return
+	transition.play(_landmark_point("Submarine"), func(): expedition_ui.open_prep(session.snapshot()), func(): return expedition_ui.get_global_rect().get_center())
+
 ## Back at the bar: recentre the starter restaurant floor.
 ## Screen point of a dock landmark (the iris closes or reopens on it).
 func _landmark_point(destination: String) -> Vector2:
+	if _room_game(): return get_viewport_rect().size * 0.5
 	var scene: Dictionary = world.state.get("expansion", {})
 	var dock_x := float(scene.get("offset_x", 0))
 	var base: Vector2 = world.cell_base(7.5 + dock_x if destination == "Submarine" else 8.8 + dock_x, 7.2)
@@ -1520,7 +1563,7 @@ func _make_recovery() -> void:
 	recovery_message.add_theme_font_override("font", body_font)
 	recovery_message.add_theme_font_size_override("font_size", 36)
 	recovery_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	recovery_message.text = "Your changes are still here. Storage could not be updated. Retry to save this arrangement. Closing keeps the last successfully saved restaurant." if pending_edit_save else "Your restaurant could not be opened. Your save files have been kept. You can try opening them again."
+	recovery_message.text = "Your changes are still here. Storage could not be updated. Retry to save this arrangement. Closing keeps the last successfully saved restaurant." if pending_edit_save else "Your restaurant could not be opened. Your save files have been kept. You can try opening them again, or start a new game."
 	recovery_message.add_theme_color_override("font_color", INK)
 	recovery.add_child(recovery_message)
 	recovery_retry = make_button("Retry", "retry")
@@ -1533,6 +1576,40 @@ func _make_recovery() -> void:
 	recovery_close.reparent(recovery)
 	recovery_retry.pressed.connect(_retry_restore)
 	recovery_close.pressed.connect(func(): get_tree().quit())
+	# A save that will not open must not leave Close as the only way out.
+	recovery_fresh = make_button("Start a new game", "remove")
+	recovery_fresh.accessibility_name = "Erase saved data and start a new game"
+	recovery_fresh.reparent(recovery)
+	recovery_fresh.visible = not pending_edit_save
+	recovery_fresh.pressed.connect(func():
+		if _clear_armed: start_fresh()
+		else:
+			_clear_armed = true
+			recovery_fresh.text = "Tap again to erase saves")
+
+## Erases every save file and starts a new game. The real app reloads its scene
+## so no screen keeps old state; tests that host the game in place get a new
+## session instead.
+func start_fresh() -> void:
+	_clear_armed = false
+	save_blocked = true
+	if not store.clear_session():
+		save_error = store.last_error
+		return
+	if get_tree().current_scene == self:
+		get_tree().reload_current_scene()
+		return
+	session = Session.new_room_session(int(Time.get_unix_time_from_system()) % 2147483647)
+	save_blocked = false
+	save_error = ""
+	pending_edit_save = false
+	audio.set_muted(false)
+	if recovery != null:
+		recovery.queue_free()
+		recovery = null
+	_refresh()
+	_layout()
+	save_now()
 
 func _retry_restore() -> void:
 	if pending_edit_save:
