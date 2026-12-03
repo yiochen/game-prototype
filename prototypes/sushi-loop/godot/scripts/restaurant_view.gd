@@ -171,6 +171,9 @@ func _room_plan() -> Array:
 	var top := _room_top()
 	var bottom := _room_bottom()
 	var door := _room_door()
+	# The south wall sorts on its own line, the door's threshold: guests inside
+	# stay behind it, and a guest on the door step or the street draws in front.
+	var threshold := _room_slot("S", 0).y
 	var hatches: Array = state.room.get("hatches", [])
 	var is_door := func(wall: String, at: int) -> bool: return door.get("wall") == wall and int(door.get("at", -1)) == at
 	for y in 7:
@@ -182,12 +185,12 @@ func _room_plan() -> Array:
 		if hatch.wall == "S": south_hatch[int(hatch.at)] = true
 	for x in 7:
 		if is_door.call("S", x) or south_hatch.has(x): continue
-		result.append(_room_piece("room-wall" if x % 2 else "room-wall-post", _room_slot("S", x), bottom, 6))
-	for wall in ["W", "E"]: result.append(_room_piece("room-corner", Vector2(_room_slot(wall, 0).x, _room_slot("S", 0).y), bottom, 6))
+		result.append(_room_piece("room-wall" if x % 2 else "room-wall-post", _room_slot("S", x), threshold, 6))
+	for wall in ["W", "E"]: result.append(_room_piece("room-corner", Vector2(_room_slot(wall, 0).x, _room_slot("S", 0).y), threshold, 6))
 	if not door.is_empty():
 		var at := int(door.at)
 		var slot := _room_slot(door.wall, at)
-		var depth: float = top - 0.6 if door.wall == "N" else bottom if door.wall == "S" else top + at
+		var depth: float = top - 0.6 if door.wall == "N" else threshold if door.wall == "S" else top + at
 		result.append(_room_piece("room-door", slot, depth, 7, ROOM_FACE[door.wall]))
 		var across: bool = door.wall in ["N", "S"]
 		for side in [-1.0, 1.0]:
@@ -204,7 +207,7 @@ func _room_plan() -> Array:
 			"S": position = _room_slot("S", at)
 			"W": position = Vector2(-0.7, top + at)
 			_: position = Vector2(6.7, top + at)
-		var depth: float = top - 1.0 if hatch.wall == "N" else bottom if hatch.wall == "S" else top + at
+		var depth: float = top - 1.0 if hatch.wall == "N" else threshold if hatch.wall == "S" else top + at
 		result.append(_room_piece("room-hatch-%s" % hatch.kind, position, depth, 7, ROOM_FACE[hatch.wall]))
 	for entry in ROOM_STREET_PROPS:
 		var x := float(entry[1])

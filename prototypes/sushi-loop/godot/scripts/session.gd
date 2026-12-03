@@ -1155,7 +1155,7 @@ func _step_customers(delta: float, events: Array) -> void:
 	for customer in _customers():
 		customer.layout_pending = false
 		if customer.has("street_walk"):
-			if GuestRoom.step_walk(customer, delta, float(_configuration.service.walking_cells_per_second)):
+			if GuestRoom.step_walk(customer, delta, float(_configuration.service.walking_cells_per_second), _configuration.room, GuestRoom.door_busy(customer, _customers().filter(func(other): return other.id != customer.id), _configuration.room)):
 				var leaving: bool = customer.street_walk.direction == "exit"
 				customer.erase("street_walk")
 				if leaving:

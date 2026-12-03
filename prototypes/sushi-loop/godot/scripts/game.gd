@@ -128,6 +128,9 @@ var recovery_title: Label
 var recovery_message: Label
 var recovery_retry: Button
 var recovery_close: Button
+## Erases the saves and starts a new game; the first press arms it.
+var recovery_fresh: Button
+var _clear_armed := false
 var performance_overlay: PerformanceOverlay
 var skin: UISkin
 
@@ -417,6 +420,9 @@ func _make_cheat_menu() -> void:
 	cheat_menu.register("game", func(): return [
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+		# Old saves from earlier builds must never trap a tester: erase and restart.
+		{"section": "Game", "label": "DEV · Tap again to erase all saved data" if _clear_armed else "DEV · Clear saved data", "keep_open": not _clear_armed,
+			"action": func(): if _clear_armed: start_fresh() else: _clear_armed = true},
 	])
 	# Guest room (#89): stand-ins for a kitchen's pipe and for tips piling up.
 	cheat_menu.register("room", func():
@@ -683,7 +689,7 @@ func _layout_for_safe_top(top_inset: float) -> void:
 	if recovery != null:
 		recovery.add_theme_stylebox_override("panel", skin.style("container-modal", unit))
 		recovery.position = area.position + Vector2(34 * unit, area.size.y * 0.28)
-		recovery.size = Vector2(652, 680) * unit
+		recovery.size = Vector2(652, 680 if pending_edit_save else 810) * unit
 		recovery_title.position = Vector2(32, 32) * unit
 		recovery_title.size = Vector2(588, 120) * unit
 		recovery_title.add_theme_font_size_override("font_size", int(44 * unit))
@@ -693,6 +699,7 @@ func _layout_for_safe_top(top_inset: float) -> void:
 		recovery_message.size = Vector2(588, 300) * unit
 		_place_native_button(recovery_retry, Rect2(Vector2(32, 500) * unit, Vector2(288, 110) * unit), unit, 34, 44)
 		_place_native_button(recovery_close, Rect2(Vector2(344, 500) * unit, Vector2(276, 110) * unit), unit, 34, 44)
+		if recovery_fresh != null and recovery_fresh.visible: _place_native_button(recovery_fresh, Rect2(Vector2(32, 640) * unit, Vector2(588, 110) * unit), unit, 34, 44)
 
 func _process(delta: float) -> void:
 	if store != null:
@@ -1227,7 +1234,7 @@ func _pan(change: Vector2) -> void:
 func _cancel_native_button_presses() -> void:
 	if clearance_ui != null: clearance_ui.cancel_interactions()
 	if shop_ui != null: shop_ui.cancel_interactions()
-	var buttons: Array = [shop, edit, recovery_retry, recovery_close]
+	var buttons: Array = [shop, edit, recovery_retry, recovery_close, recovery_fresh]
 	buttons.append_array(gallery_buttons)
 	for candidate in buttons:
 		if not is_instance_valid(candidate) or not candidate.has_meta("visual"): continue
@@ -1556,7 +1563,7 @@ func _make_recovery() -> void:
 	recovery_message.add_theme_font_override("font", body_font)
 	recovery_message.add_theme_font_size_override("font_size", 36)
 	recovery_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	recovery_message.text = "Your changes are still here. Storage could not be updated. Retry to save this arrangement. Closing keeps the last successfully saved restaurant." if pending_edit_save else "Your restaurant could not be opened. Your save files have been kept. You can try opening them again."
+	recovery_message.text = "Your changes are still here. Storage could not be updated. Retry to save this arrangement. Closing keeps the last successfully saved restaurant." if pending_edit_save else "Your restaurant could not be opened. Your save files have been kept. You can try opening them again, or start a new game."
 	recovery_message.add_theme_color_override("font_color", INK)
 	recovery.add_child(recovery_message)
 	recovery_retry = make_button("Retry", "retry")
@@ -1569,6 +1576,40 @@ func _make_recovery() -> void:
 	recovery_close.reparent(recovery)
 	recovery_retry.pressed.connect(_retry_restore)
 	recovery_close.pressed.connect(func(): get_tree().quit())
+	# A save that will not open must not leave Close as the only way out.
+	recovery_fresh = make_button("Start a new game", "remove")
+	recovery_fresh.accessibility_name = "Erase saved data and start a new game"
+	recovery_fresh.reparent(recovery)
+	recovery_fresh.visible = not pending_edit_save
+	recovery_fresh.pressed.connect(func():
+		if _clear_armed: start_fresh()
+		else:
+			_clear_armed = true
+			recovery_fresh.text = "Tap again to erase saves")
+
+## Erases every save file and starts a new game. The real app reloads its scene
+## so no screen keeps old state; tests that host the game in place get a new
+## session instead.
+func start_fresh() -> void:
+	_clear_armed = false
+	save_blocked = true
+	if not store.clear_session():
+		save_error = store.last_error
+		return
+	if get_tree().current_scene == self:
+		get_tree().reload_current_scene()
+		return
+	session = Session.new_room_session(int(Time.get_unix_time_from_system()) % 2147483647)
+	save_blocked = false
+	save_error = ""
+	pending_edit_save = false
+	audio.set_muted(false)
+	if recovery != null:
+		recovery.queue_free()
+		recovery = null
+	_refresh()
+	_layout()
+	save_now()
 
 func _retry_restore() -> void:
 	if pending_edit_save:

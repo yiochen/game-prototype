@@ -191,20 +191,27 @@ func street_walk() -> void:
 		if not found.is_empty(): entering = found[0]; break
 	check(not entering.is_empty() and entering.street_walk.direction == "enter", "a new guest walks in from the street")
 	var view: Dictionary = session.snapshot().customers.filter(func(c): return c.id == entering.get("id"))[0]
-	check(float(view.y) > float(entering.y) + 1.0 and view.facing == "north" and view.doorway, "they start on the street below the south door, facing in: %s" % view.y)
-	check(float(view.door_alpha) < 0.5, "they fade in out of the street")
+	check(float(view.y) > float(entering.y) + 1.0 and (float(view.x) < -2.0 or float(view.x) > 8.0) and view.doorway, "they start on the street off the side of the screen: %s, %s" % [view.x, view.y])
+	check(view.facing in ["east", "west"] and float(view.get("door_alpha", 1.0)) == 1.0, "they walk along the street in full view, not fading in")
+	var path := GuestRoom.walk_path(session._configuration.room, Vector2(float(entering.x), float(entering.y)), int(entering.street_walk.side), "enter")
+	var length := GuestRoom.walk_length(path)
+	var speed := float(session._configuration.service.walking_cells_per_second)
+	session.advance((length - 1.0) / speed)
+	view = session.snapshot().customers.filter(func(c): return c.id == entering.id)[0]
+	check(is_equal_approx(float(view.x), float(entering.x)) and view.facing == "north", "they turn up the street to the door: %s facing %s" % [view.x, view.facing])
 	# Mid-walk saves load.
 	var restored := Session.new()
 	check(restored.restore(JSON.parse_string(JSON.stringify(session.save_data()))), "a save taken mid-walk loads")
-	session.advance(GuestRoom.STREET_TRAVEL / float(session._configuration.service.walking_cells_per_second) + 0.1)
+	session.advance(1.0 / speed + 0.1)
 	var after := session._customers().filter(func(c): return c.id == entering.id)
 	check(not after.is_empty() and not after[0].has("street_walk"), "the walk ends on the tile inside the door")
 	var exits := 0
 	var departed := 0
 	var worst := 0.0
 	var leaving := {}
-	for i in range(2400):
-		for event in session.advance(0.25):
+	# Small steps: a guest moves at most 0.125 tiles a step, well under a jump.
+	for i in range(12000):
+		for event in session.advance(0.05):
 			if event.type == "departed": departed += 1
 		for c in session._customers():
 			if c.phase == "leaving" and not c.has("street_walk"): leaving[c.id] = Vector2(float(c.x), float(c.y))
@@ -214,6 +221,20 @@ func street_walk() -> void:
 		if departed >= 2: break
 	check(departed >= 1 and exits > 0, "leaving guests walk out onto the street before they go: %d departed" % departed)
 	check(worst < 0.2, "a leaving guest reaches the door's centre before stepping out, with no jump: %.2f tiles" % worst)
+	# The one-tile door: arriving and leaving guests never walk through each other.
+	var busy := room_session()
+	var door := Vector2(float(busy._configuration.floor.entrance.x), float(busy._configuration.floor.entrance.y))
+	var clashes := 0
+	var waits := 0
+	for i in range(6000):
+		busy.advance(0.05)
+		var outside: Array = busy.snapshot().customers.filter(func(c): return float(c.y) > door.y + 0.3)
+		for a in outside.size():
+			for b in range(a + 1, outside.size()):
+				if Vector2(float(outside[a].x), float(outside[a].y)).distance_to(Vector2(float(outside[b].x), float(outside[b].y))) < 0.5: clashes += 1
+		waits += busy._customers().filter(func(c): return c.get("street_walk", {}).get("held", false)).size()
+	check(clashes == 0, "guests outside the door never overlap in 5 minutes: %d frames" % clashes)
+	check(waits > 0, "guests do wait their turn at the door")
 	var west := Session.new_room_session(7, {"room": {"door": "W5"}})
 	check(GuestRoom.outward(west._configuration.room) == Vector2.LEFT, "a west door walks guests out to the west")
 	check(not GuestRoom.street_walks({"door": "N3"}), "a north door has no street walk")

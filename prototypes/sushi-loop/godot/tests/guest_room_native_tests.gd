@@ -1,7 +1,7 @@
 extends SceneTree
 ## #89: real touches on the guest room's grid tile (Enter room, Collect), the
 ## dock's Workshop button, a note pile tapped in the room, and Edit without a
-## People tab.
+## People tab, and Start a new game on a save that will not open.
 const Session = preload("res://scripts/session.gd")
 var app
 var count := 0
@@ -78,6 +78,26 @@ func run() -> void:
 	await frames(5)
 	check(not app.editor_ui.layers["people"].visible, "Edit shows no People tab in a room")
 	check(app.session.snapshot().inventory.all(func(e): return e.kind != "belt"), "Edit offers no belts")
+	# A save that will not open offers a fresh start; two touches erase it.
+	app._refresh()
+	var folder := "user://fresh-start-test"
+	DirAccess.make_dir_recursive_absolute(folder)
+	var broken := FileAccess.open(folder + "/session.json", FileAccess.WRITE)
+	broken.store_string("{ not json"); broken.close()
+	app.store = load("res://scripts/save_store.gd").new(folder)
+	check(app.store.load_session().is_empty() and not app.store.last_error.is_empty(), "the broken save does not open")
+	app.save_blocked = true
+	app._make_recovery()
+	app._layout()
+	await frames(5)
+	check(app.recovery_fresh != null and app.recovery_fresh.visible, "the recovery panel offers Start a new game")
+	await tap(app.recovery_fresh)
+	check(app.save_blocked and FileAccess.file_exists(folder + "/session.json"), "the first touch only arms it")
+	await tap(app.recovery_fresh)
+	await frames(5)
+	check(not app.save_blocked and app.recovery == null, "the second touch starts a new game")
+	check(app.store.load_session().get("version", 0) != 0 or FileAccess.file_exists(folder + "/session.json"), "the new game is saved in place of the broken file")
+	check(not app.session.snapshot().room.is_empty(), "the new game is a guest room")
 	enter = null; collect = null; workshop = null
 	await frames(30)
 	app.queue_free(); app = null; await frames(10)

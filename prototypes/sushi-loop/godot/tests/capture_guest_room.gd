@@ -5,6 +5,7 @@ extends SceneTree
 
 const Session = preload("res://scripts/session.gd")
 const Cheats = preload("res://scripts/cheats.gd")
+const GuestRoom = preload("res://scripts/features/guest_room.gd")
 var app
 var destination := ""
 
@@ -26,6 +27,13 @@ func send(request: Dictionary) -> Dictionary:
 	app.grid_screen.refresh(app.session.snapshot())
 	app.grid_screen.result(result)
 	return result
+
+## Cells of the street walk left before the door tile (enter) or walked (exit).
+func _left(c: Dictionary) -> float:
+	var walk: Dictionary = c.street_walk
+	if walk.direction == "exit": return float(walk.distance)
+	var path := GuestRoom.walk_path(app.session._configuration.room, Vector2(float(c.x), float(c.y)), int(walk.side), "enter")
+	return GuestRoom.walk_length(path) - float(walk.distance)
 
 func run_room(seconds: float) -> void:
 	for i in int(seconds * 4.0): app.session.advance(0.25)
@@ -50,15 +58,16 @@ func run() -> void:
 	app.grid_screen.enter_room_requested.emit()
 	await settle(0.4)
 	await capture("01-room")
-	# A guest halfway in from the street, and one walking back out to it.
-	for direction in ["enter", "exit"]:
-		for i in 2400:
-			app.session.advance(0.05)
-			var walking: Array = app.session._customers().filter(func(c): return c.get("street_walk", {}).get("direction") == direction and float(c.street_walk.distance) > (0.7 if direction == "enter" else 1.2))
+	# A guest walking along the street, one on the door step, one walking out.
+	for shot in [["enter", 1.5, "01-street-enter"], ["enter", 0.6, "01-street-door-step"], ["exit", 3.0, "01-street-exit"]]:
+		for i in 4800:
+			app.session.advance(0.025)
+			var walking: Array = app.session._customers().filter(func(c): return c.get("street_walk", {}).get("direction") == shot[0] \
+				and absf(_left(c) - float(shot[1])) < 0.08)
 			if not walking.is_empty(): break
 		app._refresh()
 		await settle(0.2)
-		await capture("01-street-%s" % direction)
+		await capture(shot[2])
 	run_room(60.0)
 	await settle(0.4)
 	await capture("02-room-after-a-minute")
