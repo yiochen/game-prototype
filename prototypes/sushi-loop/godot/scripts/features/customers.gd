@@ -26,15 +26,15 @@ static func define(store) -> void:
 	store.define_component("customer", {"owner": "customers", "durable": false, "ordered": true,
 		"fields": Tips.VISIT_FIELDS, "refs": {"seat_id": {"to": "layout", "on_delete": "notify"}}})
 
-static func rows(store) -> Array:
-	return store.table(WORLD, "customer").values()
+static func rows(store, world := WORLD) -> Array:
+	return store.table(world, "customer").values()
 
-static func extract(state: Dictionary, store) -> void:
-	for customer in state.customers: store.set_row(WORLD, "customer", str(customer.id), customer)
+static func extract(state: Dictionary, store, world := WORLD) -> void:
+	for customer in state.customers: store.set_row(world, "customer", str(customer.id), customer)
 	state.erase("customers")
 
-static func hydrate(state: Dictionary, store) -> void:
-	state.customers = rows(store).duplicate(true)
+static func hydrate(state: Dictionary, store, world := WORLD) -> void:
+	state.customers = rows(store, world).duplicate(true)
 
 ## Stools are first come, first served. A guest holds one while seated or on
 ## the way to it; a guest cut off from it (navigation wandering) leaves it free.

@@ -101,7 +101,8 @@ func run() -> void:
 	app.show_editor_gallery = false;app.session = Session.new_session(43)
 	app.store = Store.new(directory.path_join("app"));app.store.load_session(gate.validate);app.store.before_write = gate.hold
 	gate.block_next = true;app.simulation_enabled = true
-	app._process(.8)
+	# Ordinary frames: a frame runs at most 6 steps since #87.
+	for i in 8: app._process(.1)
 	check(await wait_entered(gate),"the actual Live frame hands off an arrival save without blocking")
 	app._process(.1)
 	var before_pause: Dictionary = app.session.save_data()

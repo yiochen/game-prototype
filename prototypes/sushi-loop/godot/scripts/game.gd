@@ -103,6 +103,11 @@ var gesture_lifted := false
 var previous_selection := ""
 var selection_tween: Tween
 var simulation_enabled := true
+## A settling run (#87) worked a budget each frame while the rooms stay frozen:
+## {job, kind: "resume" | "credit", seconds}. Empty when none is running.
+var away_settling: Dictionary = {}
+## The DEV Away report's Check: the full simulation at the normal step, a budget a frame.
+var away_check: Dictionary = {}
 var money: Label
 var editing_cue: Label
 var coin: TextureRect
@@ -380,13 +385,28 @@ func _make_grid_screen() -> void:
 		grid_screen.hide()
 		_refresh()
 		world.grab_focus())
-	grid_screen.enter_room_requested.connect(func(): grid_screen.close_requested.emit())
+	grid_screen.enter_room_requested.connect(_enter_room)
 	grid_screen.dock_requested.connect(func(destination: String):
 		grid_screen.hide()
 		_refresh()
 		_open_landmark(destination))
 	# A guest room game opens on the grid (#89), the home screen until #88.
 	if ("--grid" in OS.get_cmdline_user_args() or _room_game()) and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+
+## Enter a guest room from its grid sheet (#87: any guest room). The room
+## behind the grid is swapped; its presentation-only effects start fresh.
+func _enter_room(key: String) -> void:
+	if save_blocked or backgrounded: return
+	var result := dispatch({"type": "room_enter", "room": key})
+	if not result.get("ok", false):
+		grid_screen.result(result)
+		return
+	world.dish_flights.clear()
+	world.sale_pops.clear()
+	world.tip_effects.clear()
+	_refresh()
+	world.update_layout()
+	grid_screen.close_requested.emit()
 
 func _room_game() -> bool:
 	return session != null and session._configuration.has("room")
@@ -420,6 +440,11 @@ func _make_cheat_menu() -> void:
 	cheat_menu.register("game", func(): return [
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+		# Time away (#87): a settling run of the rooms credits sale cash for the time.
+		{"section": "Game", "label": "DEV · Away 30 min", "action": func(): _begin_away_settling("credit", 1800.0)},
+		{"section": "Game", "label": "DEV · Away 2 h", "action": func(): _begin_away_settling("credit", 7200.0)},
+		{"section": "Game", "info": _away_report_text()},
+		{"section": "Game", "label": "DEV · Away report: Check", "keep_open": true, "action": _start_away_check},
 		# Old saves from earlier builds must never trap a tester: erase and restart.
 		{"section": "Game", "label": "DEV · Tap again to erase all saved data" if _clear_armed else "DEV · Clear saved data", "keep_open": not _clear_armed,
 			"action": func(): if _clear_armed: start_fresh() else: _clear_armed = true},
@@ -432,11 +457,15 @@ func _make_cheat_menu() -> void:
 			{"section": "Room", "info": "Drops %d · notes %d of %d piles" % [int(room.get("drops", 0)), int(room.get("piles", 0)), int(room.get("piles_max", 6))]},
 			{"section": "Room", "label": "DEV · Pipe plates in: %s" % ("on" if room.get("piped", false) else "off"), "keep_open": true, "action": func(): _grid_command({"type": "room_cheat_pipe"})},
 			{"section": "Room", "label": "DEV · Fill notes", "action": func(): _grid_command({"type": "room_cheat_fill_notes"})},
+			{"section": "Room", "label": "DEV · Fill room", "action": func(): _grid_command({"type": "room_cheat_fill"})},
 		])
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
 		var made: Array = world.state.get("grid", {}).get("made", {}).keys().filter(func(dish): return world.state.grid.made[dish])
 		var entries := [{"section": "Room grid", "info": "Stands in for #87 kitchens finishing dishes. Made: %s" % (", ".join(made) if not made.is_empty() else "none")}]
+		var rooms: Dictionary = world.state.get("rooms", {})
+		for key in rooms:
+			entries.append({"section": "Room grid", "label": "DEV · Fill %s" % rooms[key].name, "keep_open": true, "action": func(): _grid_command({"type": "room_cheat_fill", "room": key})})
 		for dish in GridRules.CHEAT_DISHES:
 			if dish in made: continue
 			entries.append({"section": "Room grid", "label": "Make %s" % dish, "keep_open": true, "action": func(): _grid_command({"type": "grid_cheat_make", "dish": dish})})
@@ -716,8 +745,17 @@ func _process(delta: float) -> void:
 		skip_resume_frame = false
 		return
 	_advance_long_press(delta)
-	if not show_gallery and not show_editor_gallery and simulation_enabled:
-		var events: Array = advance_time(delta, false)
+	_work_away_check()
+	if not away_settling.is_empty():
+		# The rooms stay as they were left until the settling run has its rate.
+		_work_away_settling()
+		world.time += delta
+	elif not show_gallery and not show_editor_gallery and simulation_enabled and delta > float(Away.definition().away_threshold_seconds) and not Away.is_open(session._state):
+		# A gap this long (a stall, a missed pause) counts as time away (#87).
+		_begin_away_settling("credit", delta)
+		world.time += delta
+	elif not show_gallery and not show_editor_gallery and simulation_enabled:
+		var events: Array = advance_time(delta, false, int(Away.definition().max_steps_per_frame))
 		autosave_elapsed += delta
 		if not events.is_empty() or autosave_elapsed >= 3.0:
 			store.request_autosave(session.save_data())
@@ -737,11 +775,12 @@ func _process(delta: float) -> void:
 	world.clearance_removals = world.clearance_removals.filter(func(item: Dictionary): return world.time-float(item.started) < .26)
 	_refresh()
 
-func advance_time(elapsed: float, refresh_view := true) -> Array:
+## `max_steps` > 0 caps the service steps this call runs (a frame's budget, #87).
+func advance_time(elapsed: float, refresh_view := true, max_steps := 0) -> Array:
 	if save_blocked:
 		return []
 	world.time += elapsed
-	var events: Array = session.advance(elapsed)
+	var events: Array = session.advance(elapsed, max_steps)
 	var ending_scene: Dictionary = {}
 	# Service keeps running behind the full-screen Workshop room, but its sound
 	# effects belong to the restaurant on screen (#29).
@@ -1312,13 +1351,68 @@ func _begin_away() -> void:
 	session.command({"type": "away_begin", "now": _wall_clock()})
 
 ## The restaurant is back on screen: credit its time away once. Waits while a
-## dive or its results are still showing; they credit on their return.
+## dive or its results are still showing; they credit on their return. The
+## credit comes from a settling run of the frozen rooms (#87), worked a budget
+## a frame, so a large restaurant never stalls a frame.
 func _resume_restaurant() -> void:
 	if show_gallery or show_editor_gallery or session == null or save_blocked: return
 	var pending: Dictionary = session.snapshot().expedition
 	if pending.run != null or pending.result != null: return
-	var result := dispatch({"type": "away_resume", "now": _wall_clock()}, false)
+	if not Away.is_open(session._state) or not away_settling.is_empty(): return
+	if Away.pending_seconds(session._state, _wall_clock()) <= 0.0:
+		dispatch({"type": "away_resume", "now": _wall_clock(), "rate": 0.0}, false)
+		return
+	_begin_away_settling("resume", 0.0)
+
+## kind "resume" closes the open interval; "credit" credits `seconds` at once
+## (a long frame gap, the DEV Away cheats).
+func _begin_away_settling(kind: String, seconds: float) -> void:
+	if not away_settling.is_empty(): return
+	away_settling = {"job": session.settle_begin(), "kind": kind, "seconds": seconds}
+	_work_away_settling()
+
+func _work_away_settling() -> void:
+	if away_settling.is_empty() or save_blocked: return
+	var job: Dictionary = away_settling.job
+	if not session.settle_work(job, float(Away.definition().settle_budget_ms)): return
+	var settling := away_settling
+	away_settling = {}
+	var request := {"rate": job.rate, "ms": job.ms, "wall_ms": job.wall_ms, "base": job.base}
+	if settling.kind == "resume":
+		request.merge({"type": "away_resume", "now": _wall_clock()})
+	else:
+		request.merge({"type": "away_credit", "seconds": float(settling.seconds)})
+	var result := dispatch(request, false)
 	_present_away(int(result.get("amount", 0)))
+	if cheat_menu != null: cheat_menu.refresh()
+
+## DEV · Away report: the last credit, how it was worked out, and the Check.
+func _away_report_text() -> String:
+	if not away_settling.is_empty(): return "DEV · Away report: settling…"
+	var report: Dictionary = session.away_report if session != null else {}
+	if report.is_empty(): return "DEV · Away report: no credit yet"
+	var text := "DEV · Away report: +$%d = $%.1f/min × %.1f min · settle %d ms (%d ms wall)" % [int(report.amount), float(report.rate), float(report.minutes), int(report.ms), int(report.wall_ms)]
+	if not away_check.is_empty(): text += " · checking %d%%" % int(100.0 * float(away_check.job.done_steps) / maxf(1.0, float(away_check.job.warm_steps + away_check.job.measure_steps)))
+	elif report.get("check") is Dictionary:
+		var check: Dictionary = report.check
+		text += " · full sim $%d (%+.1f%%, %d ms)" % [int(check.amount), 100.0 * (float(report.amount) - float(check.amount)) / maxf(1.0, float(check.amount)), int(check.ms)]
+	return text
+
+## DEV · Away report's Check: replays the credited time away at the normal step
+## on a copy of the rooms as they were credited, and shows the true sales.
+func _start_away_check() -> void:
+	var report: Dictionary = session.away_report
+	if report.is_empty() or not away_check.is_empty() or not report.has("base"): return
+	var job := session.settle_begin({"from": report.base, "step": 0.0, "minutes": float(report.minutes), "measure": float(report.minutes)})
+	away_check = {"job": job, "report": report}
+
+func _work_away_check() -> void:
+	if away_check.is_empty(): return
+	var job: Dictionary = away_check.job
+	if not session.settle_work(job, 12.0): return
+	away_check.report.check = {"amount": int(job.cash), "ms": job.ms}
+	away_check = {}
+	if cheat_menu != null: cheat_menu.refresh()
 
 ## Each scene has its own music; a dive has one track for the route and one for the creature.
 func _music_scene() -> String:

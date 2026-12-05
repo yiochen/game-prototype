@@ -55,7 +55,7 @@ func run() -> void:
 	app.grid_screen._tap("2,3")
 	await settle(0.4)
 	await capture("00-grid-room-tile")
-	app.grid_screen.enter_room_requested.emit()
+	app.grid_screen.enter_room_requested.emit("2,3")
 	await settle(0.4)
 	await capture("01-room")
 	# A guest walking along the street, one on the door step, one walking out.

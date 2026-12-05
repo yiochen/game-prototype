@@ -1,8 +1,11 @@
 {
-  "version": 1,
-  "_comment": "Time-away income (#29). Tuning inputs for the aggregate throughput estimate; rules live in scripts/features/away.gd.",
-  "efficiency": 0.95,
-  "preference_delay_share": 0.5,
-  "seat_turnover_seconds": 2.0,
+  "version": 2,
+  "_comment": "Time away (#29, #87) and the whole-restaurant tick (#87). Rules: scripts/features/away.gd and GameSession (advance, the settling run). Time away copies the rooms, runs them settle_minutes at settle_step_seconds, measures sale cash a minute over the last measure_minutes and credits that rate times the minutes away. Tips are not credited. A frame runs at most max_steps_per_frame service steps (time past it is dropped); a frame gap longer than away_threshold_seconds counts as time away. The settling run works at most settle_budget_ms a frame. Cap, threshold and step are first guesses.",
+  "settle_minutes": 10,
+  "settle_step_seconds": 0.25,
+  "measure_minutes": 3,
+  "max_steps_per_frame": 6,
+  "away_threshold_seconds": 2.0,
+  "settle_budget_ms": 8,
   "notice_seconds": 3.6
 }

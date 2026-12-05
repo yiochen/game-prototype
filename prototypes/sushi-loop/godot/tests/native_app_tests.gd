@@ -526,10 +526,11 @@ func _test_rejected_overlay_release(app, source: Vector2, target: Vector2, regio
 func _test_active_clock_and_resume(app) -> void:
 	var expected = Session.new()
 	_expect(expected.restore(app.session.save_data()), "Active-clock fixture restores the public session")
-	expected.advance(0.8)
+	# #87: one frame runs at most max_steps_per_frame steps and drops the rest.
+	expected.advance(0.8, 6)
 	app.simulation_enabled = true
 	app._process(0.8)
-	_expect(_same(expected.snapshot(), app.session.snapshot()), "An ordinary slow foreground frame accounts for all active time rather than discarding time above 250 ms")
+	_expect(_same(expected.snapshot(), app.session.snapshot()), "A slow foreground frame runs at most six steps and drops the rest")
 	var before_suspend: Dictionary = app.session.snapshot()
 	app.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	app._process(120.0)

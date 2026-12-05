@@ -121,6 +121,7 @@ Three gates, each tied to one activity:
 - All rooms run their full rules on every tick, with **no drawing** for rooms you aren't in. Only the open room is drawn. The rules live apart from the scenes (the existing `scripts/engine` folder) so this is possible.
 - Away time is credited by a **settling run**: simulate about 10 game minutes at a coarse step so every room settles (belts, drops), measure the cash a minute over the end of it, and credit that rate for the rest of the time away. The credit is approximate.
 - A fixed tick rate and a cap on ticks per frame keep a large grid cheap.
+- Built in #87: every guest room is its own store world on one 0.05 s tick (at most 6 steps a frame), and the settling run is 10 minutes at 0.25 s, measured over the last 3 (`content/away.json`). See the #87 entry in `AGENTS.md`.
 
 ## Ideas we turned down
 

@@ -13,13 +13,13 @@ static func define(store) -> void:
 	store.define_component("layout", {"owner": "layout", "ordered": true, "refs": {"next_id": {"to": "layout", "on_delete": "clear"}}})
 
 ## Live rows in placement order; the order decides junction inputs.
-static func rows(store) -> Array:
-	return store.table(WORLD, "layout").values()
+static func rows(store, world := WORLD) -> Array:
+	return store.table(world, "layout").values()
 
-static func extract(state: Dictionary, store) -> void:
-	for object in state.objects: store.set_row(WORLD, "layout", str(object.id), object)
+static func extract(state: Dictionary, store, world := WORLD) -> void:
+	for object in state.objects: store.set_row(world, "layout", str(object.id), object)
 	state.erase("objects")
 
 ## The single-dictionary form, for saves and for validators not yet moved.
-static func hydrate(state: Dictionary, store) -> void:
-	state.objects = rows(store).duplicate(true)
+static func hydrate(state: Dictionary, store, world := WORLD) -> void:
+	state.objects = rows(store, world).duplicate(true)
