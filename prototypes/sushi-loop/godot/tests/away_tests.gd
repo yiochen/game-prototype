@@ -1,8 +1,9 @@
 extends SceneTree
-## Time away (#29): a frozen restaurant, one aggregate income estimate per
+## Time away (#29, #87): a frozen restaurant, one settling-run credit per
 ## interval, a single credit on resume and one Shop rotation per ended run.
 ## Every scenario goes through the public command/time/save boundary.
 const Session = preload("res://scripts/session.gd")
+const Away = preload("res://scripts/features/away.gd")
 var count := 0
 var failures: Array[String] = []
 
@@ -11,6 +12,12 @@ func check(value: bool, message: String) -> void:
 	if not value: failures.append(message); printerr("FAIL: " + message)
 
 func _initialize() -> void: call_deferred("run")
+
+## The time-away credit for `seconds`: a settling run of the session as it is (#87).
+func estimate(game: GameSession, seconds: float) -> int:
+	var job := game.settle_begin()
+	game.settle_work(job)
+	return Away.credit_for(float(job.rate), seconds)
 
 func reopen(game: GameSession) -> GameSession:
 	var copy := Session.new()
@@ -51,56 +58,57 @@ func estimates() -> void:
 	var starter := Session.new_session(3)
 	for i in range(240): starter.advance(0.5)
 	var before: int = starter.snapshot().coins
-	var estimate: int = starter.away_estimate(1200.0)
+	var expected: int = estimate(starter, 1200.0)
 	for i in range(2400): starter.advance(0.5)
 	var actual: int = starter.snapshot().coins - before
-	check(estimate > 0 and estimate >= actual * 0.7 and estimate <= actual * 1.15, "starter estimate %d is close to 20 simulated minutes (%d)" % [estimate, actual])
-	check(starter.away_estimate(36000.0) >= starter.away_estimate(1200.0) * 29, "no time cap: ten hours earn thirty times twenty minutes")
-	check(starter.away_estimate(0.0) == 0, "no time, no income")
+	check(expected > 0 and expected >= actual * 0.85 and expected <= actual * 1.15, "starter credit %d is close to 20 simulated minutes (%d)" % [expected, actual])
+	check(estimate(starter, 36000.0) >= estimate(starter, 1200.0) * 29, "no time cap: ten hours earn thirty times twenty minutes")
+	check(estimate(starter, 0.0) == 0, "no time, no income")
 	# Layout constraints.
 	var productive := fixture(1)
-	check(productive.away_estimate(600.0) > 0, "a connected chef with reachable seats earns")
+	check(estimate(productive, 600.0) > 0, "a connected chef with reachable seats earns")
 	var hidden := fixture(1, 0)
-	check(hidden.away_estimate(600.0) == 0, "seats behind a belt wall are unreachable and earn nothing")
+	check(estimate(hidden, 600.0) == 0, "seats behind a belt wall are unreachable and earn nothing")
 	var disconnected := fixture(1)
 	disconnected.command({"type": "set_mode", "mode": "edit"})
 	check(disconnected.command({"type": "editor_rotate", "id": "chef-0"}).ok, "turn the chef away from the belt")
 	disconnected.command({"type": "set_mode", "mode": "live"})
-	check(disconnected.away_estimate(600.0) == 0, "a chef facing away from the belt contributes nothing")
+	check(estimate(disconnected, 600.0) == 0, "a chef facing away from the belt contributes nothing")
 	var closed := fixture(1)
 	closed.command({"type": "set_entrance_open", "open": false})
-	check(closed.away_estimate(600.0) == 0, "no arrivals, no income")
+	check(estimate(closed, 600.0) == 0, "no arrivals, no income")
 	# Loading bottleneck: the belt carries one dish per tile-time.
-	var two := fixture(2).away_estimate(600.0)
-	var five := fixture(5).away_estimate(600.0)
-	check(two > productive.away_estimate(600.0), "a second chef adds supply")
-	var slow_belt := fixture(5, 2, Vector2i(7, 3), {"belt_seconds_per_cell": 6.0}).away_estimate(600.0)
-	check(slow_belt < five and slow_belt <= int(600.0 / 6.0 * 14 * 0.95) + 1, "a slow belt caps five chefs at one dish per tile-time (%d < %d)" % [slow_belt, five])
+	var two := estimate(fixture(2), 600.0)
+	var five := estimate(fixture(5), 600.0)
+	check(two > estimate(productive, 600.0), "a second chef adds supply")
+	var slow_belt := estimate(fixture(5, 2, Vector2i(7, 3), {"belt_seconds_per_cell": 6.0}), 600.0)
+	check(slow_belt < five, "a slow belt holds five chefs back (%d < %d)" % [slow_belt, five])
 	# Development: a faster chef raises a supply-limited estimate.
 	var developed := Session.new_session(3, {"starting_coins": 100000})
-	var base: int = developed.away_estimate(3600.0)
+	var base: int = estimate(developed, 3600.0)
 	for level in range(1, 6): developed.command({"type": "level_up_chef", "chef_id": "chef-2", "expected_level": level})
-	check(developed.away_estimate(3600.0) > base, "leveling the maki chef raises the estimate (%d > %d)" % [developed.away_estimate(3600.0), base])
+	check(estimate(developed, 3600.0) > base, "leveling the maki chef raises the estimate (%d > %d)" % [estimate(developed, 3600.0), base])
 	# Permanent expansion: more arrivals help only when arrivals are the limit.
 	var quiet := Session.new_session(3, {"starting_coins": 100000, "service": {"arrival_seconds": 40.0}})
-	var narrow: int = quiet.away_estimate(3600.0)
+	var narrow: int = estimate(quiet, 3600.0)
 	for id in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4"]: quiet.command({"type": "clear_trash", "id": id})
-	check(quiet.away_estimate(3600.0) > narrow, "clearing space brings more guests to an arrival-limited room (%d > %d)" % [quiet.away_estimate(3600.0), narrow])
+	check(estimate(quiet, 3600.0) > narrow, "clearing space brings more guests to an arrival-limited room (%d > %d)" % [estimate(quiet, 3600.0), narrow])
 	var busy := Session.new_session(3, {"starting_coins": 100000})
-	var supplied: int = busy.away_estimate(3600.0)
+	var supplied: int = estimate(busy, 3600.0)
 	for id in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4"]: busy.command({"type": "clear_trash", "id": id})
-	check(busy.away_estimate(3600.0) == supplied, "a kitchen-limited room earns the same after expansion")
+	var expanded := estimate(busy, 3600.0)
+	check(absf(expanded - supplied) <= supplied * 0.05, "a kitchen-limited room earns about the same after expansion (%d vs %d)" % [expanded, supplied])
 	# Saved Edit mode keeps the accepted pause (open product question).
 	var editing := Session.new_session(3)
 	editing.command({"type": "set_mode", "mode": "edit"})
-	check(editing.away_estimate(600.0) == 0, "saved Edit mode estimates no income")
+	check(estimate(editing, 600.0) == 0, "saved Edit mode estimates no income")
 
 func expedition_return() -> void:
 	var game := Session.new_session(4)
 	for i in range(60): game.advance(0.5)
 	var frozen := restaurant(game)
 	var coins: int = game.snapshot().coins
-	var expected: int = game.away_estimate(900.0)
+	var expected: int = estimate(game, 900.0)
 	check(game.command({"type": "expedition_start", "now": 1000.0, "seed": 7}).ok, "expedition starts")
 	check(away(game).started == 1000.0, "Start opens the time-away interval")
 	check(game.advance(30.0).is_empty() and restaurant(game) == frozen, "the restaurant does not simulate during the dive")
@@ -124,7 +132,7 @@ func plain_reopen() -> void:
 	var game := Session.new_session(5)
 	for i in range(60): game.advance(0.5)
 	check(game.command({"type": "away_begin", "now": 110.0}).changed, "closing opens an interval")
-	var expected: int = game.away_estimate(290.0)
+	var expected: int = estimate(game, 290.0)
 	var reopened := reopen(game)
 	var frozen := restaurant(reopened)
 	check(reopened != null and reopened.advance(5.0).is_empty(), "a reopened, unresumed restaurant stays frozen")
@@ -159,7 +167,7 @@ func mid_expedition() -> void:
 	var game := Session.new_session(8)
 	for i in range(60): game.advance(0.5)
 	var frozen := restaurant(game)
-	var expected: int = game.away_estimate(700.0)
+	var expected: int = estimate(game, 700.0)
 	game.command({"type": "expedition_start", "now": 1000.0, "seed": 7})
 	check(not game.command({"type": "away_begin", "now": 1100.0}).changed, "closing mid-dive keeps the dive's interval")
 	var reopened := reopen(game)

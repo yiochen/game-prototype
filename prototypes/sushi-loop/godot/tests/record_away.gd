@@ -10,6 +10,7 @@ extends SceneTree
 ##       --resolution 390x844 --timeout 900 --output <frames-dir>
 ##   ffmpeg -framerate 30 -i <frames-dir>/frame-%05d.png -c:v libx264 -pix_fmt yuv420p video.mp4
 const Session = preload("res://scripts/session.gd")
+const Away = preload("res://scripts/features/away.gd")
 const TOUCH := 29
 
 var app
@@ -31,6 +32,12 @@ class Marker extends Control:
 			draw_arc(owner_script.finger, 26, 0, TAU, 40, Color(1, 1, 1, .85), 3, true)
 
 func _initialize() -> void: call_deferred("run")
+
+## The time-away credit for `seconds`: a settling run of the session as it is (#87).
+func estimate(game: GameSession, seconds: float) -> int:
+	var job := game.settle_begin()
+	game.settle_work(job)
+	return Away.credit_for(float(job.rate), seconds)
 
 func check(value: bool, message: String) -> void:
 	if not value: failures.append(message); printerr("FAIL: " + message)
@@ -120,7 +127,7 @@ func run() -> void:
 	check(restaurant() == frozen, "restaurant did not tick during the dive")
 	# Test-only clock skip: the dive began 20 minutes ago.
 	skip_clock(1200.0)
-	var expected: int = app.session.away_estimate(1200.0 + 4.0)
+	var expected: int = estimate(app.session, 1200.0 + 4.0)
 	say("Clock skip (test only): the dive took 20 minutes")
 	await hold(1.6)
 	await tap(ui.pause_button)
@@ -166,7 +173,7 @@ func run() -> void:
 	skip_clock(7200.0)
 	app.save_now()
 	var closed: Variant = restaurant()
-	var reopen_expected: int = app.session.away_estimate(7200.0)
+	var reopen_expected: int = estimate(app.session, 7200.0)
 	app.queue_free(); await process_frame
 	say("…reopen 2 hours later (clock skip, test only)")
 	await hold(1.0)

@@ -1,8 +1,8 @@
 extends RefCounted
 ## Time away from the restaurant (#29). Owns the `away` slice. The restaurant
 ## does not simulate during an expedition or while the app is closed; all of
-## that wall-clock time is one interval whose income is estimated from the
-## committed restaurant and credited once when the restaurant resumes.
+## that wall-clock time is one interval, credited once when the restaurant
+## resumes at the rate a settling run of the rooms measures (#87).
 ##
 ## Slice fields:
 ##   started          wall-clock start of the open interval, or null
@@ -10,8 +10,7 @@ extends RefCounted
 ##                    start before it, so nothing is credited twice
 ##   sequence         credited intervals so far
 ##   last             the latest credit {sequence, amount, seconds}, or null
-## Balance: content/away.json. The estimate is a pure function of a service
-## model the session builds from its layout (see GameSession._away_model).
+## Balance: content/away.json. The settling run is GameSession.settle_begin.
 const PATH := "res://content/away.json"
 const MAX_INTEGER := 9007199254740991
 static var _definition: Dictionary = {}
@@ -54,50 +53,22 @@ static func close(state: Dictionary, now: float, amount: int) -> Dictionary:
 static func _floor(data: Dictionary) -> float:
 	return -INF if data.credited_through == null else float(data.credited_through)
 
-# ------------------------------------------------------------ estimate
+# ------------------------------------------------------------ credit
 
-## Coins earned over `seconds` by the restaurant `model` describes.
-## model: {open, mode, belt_seconds, arrival_seconds, arrival_multiplier,
-##   walk_speed, eating_seconds, sit_seconds, stand_seconds, preference_seconds,
-##   dishes_per_visit, groups: [{chefs: [{rate, price}], seats: [{path, recipes}]}]}
-## Each group is a set of chefs and the seats their belts reach. Supply is the
-## chefs' loading rates, capped by the belt's one-dish-per-tile flow; demand
-## is the seats' turnover, scaled down when arrivals cannot fill them. The
-## estimate is aggregate: no individual guest or dish is simulated.
-static func estimate(model: Dictionary, seconds: float) -> int:
-	if seconds <= 0.0 or not model.get("open", false) or model.get("mode") == "edit": return 0
-	var balance := definition()
-	var dishes := float(model.dishes_per_visit)
-	var seat_rates: Array = []
-	var total_seat := 0.0
-	for group in model.groups:
-		var rates: Array = []
-		for seat in group.seats:
-			# A preference holds out for one dish of k on the menu for part of its countdown.
-			var choices := maxf(1.0, float(seat.recipes))
-			var waiting := (1.0 - 1.0 / choices) * float(model.preference_seconds) * float(balance.preference_delay_share)
-			var walking := 2.0 * float(seat.path) / maxf(0.001, float(model.walk_speed))
-			var visit := walking + float(model.sit_seconds) + float(model.stand_seconds) + dishes * float(model.eating_seconds) + waiting + float(balance.seat_turnover_seconds)
-			rates.append(dishes / maxf(0.001, visit))
-			total_seat += rates[-1]
-		seat_rates.append(rates)
-	if total_seat <= 0.0: return 0
-	var arrivals := float(model.arrival_multiplier) / maxf(0.001, float(model.arrival_seconds)) * dishes
-	var fill := minf(1.0, arrivals / total_seat)
-	var income := 0.0
-	for index in model.groups.size():
-		var group: Dictionary = model.groups[index]
-		var supply := 0.0
-		var value := 0.0
-		for chef in group.chefs:
-			supply += float(chef.rate)
-			value += float(chef.rate) * float(chef.price)
-		if supply <= 0.0: continue
-		var demand := 0.0
-		for rate in seat_rates[index]: demand += float(rate) * fill
-		var served := minf(minf(supply, 1.0 / maxf(0.001, float(model.belt_seconds))), demand)
-		income += served * value / supply
-	return mini(MAX_INTEGER, int(floor(income * float(balance.efficiency) * seconds)))
+## Cash `seconds` away earns at `rate` cash a minute (the settling run's
+## measure, #87). Whole cash only; never negative.
+static func credit_for(rate: float, seconds: float) -> int:
+	if not is_finite(rate) or not is_finite(seconds) or rate <= 0.0 or seconds <= 0.0: return 0
+	return mini(MAX_INTEGER, int(floor(rate * seconds / 60.0)))
+
+## Records a credit for time away outside an open interval (a long frame gap,
+## the DEV Away cheats). A zero credit records nothing.
+static func credit(state: Dictionary, amount: int, seconds: float) -> Dictionary:
+	var data: Dictionary = state.away
+	if amount <= 0: return {"sequence": int(data.sequence), "amount": 0, "seconds": seconds}
+	data.sequence = int(data.sequence) + 1
+	data.last = {"sequence": int(data.sequence), "amount": amount, "seconds": seconds}
+	return data.last.duplicate()
 
 # ------------------------------------------------------------ save
 

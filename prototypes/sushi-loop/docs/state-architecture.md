@@ -99,6 +99,7 @@ This keeps redesigns of the most-changed systems free of migration code.
 The store holds named **worlds**, each with its own component tables.
 
 - `restaurant`: durable layout, staff and service.
+- `room:<c,r>` (#87): one guest room plot's `layout`, `customer` and `room_state` tables. The session binds the room it is stepping or commanding (the open room otherwise); restaurant-wide slices (cash, recipe book, grid) stay shared.
 - `run`: one expedition run (ship, creature, projectiles, route objects the player touched). Created at launch, discarded at the end. Results reach restaurant slices (salvage, recipe discovery) through requests.
 
 ### Content and state

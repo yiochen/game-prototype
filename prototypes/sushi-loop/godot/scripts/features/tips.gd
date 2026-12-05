@@ -56,9 +56,18 @@ static func tier(value: int) -> int:
 
 ## A stable value in [0, 1) for one guest and purpose.
 static func roll(state: Dictionary, customer_id: String, purpose: String) -> float:
+	# Pure in its inputs, and read every step while a guest waits for tea, so
+	# remembered (a fresh generator per call was a hot spot with many rooms, #87).
+	var key := hash([int(state.tips.salt), customer_id, purpose])
+	var known: Variant = _rolls.get(key)
+	if known != null: return known
 	var generator := RandomNumberGenerator.new()
-	generator.seed = hash([int(state.tips.salt), customer_id, purpose])
-	return generator.randf()
+	generator.seed = key
+	if _rolls.size() >= 4096: _rolls.clear()
+	_rolls[key] = generator.randf()
+	return _rolls[key]
+
+static var _rolls := {}
 
 # ---------------------------------------------------------------- jar
 

@@ -7,8 +7,8 @@ signal command_requested(request: Dictionary)
 signal close_requested
 ## A tile was tapped (for the click sound).
 signal tapped
-## The starting guest room's Enter button (#89).
-signal enter_room_requested
+## A guest room's Enter button (#89; every guest room since #87), with its plot key.
+signal enter_room_requested(room: String)
 ## The dock's Workshop or Submarine button (#89: the dock moved to the grid).
 signal dock_requested(destination: String)
 const GridRules = preload("res://scripts/grid/grid.gd")
@@ -21,6 +21,13 @@ const INK := Color("fff4e0")
 var _grid: Dictionary = {}
 ## The open guest room's readout (snapshot.room, #89); {} in a legacy game.
 var _room: Dictionary = {}
+## Every guest room's readout by plot key (snapshot.rooms, #87); {} in a legacy game.
+var _rooms: Dictionary = {}
+## What the board's buttons depend on; numbers alone update labels in place.
+var _structure: Array = []
+## The selected room's live lines in the sheet, updated in place.
+var _sheet_readout: Label
+var _sheet_collect: Button
 var _coins := 0
 var _selected := ""
 ## While choosing where a pipe goes: {"from": key, "outlet": index}.
@@ -81,13 +88,28 @@ func refresh(snapshot: Dictionary) -> void:
 	var grid: Dictionary = snapshot.get("grid", {})
 	var coins := int(snapshot.get("coins", 0))
 	var room := _readout(snapshot.get("room", {}))
-	var changed := grid != _grid or room != _room or _tiles.is_empty()
+	var rooms: Dictionary = snapshot.get("rooms", {})
+	var structure := [grid, room.get("in", 0), room.get("out", 0)]
+	for key in rooms:
+		var r: Dictionary = rooms[key]
+		structure.append([key, r.open, int(r.notes) > 0, int(r.piles) >= int(r.piles_max), int(r.drops) > 0])
+	var changed := structure != _structure or _tiles.is_empty()
+	_structure = structure
 	_room = room
+	_rooms = rooms
 	_grid = grid
 	_coins = coins
 	if not visible: return
 	if changed: _rebuild()
-	else: _header.text = _header_text()
+	else: _update_numbers()
+
+## Cash a minute, totals and notes change every few frames: labels only.
+func _update_numbers() -> void:
+	_header.text = _header_text()
+	for p in _grid.get("plots", []):
+		if _tiles.has(p.key) and is_instance_valid(_tiles[p.key]): _tiles[p.key].text = _tile_text(p)
+	if is_instance_valid(_sheet_readout) and _rooms.has(_selected): _sheet_readout.text = _room_lines(_rooms[_selected])
+	if is_instance_valid(_sheet_collect) and _rooms.has(_selected): _sheet_collect.text = "Collect $%d" % int(_rooms[_selected].notes)
 
 ## The outcome of the last command: a refusal is explained under the board.
 func result(outcome: Dictionary) -> void:
@@ -167,13 +189,39 @@ static func _readout(room: Dictionary) -> Dictionary:
 	return {"per_minute": int(room.per_minute), "notes": int(room.notes), "piles": int(room.piles), "piles_max": int(room.piles_max),
 		"signal": bool(room.signal), "drops": int(room.drops), "in": ins, "out": outs}
 
-## The guest room the game opens into (#89): the grid's starting guest plot.
+## The guest room on screen behind the grid (#87: any guest room can be).
 func _is_open_room(p: Dictionary) -> bool:
-	var start: Array = GridRules.definition().start.guest
-	return not _room.is_empty() and p.get("kind") == "guest" and int(p.c) == int(start[0]) and int(p.r) == int(start[1])
+	return bool(_rooms.get(str(p.get("key", "")), {}).get("open", false))
+
+## A guest room with rules (#87): every guest room of a guest room game.
+func _is_room(p: Dictionary) -> bool:
+	return _rooms.has(str(p.get("key", "")))
+
+## A room's live numbers for the sheet.
+func _room_lines(r: Dictionary) -> String:
+	return "Earning $%d a minute · $%d since the app opened. Notes waiting: $%d in %d of %d piles%s." % [int(r.per_minute), int(r.total), int(r.notes), int(r.piles), int(r.piles_max), " (full: guests stop tipping)" if int(r.piles) >= int(r.piles_max) else ""]
 
 func _header_text() -> String:
 	return "Cash %d   ·   Variety %d / %d needed   ·   Plots opened %d (next %d)" % [_coins, int(_grid.variety_now), int(_grid.variety_needed), int(_grid.opened), int(_grid.open_price)]
+
+func _tile_text(p: Dictionary) -> String:
+	var lines: Array[String] = []
+	match p.state:
+		"locked": lines.append("Locked" if not p.open.ok else "Open %d" % int(p.open.cost))
+		"trash": lines.append("Trash ×%d\nnext %d" % [p.pieces.size(), int(p.next_price)])
+		"empty": lines.append("Empty")
+		"room": lines.append(str(p.name).replace("Guest room", "Guests") + ("  ◉" if _is_open_room(p) else ""))
+	if _is_room(p):
+		# Tile readout (#87), a stand-in for #88's bubbles: cash a minute and the total since the app opened.
+		var r: Dictionary = _rooms[p.key]
+		lines.append("$%d/min · $%d%s" % [int(r.per_minute), int(r.total), "  ⚠" if r.signal else ""])
+		lines.append("notes $%d · in %d/%d" % [int(r.notes), p.inbound.size(), int(p.shape.in)])
+	elif p.state == "room" and p.kind == "guest": lines.append("in %d/%d · out %d" % [p.inbound.size(), int(p.shape.in), int(p.shape.out)])
+	else: lines.append("in %d · out %d" % [int(p.shape.in), int(p.shape.out)])
+	if not _linking.is_empty() and p.state == "room" and p.kind == "guest" and p.key != _linking.from:
+		var cost := _pipe_cost(_linking.from, p.key)
+		lines.append("pipe %s" % ("free" if cost == 0 else str(cost)))
+	return "\n".join(lines)
 
 func _tile(p: Dictionary) -> Button:
 	var button := Button.new()
@@ -184,23 +232,8 @@ func _tile(p: Dictionary) -> Button:
 	button.add_theme_color_override("font_hover_color", INK)
 	button.add_theme_color_override("font_pressed_color", INK)
 	var color: Color = KIND_COLORS.get(p.get("kind"), STATE_COLORS.get(p.state, PIER))
-	var lines: Array[String] = []
-	match p.state:
-		"locked": lines.append("Locked" if not p.open.ok else "Open %d" % int(p.open.cost))
-		"trash": lines.append("Trash ×%d\nnext %d" % [p.pieces.size(), int(p.next_price)])
-		"empty": lines.append("Empty")
-		"room": lines.append(str(p.name).replace("Guest room", "Guests"))
-	if _is_open_room(p):
-		# Tile readout (#89), a stand-in for #88's bubbles.
-		lines.append("$%d/min · notes $%d%s" % [int(_room.per_minute), int(_room.notes), "  ⚠" if _room.signal else ""])
-		lines.append("in %d · out %d" % [int(_room.in), int(_room.out)])
-	elif p.state == "room" and p.kind == "guest": lines.append("in %d/%d · out %d" % [p.inbound.size(), int(p.shape.in), int(p.shape.out)])
-	else: lines.append("in %d · out %d" % [int(p.shape.in), int(p.shape.out)])
-	if not _linking.is_empty() and p.state == "room" and p.kind == "guest" and p.key != _linking.from:
-		var cost := _pipe_cost(_linking.from, p.key)
-		lines.append("pipe %s" % ("free" if cost == 0 else str(cost)))
-		color = color.lightened(0.25)
-	button.text = "\n".join(lines)
+	if not _linking.is_empty() and p.state == "room" and p.kind == "guest" and p.key != _linking.from: color = color.lightened(0.25)
+	button.text = _tile_text(p)
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.set_corner_radius_all(int(8 * _unit))
@@ -240,6 +273,8 @@ func _draw_pipes() -> void:
 
 func _fill_sheet() -> void:
 	for child in _sheet.get_children(): child.queue_free()
+	_sheet_readout = null
+	_sheet_collect = null
 	var p := _plot(_selected)
 	if not _linking.is_empty():
 		_sheet.add_child(_text("Pick a guest room for %s, outlet %d. Pipes cost %d a plot, paid once." % [_plot(_linking.from).name, int(_linking.outlet) + 1, int(GridRules.definition().pipe_per_plot)]))
@@ -262,14 +297,16 @@ func _fill_sheet() -> void:
 					_action("Build kitchen (%d)" % int(GridRules.definition().build.kitchen.price), {"type": "grid_build", "kind": "kitchen"}, p)])
 			"room":
 				_sheet.add_child(_text("Spent %d · demolish refunds %d" % [int(p.spent), int(p.refund)]))
-				if _is_open_room(p):
-					_sheet.add_child(_text("Earning about $%d a minute. Notes waiting: $%d in %d of %d piles%s." % [int(_room.per_minute), int(_room.notes), int(_room.piles), int(_room.piles_max), " (full: guests stop tipping)" if _room.piles >= _room.piles_max else ""]))
-					if int(_room.drops) > 0: _sheet.add_child(_text("%sPlates dropped at a full inlet: %d" % ["⚠ " if _room.signal else "", int(_room.drops)]))
-					var collect := _button("Collect $%d" % int(_room.notes), func(): command_requested.emit({"type": "room_collect"}))
-					collect.disabled = int(_room.notes) <= 0
-					_row([_button("Enter room", func(): enter_room_requested.emit()), collect])
-				elif p.kind == "guest" and not _room.is_empty():
-					_sheet.add_child(_text("Not open yet: more rooms come with #87."))
+				if _is_room(p):
+					var r: Dictionary = _rooms[p.key]
+					if _is_open_room(p): _sheet.add_child(_text("On screen behind the grid."))
+					_sheet_readout = _text(_room_lines(r))
+					_sheet.add_child(_sheet_readout)
+					if int(r.drops) > 0: _sheet.add_child(_text("%sPlates dropped at a full inlet: %d" % ["⚠ " if r.signal else "", int(r.drops)]))
+					var key := str(p.key)
+					_sheet_collect = _button("Collect $%d" % int(r.notes), func(): command_requested.emit({"type": "room_collect", "room": key}))
+					_sheet_collect.disabled = int(r.notes) <= 0
+					_row([_button("Enter room", func(): enter_room_requested.emit(key)), _sheet_collect])
 				if p.kind == "dock" and not _room.is_empty():
 					_row([_button("Workshop", func(): dock_requested.emit("Workshop")), _button("Submarine", func(): dock_requested.emit("Submarine"))])
 				if p.kind == "guest":
@@ -283,7 +320,8 @@ func _fill_sheet() -> void:
 					if to != "": buttons.append(_action("Remove pipe", {"type": "grid_link", "outlet": i, "to": ""}, p))
 					_row(buttons)
 				if p.kind != "dock" and not _is_open_room(p): _row([_action("Demolish (+%d)" % int(p.refund), {"type": "grid_demolish"}, p)])
-				else: _sheet.add_child(_text("The dock stays: it holds the submarine."))
+				elif p.kind == "dock": _sheet.add_child(_text("The dock stays: it holds the submarine."))
+				else: _sheet.add_child(_text("Enter another room to demolish this one."))
 
 func _cancel_link() -> void:
 	_linking = {}
