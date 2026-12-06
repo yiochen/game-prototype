@@ -5,6 +5,8 @@ extends Button
 ##   setup({"icon": "currency/cash", "text": "12,400"}, unit)          a status pill
 ##   setup({"glyph": "edit", "text": "Edit"}, unit)                     a button
 ##   setup({"glyph": "trophy", "icon_only": true, "count": 2}, unit)    an icon-only button
+##   setup({"w": 150, "status": true, "name": "Hull"}, unit)             a fixed-width capsule that
+##                                                                      holds the caller's own children
 ## A pill that only shows a value sets "status": true (no input, no focus).
 ## Live changes animate (UiMotion): set_amount() ticks the number and swells the capsule,
 ## set_count() and set_dot() pop the badge and the UiDot in and out, a press sinks and eases back.
@@ -21,6 +23,8 @@ var icon_art: Texture2D
 var glyph_art: Texture2D
 var label := ""
 var icon_only := false
+## A fixed width in kit px (0: fit the content).
+var fixed_w := 0.0
 var dot := false
 var held := false  # a pressed look forced from outside (galleries)
 var amount := 0
@@ -49,6 +53,7 @@ func setup(props: Dictionary, scale_unit: float) -> void:
 	glyph_art = UiKit.glyph(props.glyph) if props.has("glyph") else null
 	label = str(props.get("text", ""))
 	icon_only = bool(props.get("icon_only", false))
+	fixed_w = float(props.get("w", 0.0))
 	dot = bool(props.get("dot", false))
 	held = bool(props.get("pressed", false))
 	sink = 1.0 if held else 0.0
@@ -75,6 +80,11 @@ func set_amount(value: int) -> void:
 	UiMotion.bump(self, 1.06)
 	UiMotion.count(self, from, value, func(v: float): label = UiMotion.grouped(int(round(v))); text = label; _layout())
 
+## A status pill's number without motion, for a caller that animates the pill itself.
+func show_amount(value: int) -> void:
+	if value == amount: return
+	amount = value; label = UiMotion.grouped(value); text = label; _layout()
+
 ## The count badge: pops in from 0, swells on a change, shrinks away at 0.
 func set_count(value: int) -> void: _count.set_value(value)
 func count() -> int: return _count.value
@@ -95,6 +105,7 @@ func _items() -> Array:
 	return items
 
 func _width() -> float:
+	if fixed_w > 0.0: return fixed_w
 	var minimum := h * 1.34
 	if icon_only: return minimum
 	var used := 0.0

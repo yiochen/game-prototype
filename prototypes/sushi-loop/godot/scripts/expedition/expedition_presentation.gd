@@ -34,6 +34,7 @@ const CreatureView = preload("res://scripts/expedition/creature_view.gd")
 const Cheats = preload("res://scripts/cheats.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const GameButton = preload("res://scripts/game_button.gd")
+const UiHud = preload("res://scripts/ui/ui_hud.gd")
 
 signal returned_to_restaurant
 signal save_requested
@@ -61,14 +62,12 @@ var focused_before: Control
 var view: ExpeditionView
 var skin := UISkin.new()
 var wood := Wood.new()
-var hull_pill: Panel
+var hull_pill: UiHud
 var hull_track: Panel
 var hull_fill: Panel
 var hull_icon: TextureRect
-var salvage_pill: Panel
-var salvage_icon: TextureRect
-var salvage_label: Label
-var pause_button: Button
+var salvage_pill: UiHud
+var pause_button: UiHud
 var scrim: ColorRect
 var cards: Dictionary = {}
 var countdown_number: Label
@@ -78,7 +77,8 @@ var damage_flash: TextureRect
 var prep_title: Label
 var prep_text: Label
 var prep_hint: Label
-var exit_button: GameButton
+var exit_button: UiHud
+var _hud_unit := 0.0
 var ride_note: Label
 var toast: Label
 var _toast_left := 0.0
@@ -86,7 +86,7 @@ var _hull_pulse := 0.0
 var _hit_flash := 0.0
 var _salvage_pop := 0.0
 var harpoon_button: HarpoonButton
-var resistance_pill: Panel
+var resistance_pill: UiHud
 var resistance_icon: TextureRect
 var resistance_track: Panel
 var resistance_fill: Panel
@@ -152,13 +152,7 @@ func _ready() -> void:
 	hull_icon = TextureRect.new(); hull_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE; hull_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hull_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; hull_icon.texture = _ship_icon(); hull_pill.add_child(hull_icon)
 	salvage_pill = _pill("Salvage this expedition")
-	salvage_icon = TextureRect.new(); salvage_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE; salvage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	salvage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; salvage_icon.texture = load("res://assets/expedition/kit/gold-00.png"); salvage_pill.add_child(salvage_icon)
-	salvage_label = _label(salvage_pill, 900); salvage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	pause_button = Button.new(); pause_button.icon = _pause_icon(); pause_button.expand_icon = true; pause_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pause_button.accessibility_name = "Pause"; add_child(pause_button)
-	pause_button.add_theme_font_override("font", _font(900))
-	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: pause_button.add_theme_color_override(key, INK)
+	pause_button = UiHud.new(); pause_button.accessibility_name = "Pause"; add_child(pause_button)
 	pause_button.pressed.connect(pause)
 	scrim = ColorRect.new(); scrim.mouse_filter = Control.MOUSE_FILTER_STOP; scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(scrim)
 	# Pause: title and side-by-side Resume / Give up only. Give up ends the run at once.
@@ -170,7 +164,7 @@ func _ready() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.add_theme_color_override("font_color", Color("fff6df"))
 		label.add_theme_color_override("font_shadow_color", Color(.02, .1, .2, .7)); label.add_theme_constant_override("shadow_offset_y", 3)
-	exit_button = GameButton.new(); exit_button.text = "Sushi Bar"; exit_button.accessibility_name = "Back to the Sushi Bar"
+	exit_button = UiHud.new(); exit_button.accessibility_name = "Back to the Sushi Bar"
 	exit_button.focus_mode = Control.FOCUS_ALL
 	exit_button.pressed.connect(close_prep); add_child(exit_button)
 	ride_note = _label(self, 850); ride_note.text = "The current carries you"; ride_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -245,17 +239,11 @@ static func _vignette() -> Texture2D:
 	return texture
 
 ## Two rounded ink bars, matching the HUD's ink colour.
-static func _pause_icon() -> Texture2D:
-	var image := Image.create(48, 48, false, Image.FORMAT_RGBA8)
-	for y in range(48):
-		for x in range(48):
-			var inside := y >= 12 and y < 36 and ((x >= 14 and x < 21) or (x >= 27 and x < 34))
-			image.set_pixel(x, y, INK if inside else Color(0, 0, 0, 0))
-	return ImageTexture.create_from_image(image)
-
-func _pill(accessible: String) -> Panel:
-	var panel := Panel.new(); panel.mouse_filter = Control.MOUSE_FILTER_IGNORE; panel.accessibility_name = accessible; add_child(panel)
-	return panel
+## A status capsule of the shared HUD kit; layout() sets it up at the screen's unit.
+func _pill(accessible: String) -> UiHud:
+	var pill := UiHud.new(); pill.mouse_filter = Control.MOUSE_FILTER_IGNORE; pill.focus_mode = Control.FOCUS_NONE
+	pill.accessibility_name = accessible; add_child(pill)
+	return pill
 
 ## The hull meter's icon: the ImageGen hull (#28) in its current look tier.
 func _ship_icon(tier := 1) -> Texture2D:
@@ -716,7 +704,7 @@ func _refresh_hud(delta: float) -> void:
 	# The hull icon glows while the shield or the passage protects it.
 	hull_icon.texture = _ship_icon(int(Book.gear(run).tiers.get("hull", 1)))
 	hull_icon.modulate = Color(.8, 1.15, 1.3) if float(run.get("shield", 0.0)) > 0.0 or run.get("passage") != null else Color.WHITE
-	salvage_label.text = str(int(run.salvage)); salvage_pill.accessibility_description = "%d salvage this expedition" % int(run.salvage)
+	salvage_pill.show_amount(int(run.salvage)); salvage_pill.accessibility_description = "%d salvage this expedition" % int(run.salvage)
 	var fraction := float(run.get("hull_fraction", 1.0))
 	var low: bool = run.get("low_hull", false)
 	hull_pill.accessibility_description = "Hull %d%%%s%s" % [int(round(fraction * 100)), ", low" if low else "", ", shield" if float(run.get("shield", 0.0)) > 0.0 else ""]
@@ -825,20 +813,22 @@ func layout(value: Rect2) -> void:
 	view.position = area.position; view.size = area.size
 	damage_flash.position = area.position; damage_flash.size = area.size
 	var top := area.position.y + maxf(safe_top - area.position.y, 0.0) + 14 * unit
-	# Stable top row: hull left, run salvage beside it, Pause right.
-	hull_pill.position = Vector2(area.position.x + 12 * unit, top); hull_pill.size = Vector2(150, 50) * unit
-	skin.apply_panel(hull_pill, "coin-panel", unit * 390.0 / 720.0)
-	hull_icon.position = Vector2(8, 6) * unit; hull_icon.size = Vector2(38, 38) * unit
-	hull_track.position = Vector2(50, 17) * unit; hull_track.size = Vector2(88, 16) * unit
+	# Stable top row: hull left, run salvage beside it, Pause right: shared HUD capsules
+	# (kit px; the expedition's unit is already a 390 px phone's), set up once per size.
+	if not is_equal_approx(_hud_unit, unit):
+		_hud_unit = unit
+		hull_pill.setup({"w": 150, "status": true, "name": "Hull"}, unit)
+		resistance_pill.setup({"w": 146, "status": true, "name": "Creature resistance"}, unit)
+		var run = snapshot.get("expedition", {}).get("run")
+		salvage_pill.setup({"icon": "currency/salvage", "text": str(int(run.salvage)) if run is Dictionary else "0", "status": true}, unit)
+		pause_button.setup({"glyph": "pause", "icon_only": true, "name": "Pause"}, unit)
+		exit_button.setup({"glyph": "back", "text": "Sushi Bar"}, unit)
+	hull_pill.position = Vector2(area.position.x + 12 * unit, top)
+	hull_icon.position = Vector2(8, 4) * unit; hull_icon.size = Vector2(36, 36) * unit
+	hull_track.position = Vector2(50, 15) * unit; hull_track.size = Vector2(88, 16) * unit
 	hull_track.add_theme_stylebox_override("panel", PopupSkin.flat(Color("6b4a2c"), 8 * unit))
-	salvage_pill.size = Vector2(108, 50) * unit; salvage_pill.position = Vector2(hull_pill.position.x + hull_pill.size.x + 10 * unit, top)
-	skin.apply_panel(salvage_pill, "coin-panel", unit * 390.0 / 720.0)
-	salvage_icon.position = Vector2(10, 4) * unit; salvage_icon.size = Vector2(42, 42) * unit
-	salvage_label.position = Vector2(54, 0) * unit; salvage_label.size = Vector2(46, 50) * unit
-	salvage_label.add_theme_font_size_override("font_size", maxi(1, int(22 * unit)))
-	PopupSkin.close_button(pause_button, unit * 390.0 / 720.0 * 1.04, physical)
+	salvage_pill.position = Vector2(hull_pill.position.x + hull_pill.size.x + 10 * unit, top)
 	pause_button.position = Vector2(area.end.x - 12 * unit - pause_button.size.x, top)
-	pause_button.add_theme_constant_override("icon_max_width", int(30 * unit))
 	for label in [ride_note, toast]:
 		label.add_theme_font_size_override("font_size", maxi(1, int(15 * unit)))
 		label.size = Vector2(0, 0); label.reset_size()
@@ -847,12 +837,10 @@ func layout(value: Rect2) -> void:
 	toast.position = Vector2(area.get_center().x - toast.size.x / 2, area.position.y + area.size.y * .2)
 	# Encounter: a wide resistance pill under the HUD row; Harpoon between the arrows.
 	# Versus row: the eel's resistance mirrors the hull pill beside it, icon at its outer end.
-	resistance_pill.size = Vector2(146, 50) * unit
 	resistance_pill.position = Vector2(hull_pill.position.x + hull_pill.size.x + 8 * unit, top)
 	_salvage_home = salvage_pill.position; _resistance_home = resistance_pill.position
-	skin.apply_panel(resistance_pill, "coin-panel", unit * 390.0 / 720.0)
-	resistance_icon.position = Vector2(146 - 10 - 36, 9) * unit; resistance_icon.size = Vector2(36, 32) * unit; resistance_icon.flip_h = true
-	resistance_track.position = Vector2(12, 17) * unit; resistance_track.size = Vector2(86, 16) * unit
+	resistance_icon.position = Vector2(146 - 10 - 36, 6) * unit; resistance_icon.size = Vector2(36, 32) * unit; resistance_icon.flip_h = true
+	resistance_track.position = Vector2(12, 15) * unit; resistance_track.size = Vector2(86, 16) * unit
 	resistance_track.add_theme_stylebox_override("panel", PopupSkin.flat(Color("6b4a2c"), 8 * unit))
 	resistance_fill.position = Vector2(3, 3) * unit; resistance_fill.size = resistance_track.size - Vector2(6, 6) * unit
 	resistance_fill.add_theme_stylebox_override("panel", PopupSkin.flat(Color("4f8fe6"), 5 * unit))
@@ -885,8 +873,6 @@ func layout(value: Rect2) -> void:
 ## Preparation: Sushi Bar exit in the HUD row, title and hint over the open water.
 func _layout_prep(unit: float, physical: float, top: float) -> void:
 	exit_button.position = Vector2(area.position.x + 12 * unit, top)
-	exit_button.size = Vector2(132 * unit, maxf(48.0 / physical, 48.0 * unit))
-	exit_button.caption_px = 17.0; exit_button.fit(unit, physical)
 	var y := area.position.y + area.size.y * .3
 	prep_title.position = Vector2(area.position.x + 20 * unit, y); prep_title.size = Vector2(area.size.x - 40 * unit, 48 * unit)
 	prep_title.add_theme_font_size_override("font_size", maxi(1, int(36 * unit)))

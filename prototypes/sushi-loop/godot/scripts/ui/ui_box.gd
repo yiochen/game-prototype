@@ -60,7 +60,8 @@ func _layout() -> void:
 		m.set_shader_parameter("shadow", Vector4(offset.x, offset.y, blur, spread))
 		m.set_shader_parameter("shadow_color", s[4])
 	if _face == null:
-		_face = _rect(); add_child(_face)
+		# Behind any content already added to the box (its shadows stay behind the face).
+		_face = _rect(); add_child(_face); move_child(_face, _shadows.size())
 	_face.position = Vector2.ZERO; _face.size = size
 	var m: ShaderMaterial = _face.material
 	var borders := _four(spec.get("border", 0.0)) * unit

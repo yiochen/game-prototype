@@ -45,6 +45,8 @@ func run() -> void:
 
 	# Tea: a real touch on the bubble (above the guest's head) opens the pour.
 	app.session = Session.new_session(41, {"starting_coins": 2000})
+	# A new game opens on the grid (#88), which hides the room; this legacy restaurant has none.
+	app.grid_screen.hide(); app.world.visible = true
 	app._refresh()
 	for step in range(900): app.advance_time(0.05, false)
 	var seated: Array = app.session._customers().filter(func(c): return c.phase == "waiting" and c.first_dish_received)

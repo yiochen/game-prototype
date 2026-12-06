@@ -1,6 +1,6 @@
 # #88 grid home preview
 
-The room grid as the home screen, drawn from native Blender art, for approval before Godot. Not yet approved.
+The room grid as the home screen, drawn from native Blender art, approved by the user and implemented in Godot (2026-12-05; `godot/scripts/grid/`). Features the game does not have yet (🏆, 📖, Reputation, Mastery, the quick trip, kitchen rush, upgrades, kitchen interiors) are left out of the native screen.
 
 - **Look.** Follows the approved concept `../room-grid-ia/concept/grid-view.png`: the pier with streets between all plots, lamps at the crossings, a rope rail at the back and piles and life rings along the shore, and a detailed open sea below: lighter shoals and darker deep water, the pier's shadow and foam line, foam rings round the piles, drifting caustics, faint kelp under the surface, fish shadows (a school, loners, one big shape), wave crests and glints, a moored rowboat, a rocky islet with a gull, a bobbing buoy, a drifting crate and a gull flying over with its shadow. All motion stops under reduced motion.
 - **Art.** `blender/grid_kit.py` models every piece with the shared prop builders and renders it with the game's catalog camera (square top-front oblique, 0.7 height ratio, faceted finish) into `kit/` (128 px per grid unit). A plot is 3 units and a street 1 unit. Every plot piece shares one frame (448×704, root 224,448 at the plot centre), so a piece placed at a plot centre lines up.
