@@ -28,6 +28,10 @@ func touch(at: Vector2, down: bool) -> void:
 	var e := InputEventScreenTouch.new(); e.index = 0; e.position = app.get_viewport_transform() * at; e.pressed = down
 	Input.parse_input_event(e); await frames()
 
+func drag(at: Vector2) -> void:
+	var e := InputEventScreenDrag.new(); e.index = 0; e.position = app.get_viewport_transform() * at
+	Input.parse_input_event(e); await frames(1)
+
 func into_view(control: Control) -> void:
 	pg._scroll.ensure_control_visible(control); await frames(3)
 
@@ -205,6 +209,28 @@ func run() -> void:
 	check(bubble.visible and not bubble.disabled and bubble.scale.is_equal_approx(Vector2.ONE), "the demo pops it back")
 	await press("bubble-cash", "Toggle alert"); await frames(2)
 	check(moving(bubble), "Toggle alert swaps the rim with a swell")
+
+	# Touch drag scrolls the page (no mouse emulation on Android); a drag that starts on a
+	# button scrolls instead of pressing it, and the button springs back.
+	pg._scroll.scroll_vertical = 0; await frames(3)
+	var start_btn: GameButton = pg.demos["btn-primary"]
+	var start: Vector2 = start_btn.get_global_rect().get_center()
+	var before_presses: int = presses[0]
+	await touch(start, true)
+	for i in range(1, 11): await drag(start - Vector2(0, 30.0 * i))
+	check(pg._scroll.scroll_vertical > 200, "a touch drag scrolls the playground (%d)" % pg._scroll.scroll_vertical)
+	await touch(start - Vector2(0, 300), false); await wait(0.25)
+	check(presses[0] == before_presses, "a drag that starts on a button doesn't press it")
+	check(absf(start_btn.sink) < 0.02 and not start_btn.button_pressed, "the button lets go when the drag starts")
+	var bottom: float = pg._scroll.get_v_scroll_bar().max_value - pg._scroll.size.y
+	var at_y: Vector2 = Vector2(195, 600)
+	for n in 12:
+		await touch(at_y, true)
+		for i in range(1, 9): await drag(at_y - Vector2(0, 60.0 * i))
+		await touch(at_y - Vector2(0, 480), false)
+	check(pg._scroll.scroll_vertical >= bottom - 2, "repeated drags reach the bottom (%d of %d)" % [pg._scroll.scroll_vertical, bottom])
+	await tap(pg.demos["bubble-cash"]); await frames(2)
+	check(pg.demos["bubble-cash"].disabled, "a plain tap still presses after scrolling")
 
 	# The round X closes it; system Back closes it again after reopening.
 	await tap_plain(pg._close)

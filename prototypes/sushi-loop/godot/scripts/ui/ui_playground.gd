@@ -35,6 +35,14 @@ var demos := {}
 var controls := {}
 ## Each card's title (the class in game code) by cell id.
 var titles := {}
+## Touch scrolling (the project doesn't emulate the mouse from touch, so ScrollContainer never
+## sees a drag): a drag past the slop scrolls the page and cancels the press it started on.
+const DRAG_SLOP := 10.0
+var _touch := -1
+var _touch_from := Vector2.ZERO
+var _touch_scroll := 0
+var _dragging := false
+var _cancelling := false
 ## Room left at the top for the status bar and camera cutout (Game sets it).
 var top_inset := 0.0: set = _set_top_inset
 
@@ -162,6 +170,29 @@ func _init() -> void:
 
 func open() -> void:
 	show(); _build(); _close.grab_focus()
+
+func _input(event: InputEvent) -> void:
+	if not visible or _cancelling: return
+	if event is InputEventScreenTouch and event.pressed:
+		var local: Vector2 = make_input_local(event).position
+		if _touch == -1 and Rect2(_scroll.position, _scroll.size).has_point(local):
+			_touch = event.index; _touch_from = local; _touch_scroll = _scroll.scroll_vertical; _dragging = false
+	elif event is InputEventScreenDrag and event.index == _touch:
+		var delta: Vector2 = make_input_local(event).position - _touch_from
+		if not _dragging and delta.length() > DRAG_SLOP * size.x / 380.0:
+			_dragging = true; _cancel_press(event.index)
+		if _dragging:
+			_scroll.scroll_vertical = _touch_scroll - int(delta.y)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch and event.index == _touch:
+		_touch = -1
+		if _dragging: _dragging = false; get_viewport().set_input_as_handled()
+
+## Release the touch off-screen so the button it started on lets go (button_up, no press).
+func _cancel_press(index: int) -> void:
+	var release := InputEventScreenTouch.new(); release.index = index; release.pressed = false; release.canceled = true
+	release.position = Vector2(-100000, -100000)
+	_cancelling = true; get_viewport().push_input(release); _cancelling = false
 
 func _unhandled_input(event: InputEvent) -> void:
 	if visible and event.is_action_pressed("ui_cancel"):
