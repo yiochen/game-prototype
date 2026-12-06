@@ -1,0 +1,28 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Image 1 is the edit target: a square game tile of a trash-covered plot. Remove ALL five pieces of junk (the black bag, the broken crate, the tyre, the rusty barrel, the planks and fishing net) and their shadows. Where they were, continue the same dirty grey-brown ground with its stains and a few tiny pebbles, matching the surrounding ground exactly. Keep the ground patch, its ragged edge, every existing stain and pebble, the transparent background, framing, size and rendering exactly unchanged.\n",
+  "refs": [
+    "trash-5-v1.png"
+  ],
+  "out": "plate-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 7.0,
+  "usage": {
+    "input_tokens": 1149,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 125
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 2598
+  },
+  "revised_prompt": null
+}

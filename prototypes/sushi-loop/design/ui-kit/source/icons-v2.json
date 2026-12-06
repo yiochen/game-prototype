@@ -1,0 +1,30 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one sheet of game icons for a cozy sushi-harbor mobile game, on a fully transparent background. Every item on this sheet is one family drawn together: the SAME thick, even dark walnut (#5a3418) outline width on every item, the same flat soft fills with subtle inner shading, the same cute simplicity. No gloss, no glow, no drop shadow, no text.\n\nImage 1 is the current bubble sheet: match its outline weight, colours and rendering exactly, and keep its designs for the matching items.\nImage 2 is the game's approved HUD cash icon: item 3 redraws it in this sheet's outline weight, keeping its design (two green banknotes, slightly tilted, round emblem).\nImage 3 is a Blender render of the exact salvage bolt: item 4 follows its pose and proportions precisely: a perfectly regular hexagonal head (six equal straight sides) seen from the upper left, a straight threaded shank with evenly spaced ridges, one straight axis, warm saturated gold.\n\nLay out 10 items on a 5 x 2 grid, each centred in its own cell with wide transparent space around it, nothing touching:\nRow 1:\n1. The EMPTY speech bubble from image 1: round cream (#fff6e2) bubble, walnut outline, short tail at the BOTTOM CENTRE pointing straight down, perfectly symmetric. Nothing inside.\n2. The same empty bubble, alert variant: outline warm red (#b84432), interior pale cream.\n3. HUD cash: the banknotes of image 2.\n4. HUD salvage: the golden bolt of image 3.\n5. Cash bundle: the banded stack of green banknotes from image 1.\nRow 2:\n6. Salvage trip: the navy and brass ship anchor from image 1.\n7. Kitchen rush: the orange and yellow flame from image 1.\n8. Plates lost: the yellow-orange warning triangle with a walnut exclamation mark from image 1.\n9. Variety: the white plate with one salmon nigiri from image 1.\n10. Leave this cell empty.\nItems 3\u20139 have no bubble behind them. Items 3\u20139 are the same optical size, sized to fit inside the empty bubble's interior.\n",
+  "refs": [
+    "bubbles-v1.png",
+    "ref-hud-cash.png",
+    "ref-bolt-blender.png"
+  ],
+  "out": "icons-v2.png",
+  "size": "1536x1024",
+  "quality": "high",
+  "transparent": true,
+  "seconds": 9.0,
+  "usage": {
+    "input_tokens": 3314,
+    "input_tokens_details": {
+      "image_tokens": 2816,
+      "text_tokens": 498
+    },
+    "output_tokens": 1353,
+    "output_tokens_details": {
+      "image_tokens": 1353,
+      "text_tokens": 0
+    },
+    "total_tokens": 4667
+  },
+  "revised_prompt": null
+}

@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create a small header illustration card for a mobile game sheet, 3:2, edge to edge (no frame, no border, no text).\n\nImage 1 is the exact building to show, a reference render from the game: keep its shapes, colours, roof, door and props faithfully; it is the same object. Image 2 is the approved UI family, for the cozy chunky cartoon rendering, soft glossy highlights and thin dark outline.\n\nShow the guest sushi shop: cream plaster walls, a ribbed bright blue roof with a round sushi-plate sign on the ridge, a red noren curtain with a white fish crest over the door, two red paper lanterns, little potted plants on its wooden plot. Glowing warm windows, a guest or two about to step in. It stands on a wooden harbor pier at blue dusk, seen from the front and slightly above, centred and filling about two thirds of the frame, with a few warm lantern lights, a glimpse of sea and a soft vignette. Simple, readable at 120 px wide. No characters' faces in detail, no text, no lettering, no UI.\n",
+  "refs": [
+    "../kit/guest.png",
+    "family-v1.png"
+  ],
+  "out": "header-guest.png",
+  "size": "1536x1024",
+  "quality": "medium",
+  "transparent": false,
+  "seconds": 9.7,
+  "usage": {
+    "input_tokens": 1953,
+    "input_tokens_details": {
+      "image_tokens": 1696,
+      "text_tokens": 257
+    },
+    "output_tokens": 1132,
+    "output_tokens_details": {
+      "image_tokens": 1132,
+      "text_tokens": 0
+    },
+    "total_tokens": 3085
+  },
+  "revised_prompt": null
+}

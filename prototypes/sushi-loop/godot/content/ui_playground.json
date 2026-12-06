@@ -1,0 +1,575 @@
+{
+ "backgrounds": {
+  "sea": "#2b5f8f",
+  "cream": "#fff1d3",
+  "maple": "#f6d9a4"
+ },
+ "cells": [
+  {
+   "section": "HUD capsule",
+   "id": "hud-cash",
+   "label": "status pill: icon + amount",
+   "demo": "amount",
+   "w": 180,
+   "h": 68,
+   "bg": "sea",
+   "widget": "hud",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "icon": "currency/cash",
+    "text": "12,400",
+    "status": true
+   },
+   "compare": [
+    {
+     "id": "hud-salvage",
+     "props": {
+      "icon": "currency/salvage",
+      "text": "86"
+     },
+     "w": 130
+    }
+   ]
+  },
+  {
+   "section": "HUD capsule",
+   "id": "hud-edit",
+   "label": "button: glyph + text",
+   "demo": "hud-button",
+   "w": 130,
+   "h": 68,
+   "bg": "sea",
+   "widget": "hud",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "glyph": "edit",
+    "text": "Edit"
+   },
+   "compare": [
+    {
+     "id": "hud-edit-pressed",
+     "props": {
+      "pressed": true
+     }
+    }
+   ]
+  },
+  {
+   "section": "HUD capsule",
+   "id": "hud-trophy",
+   "label": "icon_only button: count, dot",
+   "demo": "hud-count",
+   "w": 90,
+   "h": 68,
+   "bg": "sea",
+   "widget": "hud",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "glyph": "trophy",
+    "icon_only": true,
+    "count": 2,
+    "name": "Achievements"
+   },
+   "compare": [
+    {
+     "id": "hud-book",
+     "props": {
+      "glyph": "book",
+      "count": 0,
+      "name": "Recipe log"
+     }
+    },
+    {
+     "id": "hud-menu",
+     "props": {
+      "glyph": "menu",
+      "count": 0,
+      "dot": true,
+      "name": "Menu"
+     }
+    }
+   ]
+  },
+  {
+   "section": "Button",
+   "id": "btn-primary",
+   "label": "tone PRIMARY",
+   "demo": "disable",
+   "w": 130,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "primary",
+    "text": "Enter",
+    "bw": 106
+   },
+   "compare": [
+    {
+     "id": "btn-pressed",
+     "props": {
+      "pressed": true
+     }
+    },
+    {
+     "id": "btn-disabled",
+     "props": {
+      "disabled": true,
+      "text": "Open"
+     }
+    }
+   ]
+  },
+  {
+   "section": "Button",
+   "id": "btn-secondary",
+   "label": "tone SECONDARY",
+   "w": 130,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "secondary",
+    "text": "Cancel",
+    "bw": 106
+   }
+  },
+  {
+   "section": "Button",
+   "id": "btn-maple-dot",
+   "label": "tone MAPLE, tab: tap selects, dot",
+   "demo": "tab",
+   "w": 174,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "maple",
+    "dot": true,
+    "text": "Power-ups",
+    "bw": 150
+   },
+   "compare": [
+    {
+     "id": "btn-selected",
+     "props": {
+      "selected": true,
+      "dot": false
+     }
+    }
+   ]
+  },
+  {
+   "section": "Button",
+   "id": "btn-maple-price",
+   "label": "tone MAPLE, cost (+ short)",
+   "demo": "short",
+   "w": 150,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "maple",
+    "cost": "1,000",
+    "cost_icon": "currency/cash",
+    "bw": 126
+   }
+  },
+  {
+   "section": "Button",
+   "id": "btn-walnut",
+   "label": "tone WALNUT, glyph",
+   "w": 130,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "walnut",
+    "glyph": "shop",
+    "text": "Shop",
+    "bw": 106
+   }
+  },
+  {
+   "section": "Button",
+   "id": "btn-link",
+   "label": "tone LINK",
+   "w": 130,
+   "h": 72,
+   "bg": "cream",
+   "widget": "button",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "tone": "link",
+    "text": "Fire…",
+    "bw": 106
+   }
+  },
+  {
+   "section": "Count badge",
+   "id": "count-2",
+   "label": "value",
+   "demo": "count",
+   "w": 60,
+   "h": 46,
+   "bg": "cream",
+   "widget": "count",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "value": 2
+   },
+   "compare": [
+    {
+     "id": "count-12",
+     "props": {
+      "value": 12
+     }
+    }
+   ]
+  },
+  {
+   "section": "New dot",
+   "id": "dot",
+   "label": "shown(on)",
+   "demo": "dot",
+   "w": 46,
+   "h": 46,
+   "bg": "cream",
+   "widget": "dot",
+   "x": 16,
+   "y": 16,
+   "props": {}
+  },
+  {
+   "section": "Surfaces",
+   "id": "panel",
+   "label": "UiKit.panel()",
+   "demo": "pop",
+   "w": 240,
+   "h": 130,
+   "bg": "sea",
+   "widget": "panel",
+   "x": 20,
+   "y": 10,
+   "props": {
+    "bw": 200,
+    "bh": 90
+   }
+  },
+  {
+   "section": "Surfaces",
+   "id": "sheet",
+   "label": "UiKit.sheet()",
+   "demo": "rise",
+   "w": 260,
+   "h": 100,
+   "bg": "sea",
+   "widget": "sheet",
+   "x": 10,
+   "y": 30,
+   "props": {
+    "bw": 240,
+    "bh": 70
+   }
+  },
+  {
+   "section": "Surfaces",
+   "id": "catalog",
+   "label": "UiKit.catalog()",
+   "w": 230,
+   "h": 90,
+   "bg": "maple",
+   "widget": "catalog",
+   "x": 15,
+   "y": 15,
+   "props": {
+    "bw": 200,
+    "bh": 60
+   }
+  },
+  {
+   "section": "Close",
+   "id": "close",
+   "label": "press",
+   "w": 70,
+   "h": 70,
+   "bg": "cream",
+   "widget": "close",
+   "x": 13,
+   "y": 11,
+   "props": {},
+   "compare": [
+    {
+     "id": "close-pressed",
+     "props": {
+      "pressed": true
+     }
+    }
+   ]
+  },
+  {
+   "section": "Chip",
+   "id": "chip-cash",
+   "label": "icon + text",
+   "demo": "chip-rate",
+   "w": 120,
+   "h": 54,
+   "bg": "cream",
+   "widget": "chip",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "icon": "currency/cash",
+    "text": "9/min"
+   },
+   "compare": [
+    {
+     "id": "chip-stool",
+     "props": {
+      "icon": null,
+      "glyph": "stool",
+      "text": "6"
+     },
+     "w": 100
+    }
+   ]
+  },
+  {
+   "section": "Chip",
+   "id": "chip-short",
+   "label": "glyph + text, tone short | ok",
+   "demo": "chip-tone",
+   "w": 190,
+   "h": 54,
+   "bg": "cream",
+   "widget": "chip",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "glyph": "warning",
+    "text": "Plates dropped",
+    "tone": "short"
+   },
+   "compare": [
+    {
+     "id": "chip-ok",
+     "props": {
+      "glyph": "anchor",
+      "text": "Charged",
+      "tone": "ok"
+     },
+     "w": 140
+    }
+   ]
+  },
+  {
+   "section": "Chip",
+   "id": "chip-in",
+   "label": "port in | out",
+   "demo": "chip-port",
+   "w": 100,
+   "h": 54,
+   "bg": "cream",
+   "widget": "chip",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "port": "in",
+    "text": "2 in"
+   },
+   "compare": [
+    {
+     "id": "chip-out",
+     "props": {
+      "port": "out",
+      "text": "1 out"
+     }
+    }
+   ]
+  },
+  {
+   "section": "Bar",
+   "id": "bar-rep",
+   "label": "kind rep | mas",
+   "demo": "bar",
+   "w": 224,
+   "h": 36,
+   "bg": "cream",
+   "widget": "bar",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "kind": "rep",
+    "value": 0.52,
+    "bw": 200
+   },
+   "compare": [
+    {
+     "id": "bar-mas",
+     "props": {
+      "kind": "mas",
+      "value": 0.64
+     }
+    }
+   ]
+  },
+  {
+   "section": "Tip",
+   "id": "tip",
+   "label": "text, warn, below",
+   "demo": "tip",
+   "w": 200,
+   "h": 64,
+   "bg": "sea",
+   "widget": "tip",
+   "x": 12,
+   "y": 10,
+   "props": {
+    "text": "Not in this preview"
+   },
+   "compare": [
+    {
+     "id": "tip-warn",
+     "props": {
+      "text": "Open a plot next to the pier first",
+      "warn": true
+     },
+     "w": 300
+    },
+    {
+     "id": "tip-below",
+     "props": {
+      "below": true
+     },
+     "y": 20
+    }
+   ]
+  },
+  {
+   "section": "World bubble",
+   "id": "bubble-cash",
+   "label": "tap collects; alert",
+   "demo": "bubble",
+   "w": 68,
+   "h": 68,
+   "bg": "sea",
+   "widget": "bubble",
+   "x": 12,
+   "y": 12,
+   "props": {
+    "art": "bubbles/cash",
+    "name": "Collect"
+   },
+   "compare": [
+    {
+     "id": "bubble-anchor",
+     "props": {
+      "art": "bubbles/anchor",
+      "name": "Trip"
+     }
+    },
+    {
+     "id": "bubble-flame",
+     "props": {
+      "art": "bubbles/flame",
+      "name": "Rush"
+     }
+    },
+    {
+     "id": "bubble-alert",
+     "props": {
+      "art": "bubbles/warning",
+      "alert": true,
+      "name": "Plates dropped"
+     }
+    },
+    {
+     "id": "bubble-pressed",
+     "props": {
+      "art": "bubbles/anchor",
+      "pressed": true,
+      "name": "Trip"
+     }
+    }
+   ]
+  },
+  {
+   "section": "Glyphs",
+   "id": "glyphs",
+   "code": "UiKit.glyph(name)",
+   "label": "flat masks, tinted",
+   "w": 336,
+   "h": 136,
+   "bg": "cream",
+   "widget": "glyphs",
+   "x": 8,
+   "y": 8,
+   "props": {
+    "names": [
+     "trophy",
+     "book",
+     "menu",
+     "gear",
+     "sound",
+     "help",
+     "more",
+     "trash",
+     "stool",
+     "upgrade",
+     "anchor",
+     "dish",
+     "knife",
+     "flame",
+     "warning",
+     "cash",
+     "star",
+     "edit",
+     "back",
+     "shop",
+     "layout",
+     "floor",
+     "people",
+     "play"
+    ]
+   }
+  },
+  {
+   "section": "Colour art",
+   "id": "art",
+   "code": "UiKit.art(path)",
+   "label": "colour art",
+   "w": 352,
+   "h": 64,
+   "bg": "cream",
+   "widget": "art",
+   "x": 8,
+   "y": 8,
+   "props": {
+    "paths": [
+     "currency/cash",
+     "currency/salvage",
+     "bubbles/cash",
+     "bubbles/anchor",
+     "bubbles/flame",
+     "bubbles/warning",
+     "bubbles/dish"
+    ]
+   }
+  }
+ ]
+}

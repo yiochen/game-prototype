@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one game icon on a fully transparent background: SALVAGE, a single shiny golden bolt.\n\nImage 1 is the geometry reference, a Blender render of the exact bolt: follow its silhouette, pose and proportions precisely. The head is a perfectly regular hexagon (six equal sides, straight edges, crisp chamfers), the shank is a straight cylinder with evenly spaced thread ridges of equal size, and the head and shank share one straight axis. No warping, bending, melting or perspective exaggeration.\n\nImage 2 is the game's approved cash icon: match its rendering style, soft faceted shading, top-left lighting, soft saturated colours, no glow or halo.\n\nWarm saturated gold with a bright highlight on the hex face so it reads at 24 px. Centred, filling about 80% of the square, no shadow, no text.\n",
+  "refs": [
+    "ref-bolt-blender.png",
+    "ref-cash.png"
+  ],
+  "out": "bolt-v2.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 7.8,
+  "usage": {
+    "input_tokens": 1481,
+    "input_tokens_details": {
+      "image_tokens": 1280,
+      "text_tokens": 201
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 2930
+  },
+  "revised_prompt": null
+}

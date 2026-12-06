@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one square game tile on a fully transparent background: a LOCKED, COVERED building plot on a wooden harbor pier, for a cozy sushi-restaurant mobile game.\n\nImage 1 is the current placeholder render of this plot on the pier planks: keep its idea (a low rope-and-post fence round the square, a grey-purple tarp pulled over a mound of junk, an orange barrel peeking out at one corner) and its colours. Image 2 is the approved UI family, for the soft, cozy, clean cartoon rendering: flat soft shading, gentle highlights, no heavy outlines, no gloss.\n\nView: straight down onto the square with a slight front tilt, so tops are seen and the front faces of low objects show a little; no perspective, no side faces, everything axis-aligned with the square.\nThe fence posts stand exactly on the four edges of the image square, one post in each corner and two along each side, connected by sagging rope; the tarp mound fills the middle and stays low. The whole square image is the plot; nothing crosses the edges.\nThe ground inside the fence is transparent (the pier planks show through in the game). No text, no shadow outside the square.\n",
+  "refs": [
+    "ref-locked.png",
+    "../family-v1.png"
+  ],
+  "out": "locked-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 10.7,
+  "usage": {
+    "input_tokens": 1969,
+    "input_tokens_details": {
+      "image_tokens": 1696,
+      "text_tokens": 273
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 3418
+  },
+  "revised_prompt": null
+}

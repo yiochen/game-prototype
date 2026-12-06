@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one coordinated sheet of mobile game UI art for a cozy sushi-restaurant harbor game, on a fully transparent background.\n\nImage 1 is a STYLE reference only (the game's approved UI catalog: chunky, soft, slightly glossy cartoon UI with warm cream surfaces, a thick darker rim, a soft bottom lip/shadow and bold readable shapes). Image 2 is the game's approved cash-notes icon: match its rendering, lighting, outline weight and saturation for every icon. Do not copy any text or layout from image 1.\n\nLay out 16 separate items on a 4 x 4 grid, each centred in its own cell with wide empty transparent space around it, no item touching another, no labels, no text, no numbers, no grid lines:\n\nRow 1:\n1. An EMPTY speech-bubble container: a round cream (#fff1d5) disc with a thick tan rim (#ecd2a6), a darker caramel lip underneath (#b98450), a soft glossy highlight at the top-left, and one short pointed caret at the bottom centre pointing straight down. Nothing inside it. It must be usable as a container for any icon.\n2. The same empty bubble container, alert variant: same shape and size, rim and lip in warm vermilion red (#f2553c / #bd4528), interior still pale cream.\n3. An EMPTY round button face: a cream disc with the same tan rim and a thicker caramel bottom lip (looks pressable), no caret, nothing inside.\n4. An empty capsule pill background, cream with the same rim and lip, wide horizontal (about 3:1), nothing inside.\n\nRow 2 (bubble icons, each about 60% of the bubble's inner diameter, no backing):\n5. A navy and brass ship anchor (means: send the submarine on a quick salvage trip).\n6. A cartoon flame, orange-yellow with a red edge (means: kitchen rush).\n7. A warning triangle, yellow-orange with a dark exclamation mark (means: plates lost, room full).\n8. A small sushi plate with a salmon nigiri on it (means: dish variety).\n\nRow 3 (HUD icons):\n9. A gold trophy cup.\n10. An open red-covered recipe book with cream pages.\n11. A hamburger menu glyph: three thick rounded dark walnut-brown (#4a2510) bars.\n12. A blue five-point star with a lighter highlight (reputation).\n\nRow 4 (HUD icons):\n13. A chef's knife, steel blade and wooden handle, diagonal (mastery).\n14. A cogwheel in warm grey with a brass centre (settings).\n15. A speaker with sound waves, cream and walnut (sound).\n16. A round walnut-brown question-mark badge (help).\n\nFront-facing, no perspective tilt, flat even lighting from the top-left, crisp clean edges with a thin dark outline, consistent sizes per row. Transparent background everywhere outside the items, no drop shadow on the ground, no checkerboard.\n",
+  "refs": [
+    "../../art-directions/restaurant-item-catalog.png",
+    "../assets/cash.png"
+  ],
+  "out": "family-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 10.5,
+  "usage": {
+    "input_tokens": 2433,
+    "input_tokens_details": {
+      "image_tokens": 1792,
+      "text_tokens": 641
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 3882
+  },
+  "revised_prompt": null
+}

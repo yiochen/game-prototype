@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one EMPTY bottom-sheet panel for a cozy sushi-harbor mobile game, on a fully transparent background.\n\nImage 1 is the approved UI family to match: chunky soft cartoon rendering, warm cream surfaces, caramel rims, glossy top-left highlights, thin dark outline. Image 2 is the game's UI catalog (its maple wood popups), a style reference only; copy no text or layout.\n\nThe panel fills the full width of the image and runs off the bottom edge (no bottom border; the bottom is cut straight). It has:\n- a thick maple wood rail along the top, warm #d99a55 with subtle horizontal grain and a lighter top bevel, bending smoothly round two large rounded top corners;\n- a small cream grab handle centred on the rail;\n- below the rail a plain warm cream paper body #fff7e6, perfectly flat and even, with only a faint inner shadow just under the rail.\n\nThe left and right edges and the middle of the rail must be plain and uniform so the panel can be nine-sliced: all decoration stays in the two top corners and the centred handle. Nothing inside the body, no text, no icons, no buttons. Front-facing, no perspective.\n",
+  "refs": [
+    "family-v1.png",
+    "../../art-directions/restaurant-item-catalog.png"
+  ],
+  "out": "sheet-v1.png",
+  "size": "1536x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 10.8,
+  "usage": {
+    "input_tokens": 2831,
+    "input_tokens_details": {
+      "image_tokens": 2560,
+      "text_tokens": 271
+    },
+    "output_tokens": 1132,
+    "output_tokens_details": {
+      "image_tokens": 1132,
+      "text_tokens": 0
+    },
+    "total_tokens": 3963
+  },
+  "revised_prompt": null
+}

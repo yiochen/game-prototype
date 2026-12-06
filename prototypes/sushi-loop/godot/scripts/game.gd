@@ -4,10 +4,13 @@ const FloorPresentation = preload("res://scripts/floor_presentation.gd")
 const FloorBook = preload("res://scripts/floor_book.gd")
 ## Room grid (#86): a plain stand-in screen until the real home screen (#88).
 const GridScreen = preload("res://scripts/grid/grid_screen.gd")
+const UiPlayground = preload("res://scripts/ui/ui_playground.gd")
 const Cheats = preload("res://scripts/cheats.gd")
 const CheatMenu = preload("res://scripts/cheat_menu.gd")
 const GridRules = preload("res://scripts/grid/grid.gd")
 var grid_screen: GridScreen
+## Every shared widget (scripts/ui/), from DEV · UI playground or --ui-playground.
+var ui_playground: UiPlayground
 ## Floating DEV menu, present only with the cheat flag on. Screens register providers.
 var cheat_menu: CheatMenu
 var floor_ui: FloorPresentation
@@ -42,7 +45,7 @@ var show_workshop_gallery := false
 const Odometer = preload("res://scripts/odometer.gd")
 const CashFlights = preload("res://scripts/cash_flights.gd")
 const AwayNotice = preload("res://scripts/away_notice.gd")
-const NewDot = preload("res://scripts/new_dot.gd")
+const UiDot = preload("res://scripts/ui/ui_dot.gd")
 const Away = preload("res://scripts/features/away.gd")
 const TipArt = preload("res://scripts/tip_art.gd")
 const Tips = preload("res://scripts/features/tips.gd")
@@ -58,8 +61,8 @@ var wallet_pending := 0
 var tap_tip: Dictionary = {}
 ## #29: the while-away cue under the balance, and the new-stock dot on Edit/Shop.
 var away_notice: AwayNotice
-var edit_dot: NewDot
-var shop_dot: NewDot
+var edit_dot: UiDot
+var shop_dot: UiDot
 ## Wall clock for time away; tests freeze it (>= 0) so background/resume adds no time.
 static var frozen_clock := -1.0
 var expedition_ui: ExpeditionPresentation
@@ -228,10 +231,10 @@ func _ready() -> void:
 	add_child(editing_icon)
 	shop = make_button("Shop", "shop", true)
 	edit = make_button("Edit", "edit", false)
-	edit_dot = NewDot.new(); edit.add_child(edit_dot)
+	edit_dot = UiDot.new(); edit.add_child(edit_dot)
 	editor_ui = EditorPresentation.new()
 	add_child(editor_ui)
-	shop_dot = NewDot.new(); editor_ui.shop.add_child(shop_dot)
+	shop_dot = UiDot.new(); editor_ui.shop.add_child(shop_dot)
 	editor_ui.command_requested.connect(_editor_command)
 	editor_ui.item_pointer.connect(_inventory_pointer)
 	editor_ui.item_armed.connect(_arm_item)
@@ -287,6 +290,7 @@ func _ready() -> void:
 	workshop_ui.close_requested.connect(_leave_workshop)
 	transition = SceneTransition.new(); add_child(transition)
 	_make_grid_screen()
+	_make_ui_playground()
 	expedition_ui.leave_with = func(from: Vector2, work: Callable): transition.play(from, work, func(): return _landmark_point("Submarine"))
 	staff_ui.tray_source=editor_ui
 	staff_ui.recipe_overlay=recipe_ui
@@ -427,7 +431,17 @@ func _grid_command(request: Dictionary) -> void:
 	grid_screen.refresh(world.state)
 	grid_screen.result(result)
 
+func _make_ui_playground() -> void:
+	var asked := "--ui-playground" in OS.get_cmdline_user_args()
+	if not Cheats.enabled() and not asked: return
+	ui_playground = UiPlayground.new(); add_child(ui_playground)
+	ui_playground.close_requested.connect(func(): ui_playground.hide())
+	if asked: ui_playground.call_deferred("open")
+
 func _layout_grid(area: Rect2, top_inset: float) -> void:
+	if ui_playground != null:
+		ui_playground.position = area.position; ui_playground.size = area.size
+		ui_playground.top_inset = top_inset
 	if grid_screen != null:
 		grid_screen.position = area.position + Vector2(0, top_inset)
 		grid_screen.size = Vector2(area.size.x, area.size.y - top_inset)
@@ -440,6 +454,7 @@ func _make_cheat_menu() -> void:
 	cheat_menu.register("game", func(): return [
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+		{"section": "Game", "label": "DEV · UI playground", "action": func(): ui_playground.open()},
 		# Time away (#87): a settling run of the rooms credits sale cash for the time.
 		{"section": "Game", "label": "DEV · Away 30 min", "action": func(): _begin_away_settling("credit", 1800.0)},
 		{"section": "Game", "label": "DEV · Away 2 h", "action": func(): _begin_away_settling("credit", 7200.0)},
@@ -829,9 +844,9 @@ func _refresh() -> void:
 	edit.visible = not show_gallery and not editing
 	var fresh := bool(world.state.get("shop", {}).get("fresh", false))
 	var hud_unit := world.portrait.size.x / 720.0
-	edit_dot.visible = fresh
+	edit_dot.shown(fresh)
 	edit_dot.place(edit.size.x, edit.size.y * 0.5, hud_unit)
-	shop_dot.visible = fresh and not shop_ui.visible
+	shop_dot.shown(fresh and not shop_ui.visible)
 	shop_dot.place(editor_ui.shop.size.x, 28 * hud_unit, hud_unit)
 	editor_ui.shop.accessibility_description = "New stock" if fresh else ""
 	edit.accessibility_description = "New Shop stock" if fresh else ""
@@ -1307,6 +1322,8 @@ func _notification(what: int) -> void:
 		if is_instance_valid(world): _layout()
 		_resume_restaurant()
 	elif what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		if what == NOTIFICATION_WM_GO_BACK_REQUEST and ui_playground != null and ui_playground.visible:
+			ui_playground.hide();return
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST and expedition_ui != null and expedition_ui.back():
 			save_now();return
 		if expedition_ui != null: expedition_ui.suspend()

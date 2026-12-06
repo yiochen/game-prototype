@@ -1,0 +1,129 @@
+/* Sushi Loop shared UI kit: one HTML reference for every widget the game reuses.
+   Each widget mirrors a native owner (README.md lists them). Values come from
+   godot/scripts/game_button.gd, maple_popup_skin.gd, ui/ui_dot.gd, ui_skin.gd and
+   wireframe/recipe-maple.css; the HUD capsule is the approved wood-editor art.
+   Use the kit's classes rather than restyling a widget per screen. */
+
+.ui{
+  --ui-ink:#592c10; --ui-walnut:#633b21; --ui-cream:#fff1d3; --ui-paper:#fff7e6;
+  --ui-grain:url('../editor-dock-preview/assets/wood-grain.png');
+  --ui-focus:#32636b; --ui-red:#ff5f48; --ui-short:#b84432;
+  --ui-in:#6fb8ff; --ui-out:#6fe08c;
+  font-family:Nunito,system-ui,sans-serif; color:var(--ui-ink);
+  -webkit-font-smoothing:antialiased; /* grayscale, unemboldened: the native widgets draw text this way */
+}
+
+/* ---------------------------------------------------------------- glyphs
+   Flat single-colour icons (ImageGen, matched to the wood-editor glyphs).
+   They take the colour of the text around them. */
+.ui-glyph{display:inline-block;flex:none;width:var(--s,24px);height:var(--s,24px);background:currentColor;
+  -webkit-mask:var(--g) center/contain no-repeat;mask:var(--g) center/contain no-repeat}
+.g-trophy{--g:url('glyphs/trophy.png')}.g-book{--g:url('glyphs/book.png')}.g-menu{--g:url('glyphs/menu.png')}
+.g-gear{--g:url('glyphs/gear.png')}.g-sound{--g:url('glyphs/sound.png')}.g-help{--g:url('glyphs/help.png')}
+.g-more{--g:url('glyphs/more.png')}.g-trash{--g:url('glyphs/trash.png')}.g-stool{--g:url('glyphs/stool.png')}
+.g-upgrade{--g:url('glyphs/upgrade.png')}.g-anchor{--g:url('glyphs/anchor.png')}.g-dish{--g:url('glyphs/dish.png')}
+.g-knife{--g:url('glyphs/knife.png')}.g-flame{--g:url('glyphs/flame.png')}.g-warning{--g:url('glyphs/warning.png')}
+.g-cash{--g:url('glyphs/cash.png')}
+.g-star{--g:url('glyphs/star.png')}.g-edit{--g:url('glyphs/edit.png')}.g-back{--g:url('glyphs/back.png')}.g-shop{--g:url('glyphs/shop.png')}
+.g-layout{--g:url('glyphs/layout.png')}.g-floor{--g:url('glyphs/floor.png')}.g-people{--g:url('glyphs/people.png')}.g-play{--g:url('glyphs/play.png')}
+
+/* ---------------------------------------------------------------- HUD capsule (UISkin hud-cream art)
+   The approved HUD art, nine-sliced through its plain middle only. --h is the control height
+   (78 logical units); the art's gutter and lip draw outside it. Icon-only use: .ui-hud.icon. */
+.ui-hud{--h:42px;--k:calc(var(--h) / 78);position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:var(--h);min-width:calc(var(--h) * 1.34);box-sizing:border-box;padding:0 14px 0 8px;padding-top:calc(3 * var(--k));
+  border:solid transparent;border-width:0;
+  border-image:url('../../godot/assets/ui/wood-editor/hud-cream-normal.png') 0 104 fill / 0 calc(52 * var(--k)) / calc(12 * var(--k)) calc(16 * var(--k));
+  color:var(--ui-ink);font-weight:900;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap;background:none;cursor:default}
+button.ui-hud{cursor:pointer;font:inherit;font-weight:900;font-size:18px}
+button.ui-hud:active,.ui-hud.is-pressed{border-image-source:url('../../godot/assets/ui/wood-editor/hud-cream-pressed.png')}
+button.ui-hud:active>*,.ui-hud.is-pressed>*{transform:translateY(calc(4 * var(--k)))}
+.ui-hud.icon{padding:calc(3 * var(--k)) 0 0;color:var(--ui-walnut)}
+.ui-hud.icon .ui-glyph{--s:24px}
+.ui-hud img{height:34px;width:auto;margin:0 -2px}
+.ui-hud:focus-visible{outline:3px solid var(--ui-focus);outline-offset:4px;border-radius:999px}
+
+/* ---------------------------------------------------------------- GameButton
+   tone: primary | secondary | maple | walnut | link; selected; aria-disabled; .dot.
+   Mirrors godot/scripts/game_button.gd at caption 17 px (sizes are its caption multiples):
+   flat face, 2 px edge, a 4 px lip it sinks onto from pointer down, weight 850,
+   glyph 1.05x caption, price icon 1.2x, the new dot inside the top-right of the face. */
+.ui-btn{--face:#fff1d5;--edge:#ecd2a6;--lip:#b98450;--ink:#633b21;
+  position:relative;min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:0;
+  padding:0 18px;border:2px solid var(--edge);border-radius:999px;background:var(--face);box-shadow:0 4px 1px var(--lip);
+  color:var(--ink);font:inherit;font-weight:850;font-size:17px;line-height:1.1;white-space:nowrap;cursor:pointer;touch-action:manipulation;box-sizing:border-box}
+.ui-btn:active,.ui-btn.is-pressed{transform:translateY(3px);box-shadow:0 1px 1px var(--lip);filter:brightness(.94)}
+.ui-btn:focus-visible{outline:3px solid var(--ui-focus);outline-offset:3px}
+.ui-btn.primary{--face:#ff624b;--edge:#f2553c;--lip:#bd4528;--ink:#fff9ed}
+.ui-btn.secondary{--face:#fff1d5;--edge:#ecd2a6;--lip:#b98450;--ink:#633b21}
+.ui-btn.maple{--face:#f2c88a;--edge:#b7783a;--lip:#a16635;--ink:#643816;
+  /* GameButton's grain: from the face's top-left, 390 px wide, 12% toward #ffe2af (maple_face.gdshader) */
+  background:linear-gradient(#ffe2af1f,#ffe2af1f),var(--ui-grain) 0 0/390px auto,var(--face)}
+.ui-btn.walnut{--face:#8f4320;--edge:#6e3016;--lip:#5c2a12;--ink:#fff1d3}
+.ui-btn.link{--face:transparent;--edge:transparent;--lip:transparent;--ink:#ad4835;box-shadow:none}
+.ui-btn.selected{--face:#fff1d3;--edge:#e1bc85;--lip:#c9925a;--ink:#592c10;background:var(--face)}
+.ui-btn[aria-disabled=true]{--face:#e8d8b9;--edge:#c9b595;--lip:#baa486;--ink:#806b52;background:var(--face);cursor:default}
+.ui-btn[aria-disabled=true]:active{transform:none;box-shadow:0 4px 1px var(--lip);filter:none}
+.ui-btn img{width:20.4px;height:18.7px;object-fit:contain;margin-right:4.25px}
+.ui-btn .ui-glyph{--s:17.85px;margin-right:5.1px}
+.ui-btn small{display:block;font-size:12px;font-weight:800;opacity:.85}
+/* the one new dot (godot/scripts/ui/ui_dot.gd): 14 px red in a 2 px cream ring, on HUD capsules and button tabs alike */
+.ui-dot,.ui-btn.dot::after,.ui-hud.dot::after{display:block;width:14px;height:14px;border-radius:50%;background:var(--ui-red);box-shadow:0 0 0 2px #fff1d5}
+.ui-btn.dot::after{content:"";position:absolute;top:14px;right:10px}
+.ui-hud.dot::after{content:"";position:absolute;top:-2px;right:-2px}
+
+/* ---------------------------------------------------------------- count badge (new dot with a number) */
+.ui-count{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;
+  background:var(--ui-red);box-shadow:0 0 0 2px #fff1d5,0 2px 3px #0003;color:#fff;font-size:12px;font-weight:900;display:grid;place-items:center;font-variant-numeric:tabular-nums}
+
+/* ---------------------------------------------------------------- maple panel, catalog, close (recipe-maple.css) */
+.ui-panel{border:1px solid #e3b172;border-radius:25px;background:#ffdda3 var(--ui-grain) center top/440px auto;
+  box-shadow:inset 0 2px #fff4d6,0 6px 0 #af7137,0 12px 25px #57311635;color:var(--ui-ink)}
+.ui-sheet{border:1px solid #e3b172;border-bottom:0;border-radius:26px 26px 0 0;background:#ffdda3 var(--ui-grain) center top/440px auto;
+  box-shadow:inset 0 2px #fff4d6,0 -6px 18px #57311640;color:var(--ui-ink);padding:8px 8px max(10px,env(safe-area-inset-bottom))}
+.ui-sheet .ui-grab{display:block;width:40px;height:5px;margin:0 auto 7px;border-radius:3px;background:#c98f4f;opacity:.7}
+.ui-catalog{border-radius:19px;background:var(--ui-cream);box-shadow:inset 0 2px 4px #80542e24;padding:12px}
+.ui-close{position:relative;display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid #dcaa70;border-radius:50%;color:transparent;
+  background:linear-gradient(#fff6dd,#ffe0a9);box-shadow:inset 0 2px #fffdf0,0 3px #bc824b;cursor:pointer;font:inherit;font-weight:900;font-size:0;padding:0;box-sizing:border-box}
+/* the ✕: two 16 x 3 rounded bars (the font has no ✕, so both engines draw it) */
+.ui-close::before,.ui-close::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:3px;margin:-1.5px 0 0 -8px;border-radius:1.5px;background:#633218;transform:rotate(45deg)}
+.ui-close::after{transform:rotate(-45deg)}
+.ui-close:active,.ui-close.is-pressed{transform:translateY(2px);box-shadow:inset 0 1px #fffdf0,0 1px #bc824b}
+.ui-close:focus-visible{outline:3px solid var(--ui-focus);outline-offset:2px}
+
+/* ---------------------------------------------------------------- chip (a fact on a catalog) */
+.ui-chip{height:30px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border-radius:15px;background:#f6e2bd;
+  box-shadow:inset 0 1px 2px #80542e30;color:var(--ui-walnut);font-weight:900;font-size:14px;white-space:nowrap}
+.ui-chip img{height:20px;width:auto}.ui-chip .ui-glyph{--s:18px}
+.ui-chip.short{background:#fbd9cf;color:var(--ui-short)}
+.ui-chip.ok{background:#d9efd2;color:#2c6b34}
+
+/* ---------------------------------------------------------------- ports (#89: blue in, green out) */
+.ui-port{width:14px;height:14px;border-radius:4px;flex:none}
+.ui-port.in{background:var(--ui-in);box-shadow:inset 0 -3px #3d84cf}
+.ui-port.out{background:var(--ui-out);box-shadow:inset 0 -3px #3aa95a}
+
+/* ---------------------------------------------------------------- bar (reputation, mastery) */
+.ui-bar{height:12px;border-radius:6px;background:#e9d3ab;box-shadow:inset 0 1px 2px #80542e40;overflow:hidden}
+.ui-bar>i{display:block;height:100%;border-radius:6px}
+.ui-bar.rep>i{background:linear-gradient(#7cc8f0,#3b93cc)}
+.ui-bar.mas>i{background:linear-gradient(#ffd15a,#e3a21a)}
+
+/* ---------------------------------------------------------------- tip: a short walnut note with a caret (or red for a warning) */
+.ui-tip{position:relative;display:inline-block;padding:8px 14px;border-radius:17px;background:#6e3016;color:#fff1d3;font-weight:900;font-size:14px;
+  white-space:nowrap;box-shadow:0 4px 10px #3a1a0844}
+.ui-tip::after{content:"";position:absolute;left:50%;margin-left:-7px;top:100%;border:7px solid transparent;border-top-color:#6e3016;border-bottom:0}
+.ui-tip.warn{background:var(--ui-short)}.ui-tip.warn::after{border-top-color:var(--ui-short)}
+.ui-tip.below::after{top:auto;bottom:100%;border:7px solid transparent;border-bottom-color:#6e3016;border-top:0}
+.ui-tip.warn.below::after{border-bottom-color:var(--ui-short)}
+
+/* ---------------------------------------------------------------- bubble: a tappable world bubble (the #62 tea bubble's family)
+   The cream bubble with its walnut outline and a centred tail; .alert is the red-rimmed one.
+   The icon sits in the round part, above the tail. */
+.ui-bubble{position:relative;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation}
+.ui-bubble .face{position:relative;width:40px;height:43px;background:url('bubbles/bubble.png') center/contain no-repeat;display:grid;place-items:center;
+  filter:drop-shadow(0 3px 3px #0004)}
+.ui-bubble.alert .face{background-image:url('bubbles/bubble-alert.png')}
+.ui-bubble .face img{width:26px;height:26px;object-fit:contain;transform:translateY(-3px)}
+.ui-bubble:active .face,.ui-bubble.is-pressed .face{transform:translateY(2px);filter:drop-shadow(0 1px 2px #0004)}
+.ui-bubble:focus-visible{outline:3px solid var(--ui-focus);outline-offset:1px;border-radius:50%}

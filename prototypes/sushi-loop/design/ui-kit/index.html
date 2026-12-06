@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sushi Loop · Shared UI kit</title>
+<link rel="stylesheet" href="ui-kit.css">
+<style>
+@font-face{font-family:Nunito;src:url('../room-grid-88-preview/assets/Nunito.ttf');font-weight:200 1000}
+body{margin:0;background:#2b5f8f;font-family:Nunito,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 60px;display:grid;gap:16px}
+h1{color:#fff;margin:0;font-size:26px}
+h1 small{display:block;font-size:14px;font-weight:600;opacity:.8}
+section{padding:16px}
+h2{margin:0 0 4px;font-size:18px}
+p.owner{margin:0 0 12px;font-size:13px;color:#7a5232}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.dark{background:#2b5f8f;border-radius:14px;padding:14px}
+.glyphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+.glyphs figure{margin:0;display:grid;place-items:center;gap:4px;padding:8px 0;border-radius:12px;background:#f6e2bd;color:#633b21;font-size:11px;font-weight:800}
+.glyphs .ui-glyph{--s:28px}
+.art{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+.art figure{margin:0;display:grid;justify-items:center;gap:4px;font-size:11px;font-weight:800;color:#633b21}
+.art img{width:56px;height:56px;object-fit:contain}
+.tips{display:flex;gap:30px;padding:14px 0 10px}
+</style>
+</head>
+<body>
+<main class="ui">
+  <h1>Shared UI kit<small>Every widget the game reuses, in one place. Native owners in README.md.</small></h1>
+
+  <section class="ui-panel"><h2>HUD capsule</h2><p class="owner">ui_skin.gd · wood-editor hud-cream art · money pills, Edit, icon-only HUD buttons</p>
+    <div class="dark row">
+      <div class="ui-hud"><img src="currency/cash.png" alt="">12,400</div>
+      <div class="ui-hud"><img src="currency/salvage.png" alt="">86</div>
+      <button class="ui-hud"><span class="ui-glyph g-edit"></span>Edit</button>
+      <button class="ui-hud icon" aria-label="Achievements"><span class="ui-glyph g-trophy"></span><span class="ui-count">2</span></button>
+      <button class="ui-hud icon" aria-label="Recipe log"><span class="ui-glyph g-book"></span></button>
+      <button class="ui-hud icon dot" aria-label="Menu"><span class="ui-glyph g-menu"></span></button>
+    </div></section>
+
+  <section class="ui-panel"><h2>GameButton</h2><p class="owner">game_button.gd · tone primary / secondary / maple / walnut / link · selected · disabled · dot</p>
+    <div class="ui-catalog row">
+      <button class="ui-btn primary">Enter</button>
+      <button class="ui-btn secondary">Cancel</button>
+      <button class="ui-btn maple"><span class="ui-glyph g-upgrade"></span><img src="currency/cash.png" alt="">1,000</button>
+      <button class="ui-btn walnut"><span class="ui-glyph g-shop"></span>Shop</button>
+      <button class="ui-btn selected">Layout</button>
+      <button class="ui-btn maple dot">Power-ups</button>
+      <button class="ui-btn primary" aria-disabled="true">Open · <img src="currency/cash.png" alt="">900</button>
+      <button class="ui-btn link">Fire…</button>
+    </div></section>
+
+  <section class="ui-panel"><h2>Panel, catalog, close</h2><p class="owner">maple_popup_skin.gd · recipe-maple.css .wr-panel / .wr-catalog / .wr-close</p>
+    <div class="row" style="align-items:start">
+      <div class="ui-catalog" style="flex:1"><div class="row"><span class="ui-chip"><img src="currency/cash.png" alt="">9/min</span><span class="ui-chip"><span class="ui-glyph g-stool"></span>6</span><span class="ui-chip short"><span class="ui-glyph g-warning"></span>Plates dropped</span><span class="ui-chip ok"><span class="ui-glyph g-anchor"></span>Charged</span></div>
+        <div class="row" style="margin-top:12px"><span class="ui-chip"><span class="ui-port in"></span>2 in</span><span class="ui-chip"><span class="ui-port out"></span>1 out</span></div>
+        <div style="margin-top:14px;display:grid;gap:8px"><div class="ui-bar rep"><i style="width:52%"></i></div><div class="ui-bar mas"><i style="width:64%"></i></div></div></div>
+      <button class="ui-close" aria-label="Close">✕</button>
+    </div></section>
+
+  <section class="ui-panel"><h2>Sheet</h2><p class="owner">bottom sheet over a scene (#88 plot sheet): the maple panel with top corners only</p>
+    <div class="dark"><div class="ui-sheet"><span class="ui-grab"></span><div class="ui-catalog row"><span class="ui-chip"><span class="ui-port in"></span>1 in</span><button class="ui-btn primary" style="flex:1">Enter</button></div></div></div></section>
+
+  <section class="ui-panel"><h2>Bubbles and tips</h2><p class="owner">tappable world bubbles share the #62 tea bubble's look · tips are short notes</p>
+    <div class="dark"><div class="row">
+      <button class="ui-bubble" aria-label="Collect"><span class="face"><img src="bubbles/cash.png" alt=""></span></button>
+      <button class="ui-bubble" aria-label="Trip"><span class="face"><img src="bubbles/anchor.png" alt=""></span></button>
+      <button class="ui-bubble" aria-label="Rush"><span class="face"><img src="bubbles/flame.png" alt=""></span></button>
+      <button class="ui-bubble alert" aria-label="Plates dropped"><span class="face"><img src="bubbles/warning.png" alt=""></span></button>
+      <img src="../../godot/assets/tips/sprites/tea-bubble.png" alt="Tea bubble (#62)" style="width:48px">
+    </div>
+    <div class="tips"><span class="ui-tip">Not in this preview</span><span class="ui-tip warn">Open a plot next to the pier first</span></div></div></section>
+
+  <section class="ui-panel"><h2>Glyphs</h2><p class="owner">flat single-colour masks; they take the text colour (walnut on cream, cream on walnut)</p>
+    <div class="ui-catalog glyphs" id="glyphs"></div></section>
+
+  <section class="ui-panel"><h2>Colour art</h2><p class="owner">currency and bubble contents</p>
+    <div class="ui-catalog art">
+      <figure><img src="currency/cash.png" alt="">cash</figure>
+      <figure><img src="currency/salvage.png" alt="">salvage</figure>
+      <figure><img src="bubbles/cash.png" alt="">notes</figure>
+      <figure><img src="bubbles/anchor.png" alt="">trip</figure>
+      <figure><img src="bubbles/flame.png" alt="">rush</figure>
+      <figure><img src="bubbles/warning.png" alt="">plates lost</figure>
+      <figure><img src="bubbles/dish.png" alt="">dish</figure>
+    </div></section>
+</main>
+<script type="module">
+const names = ['trophy','book','menu','gear','sound','help','more','trash','stool','upgrade','anchor','dish','knife','flame','warning','cash','star','edit','back','shop','layout','floor','people','play'];
+document.getElementById('glyphs').innerHTML = names.map(n => `<figure><span class="ui-glyph g-${n}"></span>${n}</figure>`).join('');
+</script>
+</body>
+</html>
