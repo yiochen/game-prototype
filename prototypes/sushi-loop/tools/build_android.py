@@ -48,6 +48,7 @@ RUNTIME_TREES = {
     "assets/fonts": {".ttf", ".otf", ".txt"},
     "assets/licenses": {".txt"},
     "assets/ui": {".png", ".webp", ".svg"},
+    "assets/grid": {".png", ".json"},
 }
 FORBIDDEN_PARTS = {".local", "review", "tests", "tools", "provenance", "production"}
 FORBIDDEN_SUFFIXES = {".keystore", ".jks", ".blend", ".py", ".bak", ".tmp"}

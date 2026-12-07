@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create one coordinated sheet of mobile game UI art on a fully transparent background, extending an existing approved family.\n\nImage 1 is the approved UI family this sheet must match exactly: same chunky soft cartoon rendering, thick rims, darker bottom lips, glossy top-left highlight, thin dark outline, saturation and lighting. Image 2 is the game's UI catalog, a style reference only; copy no text or layout from it.\n\nLay out 16 separate items on a 4 x 4 grid, each centred in its own cell with wide empty transparent space around it, nothing touching, no labels, no text, no numbers, no grid lines.\n\nRow 1, EMPTY button faces, all the same size and shape: a wide rounded rectangle about 3:1 with corner radius about a third of its height, a top face, a rim and a thicker bottom lip so it looks pressable. Plain flat middle with no texture variation from left to right, so the middle can be stretched horizontally. Nothing inside.\n1. Primary: vermilion face #ff624b, rim #f2553c, lip #bd4528.\n2. Secondary: cream face #fff1d5, rim #ecd2a6, lip #b98450.\n3. Maple: warm maple wood face #f2c88a with subtle horizontal grain, rim #b7783a, lip #a16635.\n4. Disabled: flat pale beige face #e8d8b9, rim #c9b595, lip #baa486, no gloss.\n\nRow 2:\n5. An EMPTY chip background: a small flat inset pill about 3:1, tan #f6e4c2 with a faint inner shadow at the top, no lip, nothing inside.\n6. An EMPTY tooltip capsule: dark navy #2a2f45 rounded capsule about 3:1 with a slightly lighter rim and a short pointed caret at the bottom centre, nothing inside.\n7. The same tooltip capsule in warning red #b84432 with its caret at the bottom centre, nothing inside.\n8. An EMPTY notification badge: a small vermilion #e2412f circle with a thick cream #fff1d5 ring and a gloss highlight, nothing inside.\n\nRow 3, icons with no backing:\n9. Salvage: a small heap of sea salvage, a brass cog, a yellow-gold crystal-like chunk of scrap and a rusty bolt, mostly warm yellow-gold so it reads at a glance.\n10. A dark charcoal trash bag tied at the top, with a small piece of junk sticking out.\n11. A round wooden sushi-bar stool with a red cushion, seen from the front.\n12. A bold green upward arrow (upgrade) with a lighter highlight.\n\nRow 4:\n13. A single clear air bubble, pale cyan with a white glint, translucent-looking but drawn opaque enough to read on dark navy.\n14. A walnut-brown \"more\" glyph: three round dots in a row.\n15. An inlet port: a round brass pipe socket with a glowing sky-blue #6fb8ff centre.\n16. An outlet port: the same brass pipe socket with a glowing green #6fe08c centre.\n\nFront-facing, no perspective tilt, flat even lighting from the top-left, crisp clean edges. Transparent background everywhere outside the items, no ground shadow, no checkerboard.\n",
+  "refs": [
+    "family-v1.png",
+    "../../art-directions/restaurant-item-catalog.png"
+  ],
+  "out": "family-v2.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 11.8,
+  "usage": {
+    "input_tokens": 3281,
+    "input_tokens_details": {
+      "image_tokens": 2560,
+      "text_tokens": 721
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 4730
+  },
+  "revised_prompt": null
+}

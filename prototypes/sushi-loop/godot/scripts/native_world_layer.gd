@@ -24,7 +24,8 @@ func initialize(view: Control) -> void:
 	sync()
 
 func sync() -> void:
-	if source_view.show_gallery or not source_view.is_visible_in_tree() or source_view.portrait.size.x <= 0.0:
+	# A full-screen Workshop or dive covers the room: nothing of it renders behind them.
+	if source_view.show_gallery or not source_view.is_visible_in_tree() or source_view.covered or source_view.portrait.size.x <= 0.0:
 		surface.hide()
 		native_pipeline.set_active(false)
 		if native_view._ground_shadows != null:

@@ -8,13 +8,17 @@ extends Button
 ##   verb/cost a price button: a small verb line over a currency icon and amount
 ##   short     what the player has, shown as "have / cost" with the cost in red
 ##   glyph     an icon before the caption
-##   dot       a red "something new here" dot in the top-right corner
-## The face sinks onto its lip from pointer down. The native hit target never
+##   dot       the shared red "something new here" dot (UiDot) in the top-right corner;
+##             it pops in and shrinks away when the attribute changes
+## The face sinks onto its lip from pointer down and eases back up on release
+## (UiMotion.press); a newly selected tab swells briefly. The native hit target never
 ## moves, keeps at least 44 physical px, and shows the shared focus ring.
 ## Call `fit(unit, physical)` after giving it a size; attributes restyle it.
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
-const NewDot = preload("res://scripts/new_dot.gd")
+const UiDot = preload("res://scripts/ui/ui_dot.gd")
 const Typography = preload("res://scripts/typography.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
+const UiMotion = preload("res://scripts/ui/ui_motion.gd")
 enum Tone { PRIMARY, SECONDARY, MAPLE, WALNUT, LINK }
 const LIP := 4.0
 const PALETTE := {
@@ -41,9 +45,14 @@ var glyph: Texture2D: set = _set_glyph
 var captioned := true  # false: the text is only the accessible/test label (a bare price)
 var caption_px := 28.0
 var radius := 26.0
+## The maple grain's width in design units (the shared kit uses 390 at caption 17).
+var grain_width := 720.0
 var unit := 1.0
 var _physical := 1.0
 var _down := false
+var _sunk := false
+## 0 at rest, 1 sunk onto the lip; eased by UiMotion.press.
+var sink := 0.0: set = _set_sink
 var _state := ""
 var visual: Control
 var surface: Panel
@@ -54,21 +63,22 @@ var cost_label: Label
 var have_label: Label
 var cost_image: TextureRect
 var glyph_image: TextureRect
-var dot_panel: NewDot
+var dot_panel: UiDot
 
 func _init() -> void:
-	var font := Typography.body()
-	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 850}
+	# The shared kit's Nunito (unhinted, subpixel), so captions render as the HTML kit's do.
+	var font := UiKit.font(850)
 	add_theme_font_override("font", font)
 	# The Button keeps its text for accessibility; the visible caption is a label above the grain.
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]:
 		add_theme_color_override(key, Color.TRANSPARENT)
 	for treatment in ["normal", "hover", "pressed", "hover_pressed", "disabled"]: add_theme_stylebox_override(treatment, StyleBoxEmpty.new())
 	visual = Control.new(); visual.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(visual)
+	visual.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # glyph and price icons, like the HTML kit
 	surface = Panel.new(); surface.mouse_filter = Control.MOUSE_FILTER_IGNORE; visual.add_child(surface)
 	grain = grain_face(visual)
 	glyph_image = _image(); caption = _label(font); verb_label = _label(font); cost_image = _image(); have_label = _label(font); cost_label = _label(font)
-	dot_panel = NewDot.new(); visual.add_child(dot_panel)
+	dot_panel = UiDot.new(); visual.add_child(dot_panel)
 	button_down.connect(func(): _down = true; restyle())
 	button_up.connect(func(): _down = false; restyle())
 	focus_entered.connect(restyle); focus_exited.connect(restyle)
@@ -118,14 +128,17 @@ func restyle() -> void:
 	var c := colors()
 	var held := is_held()
 	var r := minf(radius, size.y / unit * .5) * unit
-	visual.position = Vector2(0, (LIP - 1.0) * unit if held else 0.0); visual.size = size
+	visual.size = size
+	if held != _sunk: _sunk = held; UiMotion.press(self, "sink", held)
+	else: _set_sink(sink)
 	surface.position = Vector2.ZERO; surface.size = size - Vector2(0, LIP * unit)
 	surface.add_theme_stylebox_override("panel", face_style(c, r, unit, held, tone == Tone.MAPLE))
 	grain.visible = tone == Tone.MAPLE and not selected and not disabled
 	layout_grain(grain, surface.size, r, unit, held)
+	grain.material.set_shader_parameter("grain_width", grain_width * unit)
 	add_theme_stylebox_override("focus", PopupSkin.focus_ring(r, unit))
 	_layout_content(c.ink)
-	dot_panel.visible = dot
+	dot_panel.shown(dot)
 	dot_panel.place(surface.size.x, r, unit)
 
 ## The shared face: colour, edge and the lip it sinks onto. Also used by the
@@ -194,13 +207,24 @@ func _row(face: Rect2, top: float, h: float, px: int, parts: Array) -> void:
 		if node is Label:
 			node.add_theme_font_size_override("font_size", px)
 			node.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			node.position = Vector2(x, top); node.size = Vector2(part[1] + 2, h)
+			# Baseline where a browser puts it: the CSS line box (UiKit.line_box) centred on the row.
+			var font: Font = node.get_theme_font("font")
+			var line := UiKit.line_box(px / unit) * unit
+			var baseline := top + (h - line.x - line.y) * .5 + line.x
+			node.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			node.position = Vector2(x, baseline - font.get_ascent(px)); node.size = Vector2(part[1] + 2, font.get_height(px))
 		else:
 			node.position = Vector2(x, top + (h - px * 1.1) * .5); node.size = Vector2(part[1], px * 1.1)
 		x += part[1] + part[2]
 
 func _set_tone(value: Tone) -> void: tone = value; restyle()
-func _set_selected(value: bool) -> void: selected = value; restyle()
+func _set_selected(value: bool) -> void:
+	var changed := value != selected
+	selected = value; restyle()
+	if changed and value and visual: UiMotion.bump(visual, 1.06)
+func _set_sink(value: float) -> void:
+	sink = value
+	if visual: visual.position = Vector2(0, (LIP - 1.0) * unit * value)
 func _set_dot(value: bool) -> void: dot = value; restyle()
 func _set_verb(value: String) -> void: verb = value; restyle()
 func _set_cost(value: String) -> void: cost = value; restyle()

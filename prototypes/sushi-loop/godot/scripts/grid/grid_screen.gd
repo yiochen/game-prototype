@@ -1,382 +1,438 @@
 extends Control
-## A plain stand-in grid screen for verifying the room grid rules (#86).
-## No approved art: flat panels and default buttons only. The real home screen
-## is #88. Reads the session snapshot's `grid` and asks for commands; the game
-## sends them through dispatch() and calls refresh() with the new snapshot.
+## The room grid as the home screen (#88), from the approved preview
+## (design/room-grid-88-preview/): the pier and its plots over the open sea (GridArt), a HUD
+## of cash, salvage and ☰, a 44 px bubble per thing a room wants, and a sheet for the
+## selected plot. Every control is a shared widget (scripts/ui/, GameButton).
+## Taps: one tap selects a plot and opens its sheet; a second tap keeps it; a double tap on
+## a room enters it (the game plays the iris); tapping the sea or a street closes the
+## sheet. Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
+## selection. Reads the session snapshot's `grid`, `rooms`, cash and salvage, and asks
+## for commands; the game sends them through dispatch() and calls refresh() each frame.
 signal command_requested(request: Dictionary)
 signal close_requested
-## A tile was tapped (for the click sound).
+## A plot or button was tapped (for the click sound).
 signal tapped
-## A guest room's Enter button (#89; every guest room since #87), with its plot key.
+## Enter a guest room (single Enter, or a double tap), with its plot key.
 signal enter_room_requested(room: String)
-## The dock's Workshop or Submarine button (#89: the dock moved to the grid).
+## The dock's Dive or Workshop, by the game's landmark names ("Submarine", "Workshop").
 signal dock_requested(destination: String)
 const GridRules = preload("res://scripts/grid/grid.gd")
+const GridArt = preload("res://scripts/grid/grid_art.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
+const UiBox = preload("res://scripts/ui/ui_box.gd")
+const UiHud = preload("res://scripts/ui/ui_hud.gd")
+const UiChip = preload("res://scripts/ui/ui_chip.gd")
+const UiBubble = preload("res://scripts/ui/ui_bubble.gd")
+const UiTip = preload("res://scripts/ui/ui_tip.gd")
+const UiClose = preload("res://scripts/ui/ui_close.gd")
+const UiMotion = preload("res://scripts/ui/ui_motion.gd")
+const GameButton = preload("res://scripts/game_button.gd")
+const ROUNDED = preload("res://scripts/grid/rounded.gdshader")
+const DOUBLE_TAP_MS := 400
+const KINDS := {"guest": "Guest room", "kitchen": "Kitchen", "dock": "Dock"}
 
-const KIND_COLORS := {"guest": Color("d9774f"), "kitchen": Color("5f8fb3"), "dock": Color("6f9f6a")}
-const STATE_COLORS := {"locked": Color("3b3f4a"), "trash": Color("8a7a5c"), "empty": Color("c9b79a")}
-const PIER := Color("2a2f3a")
-const INK := Color("fff4e0")
-
+## Room above the HUD for the status bar and camera cutout (physical px; the game sets it).
+var top_inset := 0.0: set = _set_top_inset
+var reduced_motion := false: set = _set_reduced
 var _grid: Dictionary = {}
-## The open guest room's readout (snapshot.room, #89); {} in a legacy game.
-var _room: Dictionary = {}
-## Every guest room's readout by plot key (snapshot.rooms, #87); {} in a legacy game.
 var _rooms: Dictionary = {}
-## What the board's buttons depend on; numbers alone update labels in place.
-var _structure: Array = []
-## The selected room's live lines in the sheet, updated in place.
-var _sheet_readout: Label
-var _sheet_collect: Button
 var _coins := 0
+var _salvage := 0
+## Cash flying to the HUD: held back from the shown balance until it lands.
+var _flying_cash := 0
 var _selected := ""
 ## While choosing where a pipe goes: {"from": key, "outlet": index}.
 var _linking: Dictionary = {}
-var _message := ""
+var _more := false
+var _menu_open := false
 var _unit := 1.0
+var _built_for := Vector2.ZERO
+var _last_tap := {"key": "", "ms": -100000}
+## What the bubbles and the sheet depend on; numbers alone update in place.
+var _structure: Array = []
+var _sheet_for: Array = []
+
+var _art: GridArt
+## The plots' tap targets by key: transparent buttons over each plot and its building.
 var _tiles: Dictionary = {}
-var _header: Label
-var _back: Button
-var _board: Control
-var _pipes: Control
-var _sheet: VBoxContainer
-var _sheet_panel: PanelContainer
-var _notice: Label
+## The bubbles by "key/kind".
+var _bubbles: Dictionary = {}
+var _bubble_layer: Control
+var _cash: UiHud
+var _salvage_pill: UiHud
+var _menu_button: UiHud
+var _sheet: UiBox
+var _catalog: UiBox
+## The sheet's content (its buttons are found here by tests).
+var _sheet_body: Control
+var _sheet_open := false
+var _rate_chip: UiChip
+var _collect: GameButton
+var _menu_shield: Control
+var _menu: UiBox
+var _menu_close: UiClose
+var _variety_line: Label
+var _variety_note: Label
+var _tip: UiTip
+var _tip_seconds := 0.0
+var _down_at := Vector2.INF
+var _flights: Array = []
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	hide()
-	_header = _label("", 18)
-	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_header)
-	_back = _button("Back", func(): close_requested.emit())
-	add_child(_back)
-	_board = Control.new()
-	add_child(_board)
-	_pipes = Control.new()
-	_pipes.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pipes.draw.connect(_draw_pipes)
-	add_child(_pipes)
-	_sheet_panel = PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color("1f2430")
-	box.set_corner_radius_all(10)
-	box.set_content_margin_all(10)
-	_sheet_panel.add_theme_stylebox_override("panel", box)
-	add_child(_sheet_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_sheet_panel.add_child(scroll)
-	_sheet = VBoxContainer.new()
-	_sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_sheet)
-	_notice = _label("", 15)
-	_notice.add_theme_color_override("font_color", Color("ffb3a0"))
-	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_notice)
+	_art = GridArt.new(); add_child(_art)
+	for r in GridArt.ROWS:
+		for c in GridArt.COLS:
+			var key := "%d,%d" % [c, r]
+			var tile := Button.new()
+			tile.focus_mode = Control.FOCUS_ALL
+			for treatment in ["normal", "hover", "pressed", "hover_pressed", "disabled"]: tile.add_theme_stylebox_override(treatment, StyleBoxEmpty.new())
+			var focus := StyleBoxFlat.new(); focus.bg_color = Color.TRANSPARENT; focus.draw_center = false
+			focus.border_color = UiKit.FOCUS; focus.set_border_width_all(3); focus.set_corner_radius_all(10)
+			tile.add_theme_stylebox_override("focus", focus)
+			tile.pressed.connect(_tap.bind(key))
+			tile.focus_entered.connect(_focused.bind(key))
+			add_child(tile)
+			_tiles[key] = tile
+	_bubble_layer = Control.new(); _bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(_bubble_layer)
+	_cash = UiHud.new(); add_child(_cash)
+	_salvage_pill = UiHud.new(); add_child(_salvage_pill)
+	_menu_button = UiHud.new(); add_child(_menu_button)
+	_menu_button.pressed.connect(_toggle_menu)
+	_sheet = UiBox.new(UiKit.sheet()); _sheet.mouse_filter = Control.MOUSE_FILTER_STOP; _sheet.hide(); add_child(_sheet)
+	var grab := UiBox.new({"radius": 3.0, "fill": Color("c98f4fb3")}); grab.name = "Grab"; _sheet.add_child(grab)
+	_catalog = UiBox.new(UiKit.catalog()); _sheet.add_child(_catalog)
+	_sheet_body = Control.new(); _sheet_body.mouse_filter = Control.MOUSE_FILTER_IGNORE; _catalog.add_child(_sheet_body)
+	_menu_shield = ColorRect.new(); _menu_shield.color = Color(0, 0, 0, 0.44); _menu_shield.mouse_filter = Control.MOUSE_FILTER_STOP; _menu_shield.hide(); add_child(_menu_shield)
+	_menu_shield.gui_input.connect(func(event: InputEvent): if event is InputEventScreenTouch and not event.pressed: _close_menu())
+	_menu = UiBox.new(UiKit.panel()); _menu.mouse_filter = Control.MOUSE_FILTER_STOP; _menu.hide(); add_child(_menu)
+	_menu_close = UiClose.new(); _menu_close.accessibility_name = "Close menu"; _menu_close.pressed.connect(_close_menu); _menu.add_child(_menu_close)
+	_tip = UiTip.new(); _tip.hide(); add_child(_tip)
 
-func open(snapshot: Dictionary) -> void:
-	_selected = ""
-	_linking = {}
-	_message = ""
+func _set_top_inset(value: float) -> void:
+	if is_equal_approx(top_inset, value): return
+	top_inset = value; _built_for = Vector2.ZERO
+	if visible: _layout()
+
+func _set_reduced(value: bool) -> void:
+	reduced_motion = value
+	if _art: _art.reduced_motion = value
+
+func open(snapshot: Dictionary, select := "") -> void:
+	_linking = {}; _more = false; _menu_open = false
+	_selected = select
+	_sheet_for = []
 	show()
+	_built_for = Vector2.ZERO
 	refresh(snapshot)
+	if select != "" and _tiles.has(select): _tiles[select].grab_focus()
 
-## The game calls this every frame. Rebuilding frees the tile buttons, which would
-## drop a press in progress, so only a changed grid rebuilds; cash alone updates the header.
+## The game calls this every frame. Numbers update in place; the bubbles and the sheet
+## rebuild only when what they show changes, so a press in progress is never lost.
 func refresh(snapshot: Dictionary) -> void:
-	var grid: Dictionary = snapshot.get("grid", {})
-	var coins := int(snapshot.get("coins", 0))
-	var room := _readout(snapshot.get("room", {}))
-	var rooms: Dictionary = snapshot.get("rooms", {})
-	var structure := [grid, room.get("in", 0), room.get("out", 0)]
-	for key in rooms:
-		var r: Dictionary = rooms[key]
-		structure.append([key, r.open, int(r.notes) > 0, int(r.piles) >= int(r.piles_max), int(r.drops) > 0])
-	var changed := structure != _structure or _tiles.is_empty()
-	_structure = structure
-	_room = room
-	_rooms = rooms
-	_grid = grid
-	_coins = coins
-	if not visible: return
-	if changed: _rebuild()
-	else: _update_numbers()
+	_grid = snapshot.get("grid", {})
+	_rooms = snapshot.get("rooms", {})
+	_coins = int(snapshot.get("coins", 0))
+	_salvage = int(snapshot.get("expedition", {}).get("salvage", 0))
+	if not visible or _grid.is_empty(): return
+	if _built_for != size: _layout()
+	var structure := _structure_of()
+	if structure != _structure:
+		_structure = structure
+		var by_key := {}
+		var links := []
+		for p in _grid.plots:
+			by_key[p.key] = p
+			for out in p.get("outs", []):
+				if str(out.to) != "": links.append([p.key, str(out.to)])
+		_art.set_plots(by_key, links)
+		_place_tiles()
+		_sync_bubbles()
+	_art.selected = _selected
+	_art.targets = _link_targets()
+	var sheet_key := _sheet_key()
+	if sheet_key != _sheet_for:
+		_sheet_for = sheet_key
+		_fill_sheet()
+	_update_numbers()
 
-## Cash a minute, totals and notes change every few frames: labels only.
+func _structure_of() -> Array:
+	var structure := []
+	for p in _grid.plots:
+		structure.append([p.key, p.state, p.get("kind", ""), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", [])])
+	for key in _rooms:
+		var r: Dictionary = _rooms[key]
+		structure.append([key, int(r.notes) > 0, bool(r.signal)])
+	return structure
+
+func _sheet_key() -> Array:
+	var p := _plot(_selected)
+	var r: Dictionary = _rooms.get(_selected, {})
+	var key := [_selected, _linking, _more, size, p.get("state"), p.get("kind"), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", []),
+		int(r.get("notes", 0)) > 0, bool(r.get("signal", false)), bool(r.get("open", false))]
+	if p.get("state") == "locked": key.append([p.open, _grid.variety_now, _grid.variety_needed])
+	if p.get("state") == "trash": key.append(p.next_price)
+	if p.get("state") == "empty": key.append(p.get("build", {}))
+	return key
+
+## The HUD balance, the sheet's rate and Collect: labels only.
 func _update_numbers() -> void:
-	_header.text = _header_text()
-	for p in _grid.get("plots", []):
-		if _tiles.has(p.key) and is_instance_valid(_tiles[p.key]): _tiles[p.key].text = _tile_text(p)
-	if is_instance_valid(_sheet_readout) and _rooms.has(_selected): _sheet_readout.text = _room_lines(_rooms[_selected])
-	if is_instance_valid(_sheet_collect) and _rooms.has(_selected): _sheet_collect.text = "Collect $%d" % int(_rooms[_selected].notes)
+	var shown := _coins - _flying_cash
+	if _cash.amount != shown: _cash.set_amount(shown); _cash.accessibility_name = "Cash %s" % UiMotion.grouped(shown)
+	if _salvage_pill.amount != _salvage: _salvage_pill.set_amount(_salvage); _salvage_pill.accessibility_name = "Salvage %d" % _salvage
+	var r: Dictionary = _rooms.get(_selected, {})
+	if is_instance_valid(_rate_chip) and not r.is_empty():
+		var rate := "%d/min" % int(r.per_minute)
+		if _rate_chip.props.get("text") != rate: _rate_chip.update({"text": rate})
+	if is_instance_valid(_collect) and not r.is_empty():
+		var notes := UiMotion.grouped(int(r.notes))
+		if _collect.cost != notes: _collect.cost = notes
 
-## The outcome of the last command: a refusal is explained under the board.
+## The outcome of the last command: a refusal is explained in a tip over the sheet.
 func result(outcome: Dictionary) -> void:
-	_message = "" if outcome.get("ok", false) else describe(outcome)
-	if outcome.get("ok", false) and not _linking.is_empty(): _linking = {}
-	if visible: _rebuild()
+	if outcome.get("ok", false):
+		if not _linking.is_empty(): _linking = {}
+		return
+	say(describe(outcome), true)
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED and visible: _rebuild()
+## The Workshop or the dive covers the screen: the pier stops animating behind it.
+func set_covered(covered: bool) -> void:
+	if covered == not is_processing(): return
+	set_process(not covered)
+	_art.set_process(not covered)
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("141821"))
+func _process(delta: float) -> void:
+	if not visible: return
+	if _tip.visible and _tip_seconds > 0.0:
+		_tip_seconds -= delta
+		if _tip_seconds <= 0.0: _tip.dismiss()
+	# Bubbles bob over their roofs.
+	var t := Time.get_ticks_msec() / 1000.0
+	var i := 0
+	for id in _bubbles:
+		var bubble: UiBubble = _bubbles[id]
+		if not is_instance_valid(bubble): continue
+		var rest: Vector2 = bubble.get_meta("rest")
+		var swing := 0.0 if reduced_motion else 0.5 - 0.5 * cos(fposmod((t + (0.7 if i % 2 else 0.0)) / 1.6, 2.0) * PI)
+		bubble.position = rest - Vector2(0, 4.0 * _unit * swing)
+		i += 1
 
 # ---------------------------------------------------------------- layout
 
-func _rebuild() -> void:
-	if _grid.is_empty(): return
-	_unit = clampf(minf(size.x / 390.0, size.y / 700.0), 0.6, 2.5)
-	var pad := 12.0 * _unit
-	var view := _grid
-	_header.text = _header_text()
-	_header.add_theme_font_size_override("font_size", int(16 * _unit))
-	_back.add_theme_font_size_override("font_size", int(16 * _unit))
-	_back.size = Vector2(80, 40) * _unit
-	_back.position = Vector2(size.x - pad - _back.size.x, pad)
-	_header.position = Vector2(pad, pad)
-	_header.size = Vector2(size.x - 3 * pad - _back.size.x, 40 * _unit)
-	var columns := int(view.columns)
-	var rows := int(view.rows)
-	var top := pad + 52 * _unit
-	var width := size.x - 2 * pad
-	var gap := 8.0 * _unit
-	var tile := minf((width - gap * (columns - 1)) / columns, (size.y * 0.5 - top) / (rows + 0.4))
-	var board_width := tile * columns + gap * (columns - 1)
-	_board.position = Vector2((size.x - board_width) * 0.5, top)
-	_board.size = Vector2(board_width, tile * rows + gap * (rows - 1) + tile * 0.4)
-	for child in _board.get_children(): child.queue_free()
-	_tiles.clear()
-	for p in view.plots:
-		var button := _tile(p)
-		button.position = Vector2(int(p.c) * (tile + gap), int(p.r) * (tile + gap))
-		button.size = Vector2(tile, tile)
-		_board.add_child(button)
-		_tiles[p.key] = button
-	var sea := _label("~ the sea ~", 13)
-	sea.add_theme_font_size_override("font_size", int(13 * _unit))
-	sea.add_theme_color_override("font_color", Color("6fa8d6"))
-	sea.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sea.position = Vector2(0, rows * (tile + gap))
-	sea.size = Vector2(board_width, tile * 0.4)
-	_board.add_child(sea)
-	_pipes.position = _board.position
-	_pipes.size = _board.size
-	_pipes.queue_redraw()
-	var below := _board.position.y + _board.size.y + gap
-	_notice.text = _message
-	_notice.add_theme_font_size_override("font_size", int(14 * _unit))
-	_notice.position = Vector2(pad, below)
-	_notice.size = Vector2(width, 22 * _unit)
-	# A locked plot's sheet already gives its reason.
-	var selected := _plot(_selected)
-	_notice.visible = _message != "" and not (selected.get("state") == "locked" and _message == describe(selected.open))
-	var sheet_top := below + (26 * _unit if _notice.visible else 0.0)
-	_sheet_panel.position = Vector2(pad, sheet_top)
-	_sheet_panel.size = Vector2(width, size.y - sheet_top - pad)
-	_fill_sheet()
-	queue_redraw()
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and visible and not _grid.is_empty(): _layout()
 
-## Only what the tile shows, so the board rebuilds when that changes, not every frame.
-static func _readout(room: Dictionary) -> Dictionary:
-	if room.is_empty(): return {}
-	var ins := 0
-	var outs := 0
-	for hatch in room.hatches:
-		if hatch.kind == "in": ins += 1
-		else: outs += 1
-	return {"per_minute": int(room.per_minute), "notes": int(room.notes), "piles": int(room.piles), "piles_max": int(room.piles_max),
-		"signal": bool(room.signal), "drops": int(room.drops), "in": ins, "out": outs}
+## The preview's layout(): kit px from a 390 px phone width; the pier fills the width
+## less 8 px each side; the HUD sits under the safe area, the pier under the HUD.
+func _layout() -> void:
+	_built_for = size
+	_unit = size.x / 390.0
+	var u := _unit
+	var hud_y := maxf(top_inset, 44.0 * u) + 6.0 * u
+	var k := (size.x - 16.0 * u) / GridArt.UNITS_W
+	_art.size = size; _art.unit = u; _art.k = k
+	_art.pier = Vector2(8.0 * u, hud_y + 52.0 * u + 1.4 * k)
+	_art.reduced_motion = reduced_motion
+	_cash.setup({"icon": "currency/cash", "text": UiMotion.grouped(_coins - _flying_cash), "status": true}, u)
+	_salvage_pill.setup({"icon": "currency/salvage", "text": str(_salvage), "status": true}, u)
+	_menu_button.setup({"glyph": "menu", "icon_only": true, "name": "Menu"}, u)
+	_cash.position = Vector2(10.0 * u, hud_y)
+	_salvage_pill.position = Vector2(_cash.position.x + _cash.size.x + 5.0 * u, hud_y)
+	_menu_button.position = Vector2(size.x - 10.0 * u - _menu_button.size.x, hud_y)
+	_menu_shield.position = Vector2.ZERO; _menu_shield.size = size
+	_place_tiles()
+	_sync_bubbles(true)
+	_sheet_for = []
+	if _menu_open: _build_menu()
 
-## The guest room on screen behind the grid (#87: any guest room can be).
-func _is_open_room(p: Dictionary) -> bool:
-	return bool(_rooms.get(str(p.get("key", "")), {}).get("open", false))
-
-## A guest room with rules (#87): every guest room of a guest room game.
-func _is_room(p: Dictionary) -> bool:
-	return _rooms.has(str(p.get("key", "")))
-
-## A room's live numbers for the sheet.
-func _room_lines(r: Dictionary) -> String:
-	return "Earning $%d a minute · $%d since the app opened. Notes waiting: $%d in %d of %d piles%s." % [int(r.per_minute), int(r.total), int(r.notes), int(r.piles), int(r.piles_max), " (full: guests stop tipping)" if int(r.piles) >= int(r.piles_max) else ""]
-
-func _header_text() -> String:
-	return "Cash %d   ·   Variety %d / %d needed   ·   Plots opened %d (next %d)" % [_coins, int(_grid.variety_now), int(_grid.variety_needed), int(_grid.opened), int(_grid.open_price)]
-
-func _tile_text(p: Dictionary) -> String:
-	var lines: Array[String] = []
-	match p.state:
-		"locked": lines.append("Locked" if not p.open.ok else "Open %d" % int(p.open.cost))
-		"trash": lines.append("Trash ×%d\nnext %d" % [p.pieces.size(), int(p.next_price)])
-		"empty": lines.append("Empty")
-		"room": lines.append(str(p.name).replace("Guest room", "Guests") + ("  ◉" if _is_open_room(p) else ""))
-	if _is_room(p):
-		# Tile readout (#87), a stand-in for #88's bubbles: cash a minute and the total since the app opened.
-		var r: Dictionary = _rooms[p.key]
-		lines.append("$%d/min · $%d%s" % [int(r.per_minute), int(r.total), "  ⚠" if r.signal else ""])
-		lines.append("notes $%d · in %d/%d" % [int(r.notes), p.inbound.size(), int(p.shape.in)])
-	elif p.state == "room" and p.kind == "guest": lines.append("in %d/%d · out %d" % [p.inbound.size(), int(p.shape.in), int(p.shape.out)])
-	else: lines.append("in %d · out %d" % [int(p.shape.in), int(p.shape.out)])
-	if not _linking.is_empty() and p.state == "room" and p.kind == "guest" and p.key != _linking.from:
-		var cost := _pipe_cost(_linking.from, p.key)
-		lines.append("pipe %s" % ("free" if cost == 0 else str(cost)))
-	return "\n".join(lines)
-
-func _tile(p: Dictionary) -> Button:
-	var button := Button.new()
-	button.clip_text = true
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.add_theme_font_size_override("font_size", int(11 * _unit))
-	button.add_theme_color_override("font_color", INK)
-	button.add_theme_color_override("font_hover_color", INK)
-	button.add_theme_color_override("font_pressed_color", INK)
-	var color: Color = KIND_COLORS.get(p.get("kind"), STATE_COLORS.get(p.state, PIER))
-	if not _linking.is_empty() and p.state == "room" and p.kind == "guest" and p.key != _linking.from: color = color.lightened(0.25)
-	button.text = _tile_text(p)
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(int(8 * _unit))
-	if p.key == _selected:
-		style.border_color = Color("ffe27a")
-		style.set_border_width_all(int(3 * _unit))
-	if p.state == "locked" and p.open.ok:
-		style.border_color = Color("9fe07a")
-		style.set_border_width_all(int(2 * _unit))
-	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = color.lightened(0.12)
-	var pressed: StyleBoxFlat = style.duplicate()
-	pressed.bg_color = color.darkened(0.3)
-	pressed.content_margin_top = 4 * _unit
-	for state in ["normal", "focus"]: button.add_theme_stylebox_override(state, style)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.pressed.connect(_tap.bind(str(p.key)))
-	return button
-
-## Pipes as lines between tile centres, coloured by outlet.
-func _draw_pipes() -> void:
+func _place_tiles() -> void:
+	var k := _art.k
 	for p in _grid.get("plots", []):
-		if p.state != "room": continue
-		for i in p.get("outs", []).size():
-			var to: String = p.outs[i].to
-			if to == "" or not _tiles.has(to) or not _tiles.has(p.key): continue
-			var a: Control = _tiles[p.key]
-			var b: Control = _tiles[to]
-			var offset := Vector2((i - 0.5) * 10.0 * _unit, 0)
-			var from_point := a.position + a.size * Vector2(0.5, 0.85) + offset
-			var to_point := b.position + b.size * Vector2(0.5, 0.15) + offset
-			_pipes.draw_line(from_point, to_point, Color("ffe27a"), 3.0 * _unit, true)
-			_pipes.draw_circle(to_point, 5.0 * _unit, Color("ffe27a"))
+		var tile: Button = _tiles[p.key]
+		var lift := GridArt.height_of(p) * 0.7 * k
+		tile.position = Vector2(_art.plot_left(int(p.c)), _art.plot_top(int(p.r)) - lift)
+		tile.size = Vector2(GridArt.PLOT * k, GridArt.PLOT * k + lift)
+		tile.accessibility_name = _plot_label(p)
+		tile.set_pressed_no_signal(p.key == _selected)
 
-# ---------------------------------------------------------------- sheet
+func _plot_label(p: Dictionary) -> String:
+	var where := "row %d, column %d" % [int(p.r) + 1, int(p.c) + 1]
+	if p.state == "room": return "%s, %s" % [KINDS.get(str(p.kind), "Room"), where]
+	return "%s, %s" % [{"locked": "Locked plot", "trash": "Plot under trash", "empty": "Empty plot"}.get(str(p.state), "Plot"), where]
 
-func _fill_sheet() -> void:
-	for child in _sheet.get_children(): child.queue_free()
-	_sheet_readout = null
-	_sheet_collect = null
-	var p := _plot(_selected)
-	if not _linking.is_empty():
-		_sheet.add_child(_text("Pick a guest room for %s, outlet %d. Pipes cost %d a plot, paid once." % [_plot(_linking.from).name, int(_linking.outlet) + 1, int(GridRules.definition().pipe_per_plot)]))
-		_row([_button("Cancel", _cancel_link)])
-	elif p.is_empty():
-		_sheet.add_child(_text("Tap a plot. Green outline: can open now. Gold lines are pipes."))
-	else:
-		_sheet.add_child(_text(_title(p), 17))
-		match p.state:
-			"locked":
-				_sheet.add_child(_text("Opens a plot of %d–%d pieces of trash." % [int(GridRules.definition().trash.min), int(GridRules.definition().trash.max)] if p.open.ok else describe(p.open)))
-				_row([_action("Open for %d" % int(p.open.get("cost", _grid.open_price)), {"type": "grid_open"}, p)])
-			"trash":
-				var prices := []
-				for piece in p.pieces: prices.append(str(int(piece.price)))
-				_sheet.add_child(_text("Trash left: %s" % ", ".join(prices) + ("  (the dock is under it)" if p.becomes == "dock" else "")))
-				_row([_action("Clear one for %d" % int(p.next_price), {"type": "grid_clear"}, p)])
-			"empty":
-				_row([_action("Build guest room (%d)" % int(GridRules.definition().build.guest.price), {"type": "grid_build", "kind": "guest"}, p),
-					_action("Build kitchen (%d)" % int(GridRules.definition().build.kitchen.price), {"type": "grid_build", "kind": "kitchen"}, p)])
-			"room":
-				_sheet.add_child(_text("Spent %d · demolish refunds %d" % [int(p.spent), int(p.refund)]))
-				if _is_room(p):
-					var r: Dictionary = _rooms[p.key]
-					if _is_open_room(p): _sheet.add_child(_text("On screen behind the grid."))
-					_sheet_readout = _text(_room_lines(r))
-					_sheet.add_child(_sheet_readout)
-					if int(r.drops) > 0: _sheet.add_child(_text("%sPlates dropped at a full inlet: %d" % ["⚠ " if r.signal else "", int(r.drops)]))
-					var key := str(p.key)
-					_sheet_collect = _button("Collect $%d" % int(r.notes), func(): command_requested.emit({"type": "room_collect", "room": key}))
-					_sheet_collect.disabled = int(r.notes) <= 0
-					_row([_button("Enter room", func(): enter_room_requested.emit(key)), _sheet_collect])
-				if p.kind == "dock" and not _room.is_empty():
-					_row([_button("Workshop", func(): dock_requested.emit("Workshop")), _button("Submarine", func(): dock_requested.emit("Submarine"))])
-				if p.kind == "guest":
-					var from_names := []
-					for pipe in p.inbound: from_names.append(_plot(pipe[0]).name)
-					_sheet.add_child(_text("Inlets: %d of %d used%s" % [p.inbound.size(), int(p.shape.in), (" (from %s)" % ", ".join(from_names)) if not from_names.is_empty() else " · eats market plates"]))
-				for i in p.outs.size():
-					var to: String = p.outs[i].to
-					var buttons := [_label_box("Outlet %d → %s" % [i + 1, _plot(to).name if to != "" else "nothing"]),
-						_button("Pipe to…", _start_link.bind(str(p.key), i))]
-					if to != "": buttons.append(_action("Remove pipe", {"type": "grid_link", "outlet": i, "to": ""}, p))
-					_row(buttons)
-				if p.kind != "dock" and not _is_open_room(p): _row([_action("Demolish (+%d)" % int(p.refund), {"type": "grid_demolish"}, p)])
-				elif p.kind == "dock": _sheet.add_child(_text("The dock stays: it holds the submarine."))
-				else: _sheet.add_child(_text("Enter another room to demolish this one."))
+# ---------------------------------------------------------------- bubbles
 
-func _cancel_link() -> void:
-	_linking = {}
-	_rebuild()
+## 💵 notes waiting and ⚠ plates dropped on each guest room, each its own 44 px target.
+func _wanted_bubbles() -> Array:
+	var list := []
+	for p in _grid.get("plots", []):
+		if p.state != "room" or not _rooms.has(p.key): continue
+		var r: Dictionary = _rooms[p.key]
+		var here := []
+		if int(r.notes) > 0: here.append({"id": "%s/notes" % p.key, "art": "bubbles/cash", "name": "Collect notes", "alert": false})
+		if r.signal: here.append({"id": "%s/drops" % p.key, "art": "bubbles/warning", "name": "Plates dropped", "alert": true})
+		for i in here.size():
+			here[i].key = p.key; here[i].index = i; here[i].of = here.size()
+			list.append(here[i])
+	return list
 
-func _start_link(from: String, outlet: int) -> void:
-	_linking = {"from": from, "outlet": outlet}
-	_message = ""
-	_rebuild()
+func _sync_bubbles(relayout := false) -> void:
+	var wanted := {}
+	for b in _wanted_bubbles(): wanted[b.id] = b
+	for id in _bubbles.keys():
+		if not wanted.has(id):
+			var gone: UiBubble = _bubbles[id]
+			_bubbles.erase(id)
+			if is_instance_valid(gone):
+				if gone.disabled: gone.queue_free()
+				else:
+					gone.collect()
+					get_tree().create_timer(0.3).timeout.connect(gone.queue_free)
+	for id in wanted:
+		var b: Dictionary = wanted[id]
+		var bubble: UiBubble = _bubbles.get(id)
+		var fresh := bubble == null
+		if fresh:
+			bubble = UiBubble.new()
+			bubble.pressed.connect(_bubble_tapped.bind(id))
+			_bubble_layer.add_child(bubble)
+			_bubbles[id] = bubble
+		if fresh or relayout:
+			bubble.setup({"art": b.art, "alert": b.alert, "name": b.name}, _unit)
+			var centre := _art.centre(b.key)
+			var p := _plot(b.key)
+			var x: float = centre.x + (0.85 * _art.k if p.get("kind") == "dock" else 0.0) - 22.0 * _unit + (b.index - (b.of - 1) / 2.0) * 40.0 * _unit
+			var rest := Vector2(x, _art.roof(b.key) - 47.0 * _unit)
+			bubble.set_meta("rest", rest); bubble.position = rest
+		if fresh and not relayout: bubble.appear()
+	_bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func _tap(plot_key: String) -> void:
+func _bubble_tapped(id: String) -> void:
+	var key := id.get_slice("/", 0)
+	var what := id.get_slice("/", 1)
+	tapped.emit()
+	if what == "notes":
+		var bubble: UiBubble = _bubbles[id]
+		bubble.collect()
+		_collect_notes(key, bubble.get_global_rect().get_center() - get_global_rect().position)
+	elif what == "drops":
+		_select(key)
+		say("Full: plates lost", true, Vector2(_art.centre(key).x, _art.roof(key) - 4.0 * _unit))
+
+## Collect a room's notes; they fly to the cash pill and the balance rolls when they land.
+func _collect_notes(key: String, from: Vector2) -> void:
+	var notes := int(_rooms.get(key, {}).get("notes", 0))
+	if notes <= 0: return
+	_flying_cash += notes
+	command_requested.emit({"type": "room_collect", "room": key})
+	_fly(UiKit.art("currency/cash"), from, _cash.position + _cash.size * Vector2(0.2, 0.5), func(): _flying_cash = maxi(0, _flying_cash - notes))
+
+func _fly(art: Texture2D, from: Vector2, to: Vector2, landed: Callable) -> void:
+	if reduced_motion or not is_inside_tree(): landed.call(); return
+	var note := TextureRect.new(); note.texture = art; note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; note.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	note.size = Vector2(30, 30) * _unit; note.position = from - note.size * 0.5; note.pivot_offset = note.size * 0.5
+	add_child(note)
+	var tween := note.create_tween()
+	tween.tween_property(note, "position", to - note.size * 0.5, 0.65).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tween.parallel().tween_property(note, "scale", Vector2.ONE * 0.8, 0.65)
+	tween.tween_callback(func(): note.queue_free(); landed.call())
+
+# ---------------------------------------------------------------- taps
+
+func _tap(key: String) -> void:
 	tapped.emit()
 	if not _linking.is_empty():
-		var from := GridRules.cell(_linking.from)
-		command_requested.emit({"type": "grid_link", "c": from.x, "r": from.y, "outlet": int(_linking.outlet), "to": plot_key})
-		return
-	_selected = "" if _selected == plot_key else plot_key
-	_message = ""
-	_rebuild()
+		_link_to(key); return
+	var now := Time.get_ticks_msec()
+	var double: bool = _last_tap.key == key and now - int(_last_tap.ms) < DOUBLE_TAP_MS
+	_last_tap = {"key": key, "ms": now}
+	var p := _plot(key)
+	if double and p.get("state") == "room":
+		_select(key)
+		_enter(key); return
+	_select(key)
 
-func _action(caption: String, request: Dictionary, p: Dictionary) -> Button:
-	var full := request.duplicate()
-	full.merge({"c": int(p.c), "r": int(p.r)}, true)
-	return _button(caption, func(): command_requested.emit(full))
+func _focused(key: String) -> void:
+	if _linking.is_empty() and key != _selected: _select(key)
 
-# ---------------------------------------------------------------- text
+func _select(key: String) -> void:
+	if key != _selected: _more = false
+	_selected = key
+	for k in _tiles: _tiles[k].set_pressed_no_signal(k == key)
+	_art.selected = key
 
-static func describe(outcome: Dictionary) -> String:
-	match str(outcome.get("reason", "")):
-		"off_grid": return "That's off the pier."
-		"already_open": return "Already open."
-		"not_beside_open": return "Open a plot next to the restaurant first."
-		"needs_variety": return "Needs %d kind%s of dish made (now %d)." % [int(outcome.needed), "" if int(outcome.needed) == 1 else "s", int(outcome.now)]
-		"cash": return "Not enough cash: costs %d." % int(outcome.cost)
-		"nothing_to_clear": return "Nothing to clear."
-		"not_buildable": return "That can't be built."
-		"not_empty": return "Clear the plot first."
-		"nothing_to_demolish": return "Nothing to demolish."
-		"dock_stays": return "The dock stays: it holds the submarine."
-		"no_cash": return "No notes to collect."
-		"no_outlet": return "No such outlet."
-		"self_link": return "A room can't pipe to itself."
-		"not_guest_room": return "Pipes run into guest rooms."
-		"no_free_inlet": return "%s has no free inlet." % str(outcome.get("room", "That room"))
-		"save_blocked": return "Saving is blocked."
-	return "Can't do that (%s)." % str(outcome.get("reason", "?"))
+func _enter(key: String) -> void:
+	var p := _plot(key)
+	match str(p.get("kind", "")):
+		"guest":
+			if _rooms.has(key): enter_room_requested.emit(key)
+		"dock": dock_requested.emit("Submarine")
+		"kitchen": say("The kitchen line isn't built yet", false, _art.centre(key) - Vector2(0, 2.0 * _art.k))
 
-func _title(p: Dictionary) -> String:
-	var name: String = p.get("name", {"locked": "Locked plot", "trash": "Plot under trash", "empty": "Empty plot"}.get(p.state, "Plot"))
-	return "%s  (%d,%d) · %d in, %d out" % [name, int(p.c), int(p.r), int(p.shape.in), int(p.shape.out)]
+## Where the iris closes when entering a plot, or reopens on returning to it (screen px).
+func plot_point(key: String) -> Vector2:
+	return get_global_rect().position + _art.centre(key) - Vector2(0, _art.k)
 
-func _plot(plot_key: String) -> Dictionary:
+## The dock's plot key, or "".
+func dock_key() -> String:
 	for p in _grid.get("plots", []):
-		if p.key == plot_key: return p
-	return {}
+		if p.state == "room" and p.kind == "dock": return p.key
+	return ""
+
+## Taps on the sea or a street close the sheet (not a drag).
+func _gui_input(event: InputEvent) -> void:
+	if not event is InputEventScreenTouch: return
+	if event.pressed: _down_at = event.position; return
+	if _down_at.distance_to(event.position) < 10.0 * _unit and (_selected != "" or not _linking.is_empty()):
+		if not _linking.is_empty(): _linking = {}
+		else: _deselect()
+		accept_event()
+	_down_at = Vector2.INF
+
+func _deselect() -> void:
+	var key := _selected
+	_select("")
+	if _tiles.has(key) and _tiles[key].has_focus(): _tiles[key].release_focus()
+
+## System Back and Escape: the menu, the pipe choice, the ⋯ row, then the sheet. False when
+## there is nothing left to close (the grid is home).
+func back() -> bool:
+	if _menu_open: _close_menu(); return true
+	if not _linking.is_empty(): _linking = {}; return true
+	if _selected != "": _deselect(); return true
+	return false
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible: return
+	if event.is_action_pressed("ui_cancel"):
+		if back(): get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventKey or not event.pressed or _menu_open: return
+	var step = {KEY_LEFT: Vector2i(-1, 0), KEY_RIGHT: Vector2i(1, 0), KEY_UP: Vector2i(0, -1), KEY_DOWN: Vector2i(0, 1)}.get(event.keycode)
+	if step == null: return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus != null and not focus in _tiles.values() and focus != self: return
+	var from := GridRules.cell(_selected if _selected != "" else "2,3")
+	var next := "%d,%d" % [clampi(from.x + step.x, 0, GridArt.COLS - 1), clampi(from.y + step.y, 0, GridArt.ROWS - 1)]
+	_select(next); _tiles[next].grab_focus()
+	get_viewport().set_input_as_handled()
+
+# ---------------------------------------------------------------- pipes
+
+func _link_targets() -> Array:
+	if _linking.is_empty(): return []
+	var list := []
+	for p in _grid.plots:
+		if p.state == "room" and p.kind == "guest" and p.key != _linking.from and p.inbound.size() < int(p.shape.in): list.append(p.key)
+	return list
+
+func _link_to(key: String) -> void:
+	if not key in _link_targets():
+		say("Pipes run into a guest room with a free inlet", true, _art.centre(key) - Vector2(0, 2.0 * _art.k)); return
+	var from := GridRules.cell(_linking.from)
+	command_requested.emit({"type": "grid_link", "c": from.x, "r": from.y, "outlet": int(_linking.outlet), "to": key})
 
 func _pipe_cost(from: String, to: String) -> int:
 	if to in _plot(from).get("paid", []): return 0
@@ -384,36 +440,552 @@ func _pipe_cost(from: String, to: String) -> int:
 	var b := GridRules.cell(to)
 	return int(GridRules.definition().pipe_per_plot) * (absi(a.x - b.x) + absi(a.y - b.y))
 
-func _row(controls: Array) -> void:
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", int(8 * _unit))
-	row.add_theme_constant_override("v_separation", int(6 * _unit))
-	for control in controls: row.add_child(control)
-	_sheet.add_child(row)
+# ---------------------------------------------------------------- sheet
 
-func _text(value: String, font := 14) -> Label:
-	var label := _label(value, font)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = 100
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return label
+func _fill_sheet() -> void:
+	for child in _sheet_body.get_children(): child.queue_free()
+	_rate_chip = null; _collect = null
+	var p := _plot(_selected)
+	if p.is_empty():
+		_close_sheet(); return
+	var u := _unit
+	var width := size.x / u - 16.0 - 24.0   # the catalog's content width, kit px
+	var y := 0.0
+	if not _linking.is_empty():
+		var line := _label("Tap a lit guest room for this pipe. Pipes cost %d a plot, paid once." % int(GridRules.definition().pipe_per_plot), 15.0, 800, UiKit.WALNUT)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.position = Vector2.ZERO; line.size = Vector2(width, 0) * u; _sheet_body.add_child(line)
+		y = line.get_minimum_size().y / u + 10.0
+		var cancel := _button("Cancel", GameButton.Tone.SECONDARY, 120.0)
+		cancel.position = Vector2(0, y) * u; cancel.pressed.connect(func(): tapped.emit(); _linking = {})
+		_sheet_body.add_child(cancel)
+		y += 52.0
+	else:
+		y = _fill_plot(p, width)
+	_open_sheet(y)
 
-func _label_box(value: String) -> Label:
-	var label := _label(value, 14)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	return label
+## The selected plot's head (picture or animated thumbnail, chips, ⋯), its pipe rows and
+## its actions. Returns the content height in kit px.
+func _fill_plot(p: Dictionary, width: float) -> float:
+	var u := _unit
+	var room: bool = p.state == "room"
+	var picture: Control = _header(str(p.kind)) if room else _thumbnail(p)
+	_sheet_body.add_child(picture)
+	var chips := _chips(p)
+	var more: GameButton = null
+	if room and p.kind != "dock":
+		more = _button("", GameButton.Tone.LINK, 44.0, "more")
+		more.accessibility_name = "More: demolish"
+		more.pressed.connect(func(): tapped.emit(); _more = not _more)
+	var chip_left := picture.size.x / u + 12.0
+	var chip_room := width - chip_left - (48.0 if more else 0.0)
+	var cx := 0.0
+	var cy := 0.0
+	for chip in chips:
+		if cx > 0.0 and cx + chip.size.x / u > chip_room: cx = 0.0; cy += 36.0
+		chip.position = Vector2(chip_left + cx, cy) * u
+		cx += chip.size.x / u + 6.0
+		_sheet_body.add_child(chip)
+	var chips_h := cy + 30.0
+	var head_h := maxf(picture.size.y / u, chips_h)
+	picture.position.y = (head_h - picture.size.y / u) * 0.5 * u
+	if chips_h < head_h:
+		for chip in chips: chip.position.y += (head_h - chips_h) * 0.5 * u
+	if more:
+		more.position = Vector2(width - 44.0, (head_h - 52.0) * 0.5) * u
+		_sheet_body.add_child(more)
+	var y := head_h
+	if room:
+		for row in _pipe_rows(p, width):
+			y += 10.0 if row == _pipe_rows_first else 8.0
+			row.position = Vector2(0, y) * u
+			_sheet_body.add_child(row)
+			y += 44.0
+	var actions := _actions(p)
+	if not actions.is_empty():
+		y += 10.0
+		var widths := 0.0
+		for action in actions: widths += float(action.get_meta("kit_width"))
+		var stretch := maxf(0.0, width - widths - 8.0 * (actions.size() - 1))
+		var x := 0.0
+		for action in actions:
+			var w := float(action.get_meta("kit_width")) + (stretch if action.get_meta("grow", false) else 0.0)
+			action.size = Vector2(w, 52.0) * u; action.fit(u)
+			action.position = Vector2(x, y) * u
+			x += w + 8.0
+			_sheet_body.add_child(action)
+		y += 52.0
+	if _more and more:
+		y += 6.0
+		var demolish := _button("Demolish", GameButton.Tone.LINK, 0.0)
+		demolish.cost = UiMotion.grouped(int(p.refund)); demolish.cost_icon = UiKit.art("currency/cash")
+		demolish.accessibility_name = "Demolish, refunds %d" % int(p.refund)
+		var blocked := bool(_rooms.get(p.key, {}).get("open", false))
+		_guard(demolish, "Enter another room first" if blocked else "", func(): _command({"type": "grid_demolish"}, p))
+		demolish.size = Vector2(width, 48.0) * u; demolish.fit(u)
+		demolish.position = Vector2(0, y) * u
+		_sheet_body.add_child(demolish)
+		y += 48.0
+	return y
 
-func _label(value: String, font: int) -> Label:
+var _pipe_rows_first: Control
+
+func _chips(p: Dictionary) -> Array:
+	var u := _unit
+	var chips := []
+	var add := func(props: Dictionary) -> UiChip:
+		var chip := UiChip.new(); chip.setup(props, u); chips.append(chip); return chip
+	if p.state != "room":
+		add.call({"port": "in", "text": "%d in" % int(p.shape.in)})
+		add.call({"port": "out", "text": "%d out" % int(p.shape.out)})
+	match str(p.state):
+		"locked":
+			var trash: Dictionary = GridRules.definition().trash
+			add.call({"glyph": "trash", "text": "%d–%d" % [int(trash.min), int(trash.max)]})
+			var now := int(_grid.variety_now)
+			var need := int(_grid.variety_needed)
+			add.call({"glyph": "dish", "text": "%d / %d" % [now, need], "tone": "short" if now < need else "ok"})
+		"trash":
+			add.call({"glyph": "trash", "text": str(p.pieces.size())})
+		"room":
+			var r: Dictionary = _rooms.get(p.key, {})
+			match str(p.kind):
+				"guest":
+					if not r.is_empty():
+						_rate_chip = add.call({"icon": "currency/cash", "text": "%d/min" % int(r.per_minute)})
+						if r.signal: add.call({"glyph": "warning", "text": "Plates dropped", "tone": "short"})
+					add.call({"port": "in", "text": "%d / %d in" % [p.inbound.size(), int(p.shape.in)]})
+				"kitchen":
+					add.call({"port": "out", "text": "%d out" % int(p.shape.out)})
+				"dock":
+					add.call({"glyph": "anchor", "text": "Submarine"})
+	return chips
+
+## One row per pipe: inlets in use, then every outlet (an empty one offers + Pipe).
+func _pipe_rows(p: Dictionary, width: float) -> Array:
+	var rows := []
+	if p.kind == "guest":
+		for i in p.inbound.size():
+			rows.append(_pipe_row("in", "In %d" % (i + 1), p.key, str(p.inbound[i][0]), width, null))
+	for i in p.get("outs", []).size():
+		var to := str(p.outs[i].to)
+		var action: GameButton
+		if to == "":
+			action = _button("Pipe", GameButton.Tone.LINK, 92.0, "upgrade")
+			action.accessibility_name = "Add a pipe from outlet %d" % (i + 1)
+			action.pressed.connect(func(): tapped.emit(); _linking = {"from": p.key, "outlet": i})
+		else:
+			action = _button("", GameButton.Tone.LINK, 44.0, "trash")
+			action.accessibility_name = "Remove the pipe from outlet %d" % (i + 1)
+			action.pressed.connect(func(): _command({"type": "grid_link", "outlet": i, "to": ""}, p))
+		rows.append(_pipe_row("out", "Out %d" % (i + 1), p.key, to, width, action))
+	_pipe_rows_first = rows[0] if not rows.is_empty() else null
+	return rows
+
+func _pipe_row(port: String, caption: String, me: String, to: String, width: float, action: GameButton) -> Control:
+	var u := _unit
+	var empty := to == ""
+	var row := PipeRow.new(empty, u)
+	row.size = Vector2(width, 44.0) * u
+	var port_box := UiBox.new(UiKit.port(port == "in"), u)
+	port_box.position = Vector2(10.0, 15.0) * u; port_box.size = Vector2(14.0, 14.0) * u
+	row.add_child(port_box)
+	var label := _label(caption, 16.0, 900, UiKit.WALNUT)
+	label.position = Vector2(32.0, 0) * u; label.size = Vector2(120.0, 44.0) * u; label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	var right := width - 10.0
+	if action:
+		var w := float(action.get_meta("kit_width"))
+		action.size = Vector2(w, 44.0) * u; action.fit(u)
+		action.position = Vector2(width - w, 0) * u
+		row.add_child(action)
+		right = width - w - 4.0
+	if not empty:
+		var map := Locator.new(); map.unit = u; map.me = me; map.to = to
+		map.size = Vector2(38.0, 30.0) * u; map.position = Vector2(right - 38.0, 7.0) * u
+		row.add_child(map)
+	return row
+
+## The plot's buttons (kit widths in meta "kit_width"; "grow" takes the spare width).
+func _actions(p: Dictionary) -> Array:
+	var cash := UiKit.art("currency/cash")
+	var list := []
+	match str(p.state):
+		"locked":
+			var price := int(p.open.get("cost", _grid.open_price))
+			var open := _button("Open", GameButton.Tone.PRIMARY, 160.0)
+			open.cost = UiMotion.grouped(price); open.cost_icon = cash; open.set_meta("grow", true)
+			open.accessibility_name = "Open for %d" % price
+			_guard(open, "" if p.open.ok else _open_reason(p.open), func(): _command({"type": "grid_open"}, p))
+			list.append(open)
+		"trash":
+			var clear := _button("Clear one", GameButton.Tone.MAPLE, 180.0)
+			clear.cost = UiMotion.grouped(int(p.next_price)); clear.cost_icon = cash; clear.set_meta("grow", true)
+			clear.accessibility_name = "Clear one for %d" % int(p.next_price)
+			_guard(clear, "" if _coins >= int(p.next_price) else "Not enough cash", func(): _command({"type": "grid_clear"}, p))
+			list.append(clear)
+		"empty":
+			for kind in ["guest", "kitchen"]:
+				var price := int(GridRules.definition().build[kind].price)
+				var build := _button(KINDS[kind], GameButton.Tone.MAPLE, 150.0)
+				build.verb = KINDS[kind]; build.cost = UiMotion.grouped(price); build.cost_icon = cash; build.set_meta("grow", true)
+				build.accessibility_name = "Build a %s for %d" % [KINDS[kind].to_lower(), price]
+				var ok: Dictionary = p.get("build", {}).get(kind, {"ok": true})
+				_guard(build, "" if ok.get("ok", true) else describe(ok), func(): _command({"type": "grid_build", "kind": kind}, p))
+				list.append(build)
+		"room":
+			match str(p.kind):
+				"guest":
+					var enter := _button("Enter", GameButton.Tone.PRIMARY, 120.0); enter.set_meta("grow", true)
+					_guard(enter, "" if _rooms.has(p.key) else "This room has no guests yet", func(): tapped.emit(); _enter(p.key))
+					list.append(enter)
+					if _rooms.has(p.key):
+						var notes := int(_rooms[p.key].notes)
+						_collect = _button("Collect", GameButton.Tone.SECONDARY, 150.0)
+						_collect.cost = UiMotion.grouped(notes); _collect.cost_icon = cash
+						_collect.accessibility_name = "Collect notes"
+						var key := str(p.key)
+						var collect := _collect
+						_guard(_collect, "", func():
+							if int(_rooms.get(key, {}).get("notes", 0)) <= 0: say("No notes to collect", false, _button_top(collect)); return
+							tapped.emit(); _collect_notes(key, collect.get_global_rect().get_center() - get_global_rect().position))
+						list.append(_collect)
+				"kitchen":
+					var enter := _button("Enter", GameButton.Tone.PRIMARY, 120.0); enter.set_meta("grow", true)
+					_guard(enter, "The kitchen line isn't built yet", Callable())
+					list.append(enter)
+				"dock":
+					var dive := _button("Dive", GameButton.Tone.PRIMARY, 120.0); dive.set_meta("grow", true)
+					dive.pressed.connect(func(): tapped.emit(); dock_requested.emit("Submarine"))
+					list.append(dive)
+					var workshop := _button("Workshop", GameButton.Tone.MAPLE, 140.0)
+					workshop.pressed.connect(func(): tapped.emit(); dock_requested.emit("Workshop"))
+					list.append(workshop)
+	return list
+
+func _open_reason(open: Dictionary) -> String:
+	if open.get("reason") == "needs_variety":
+		var n := int(open.needed) - int(open.now)
+		return "Make %d more kind%s of dish" % [n, "" if n == 1 else "s"]
+	if open.get("reason") == "not_beside_open": return "Open a plot next to the pier first"
+	return describe(open)
+
+## A button that looks disabled when `blocked` is a reason; a tap on it then explains why.
+func _guard(button: GameButton, blocked: String, action: Callable) -> void:
+	button.disabled = blocked != ""
+	if blocked == "":
+		if action.is_valid(): button.pressed.connect(action)
+		return
+	button.gui_input.connect(func(event: InputEvent):
+		if event is InputEventScreenTouch and not event.pressed and Rect2(Vector2.ZERO, button.size).has_point(event.position):
+			say(blocked, true, _button_top(button)))
+
+func _button_top(button: Control) -> Vector2:
+	var rect := button.get_global_rect()
+	return Vector2(rect.get_center().x, rect.position.y) - get_global_rect().position
+
+func _command(request: Dictionary, p: Dictionary) -> void:
+	tapped.emit()
+	var full := request.duplicate()
+	full.merge({"c": int(p.c), "r": int(p.r)}, true)
+	command_requested.emit(full)
+
+func _button(caption: String, tone: int, kit_width: float, glyph_name := "") -> GameButton:
+	var button: GameButton = GameButton.new()
+	button.text = caption
+	button.tone = tone
+	button.caption_px = 17.0
+	button.radius = 999.0
+	button.grain_width = 390.0
+	if glyph_name != "": button.glyph = UiKit.glyph(glyph_name)
+	if caption == "": button.captioned = false
+	button.set_meta("kit_width", kit_width)
+	button.size = Vector2(kit_width, 52.0) * _unit
+	button.fit(_unit)
+	return button
+
+## A room's ImageGen header picture (the preview's .thumb.pic: 114 x 76, radius 14).
+func _header(kind: String) -> Control:
+	var u := _unit
+	var holder := UiBox.new({"radius": 14.0, "shadows": [[0, 2, 6, 0, Color("57311640")]], "fill": Color("633b21")}, u)
+	holder.size = Vector2(114.0, 76.0) * u
+	var picture := TextureRect.new()
+	picture.texture = GridArt.texture("header-" + kind)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.size = holder.size
+	var material := ShaderMaterial.new(); material.shader = ROUNDED
+	material.set_shader_parameter("size", holder.size); material.set_shader_parameter("radius", 14.0 * u)
+	picture.material = material
+	holder.add_child(picture)
+	return holder
+
+## A plot's animated thumbnail: its lot, with plates flowing in at the top and out below.
+func _thumbnail(p: Dictionary) -> Control:
+	var thumb := FlowThumb.new()
+	thumb.unit = _unit; thumb.piece = GridArt.piece_for(p); thumb.ins = int(p.shape.in); thumb.outs = int(p.shape.out)
+	thumb.reduced_motion = reduced_motion
+	thumb.size = Vector2(88.0, 88.0) * _unit
+	thumb.accessibility_name = "%d in, %d out" % [thumb.ins, thumb.outs]
+	return thumb
+
+func _open_sheet(content_h: float) -> void:
+	var u := _unit
+	var catalog_h := content_h + 12.0 + 14.0
+	var height := 8.0 + 5.0 + 7.0 + catalog_h + 10.0
+	var grab: UiBox = _sheet.get_node("Grab")
+	grab.size = Vector2(40.0, 5.0) * u; grab.position = Vector2((size.x - 40.0 * u) * 0.5, 8.0 * u)
+	_catalog.position = Vector2(8.0, 20.0) * u
+	_catalog.size = Vector2(size.x - 16.0 * u, catalog_h * u)
+	_sheet_body.position = Vector2(12.0, 12.0) * u
+	_sheet.size = Vector2(size.x, height * u)
+	var rest := Vector2(0, size.y - _sheet.size.y)
+	if _sheet_open and _sheet.visible:
+		_sheet.position = rest
+		return
+	_sheet_open = true
+	_sheet.position = rest
+	_sheet.modulate.a = 1.0
+	if reduced_motion: _sheet.show()
+	else: UiMotion.rise(_sheet, Vector2(0, _sheet.size.y))
+
+func _close_sheet() -> void:
+	if not _sheet_open: return
+	_sheet_open = false
+	if reduced_motion or not is_inside_tree(): _sheet.hide(); return
+	var tween := _sheet.create_tween()
+	_sheet.set_meta("ui_motion", tween)
+	tween.tween_property(_sheet, "position:y", size.y, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.tween_callback(func(): if not _sheet_open: _sheet.hide())
+
+# ---------------------------------------------------------------- menu
+
+func _toggle_menu() -> void:
+	tapped.emit()
+	if _menu_open: _close_menu()
+	else: _open_menu()
+
+func _open_menu() -> void:
+	_menu_open = true
+	_build_menu()
+	_menu_shield.show(); _menu.show()
+	if not reduced_motion: UiMotion.pop(_menu)
+	_menu_close.grab_focus()
+
+func _close_menu() -> void:
+	if not _menu_open: return
+	_menu_open = false
+	_menu_shield.hide()
+	if reduced_motion: _menu.hide()
+	else: UiMotion.vanish(_menu)
+	_menu_button.grab_focus()
+
+## ☰: the goals in words (Variety as kinds of dish, with what the next plot needs).
+func _build_menu() -> void:
+	var u := _unit
+	for child in _menu.get_children():
+		if child != _menu_close and child.has_meta("menu"): child.queue_free()
+	var width := minf(340.0, size.x / u - 20.0)
+	_menu_close.setup({}, u)
+	var head := _label("Menu", 20.0, 900, UiKit.INK); head.set_meta("menu", true)
+	head.position = Vector2(18.0, 10.0) * u; head.size = Vector2(200.0, 44.0) * u; head.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_menu.add_child(head)
+	_menu_close.position = Vector2(width - 10.0 - 44.0, 10.0) * u
+	var catalog := UiBox.new(UiKit.catalog(), u); catalog.set_meta("menu", true)
+	catalog.position = Vector2(10.0, 62.0) * u
+	_menu.add_child(catalog)
+	var inner := width - 20.0 - 24.0
+	var title := _label("GOALS", 13.0, 900, Color("a16635")); title.position = Vector2(12.0, 12.0) * u
+	catalog.add_child(title)
+	var glyph := TextureRect.new(); glyph.texture = UiKit.glyph("dish"); glyph.modulate = UiKit.WALNUT
+	glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glyph.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	glyph.position = Vector2(16.0, 40.0) * u; glyph.size = Vector2(24.0, 24.0) * u
+	catalog.add_child(glyph)
+	var name := _label("Variety", 16.0, 900, UiKit.INK); name.position = Vector2(48.0, 40.0) * u; name.size = Vector2(120.0, 24.0) * u
+	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	catalog.add_child(name)
+	var now := int(_grid.get("variety_now", 0))
+	var need := int(_grid.get("variety_needed", 0))
+	_variety_line = _label("%d kind%s of dish" % [now, "" if now == 1 else "s"], 15.0, 900, UiKit.INK)
+	_variety_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; _variety_line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_variety_line.position = Vector2(12.0 + inner - 180.0, 40.0) * u; _variety_line.size = Vector2(180.0, 24.0) * u
+	catalog.add_child(_variety_line)
+	_variety_note = _label("Every different dish your kitchens make. %s" % ("The next plot needs %d." % need if now < need else "Enough for the next plot."), 13.0, 700, Color("7a5232"))
+	_variety_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_variety_note.position = Vector2(16.0, 70.0) * u; _variety_note.size = Vector2(inner - 4.0, 0) * u
+	catalog.add_child(_variety_note)
+	var catalog_h := 70.0 + _variety_note.get_minimum_size().y / u + 14.0
+	catalog.size = Vector2(width - 20.0, catalog_h) * u
+	_menu.size = Vector2(width, 62.0 + catalog_h + 12.0) * u
+	_menu.position = Vector2(size.x - 10.0 * u - _menu.size.x, _menu_button.position.y + 52.0 * u)
+	_menu.pivot_offset = Vector2(_menu.size.x - 24.0 * u, 0)
+
+# ---------------------------------------------------------------- tips
+
+## A short note in a tip near `at` (screen-local px), above it unless there's no room.
+func say(text: String, warn := false, at := Vector2.INF) -> void:
+	if at == Vector2.INF:
+		at = Vector2(size.x * 0.5, (_sheet.position.y if _sheet_open else size.y - 60.0 * _unit) - 8.0 * _unit)
+	var below := at.y < _menu_button.position.y + 100.0 * _unit
+	_tip.setup({"text": text, "warn": warn, "below": below}, _unit)
+	_tip.position = Vector2(clampf(at.x - _tip.size.x * 0.5, 8.0 * _unit, size.x - 8.0 * _unit - _tip.size.x), at.y + 12.0 * _unit if below else at.y - _tip.size.y - 10.0 * _unit)
+	_tip.accessibility_name = text
+	_tip_seconds = 3.0
+	_tip.show(); _tip.appear()
+
+## The text of the tip on screen ("" when none), for tests.
+func tip_text() -> String:
+	return _tip._text if _tip.visible and _tip_seconds > 0.0 else ""
+
+# ---------------------------------------------------------------- text
+
+static func describe(outcome: Dictionary) -> String:
+	match str(outcome.get("reason", "")):
+		"off_grid": return "That's off the pier"
+		"already_open": return "Already open"
+		"not_beside_open": return "Open a plot next to the pier first"
+		"needs_variety": return "Needs %d kind%s of dish (now %d)" % [int(outcome.needed), "" if int(outcome.needed) == 1 else "s", int(outcome.now)]
+		"cash": return "Not enough cash"
+		"nothing_to_clear": return "Nothing to clear"
+		"not_buildable": return "That can't be built"
+		"not_empty": return "Clear the plot first"
+		"nothing_to_demolish": return "Nothing to demolish"
+		"dock_stays": return "The dock stays: it holds the submarine"
+		"open_room": return "Enter another room first"
+		"no_cash": return "No notes to collect"
+		"no_outlet": return "No such outlet"
+		"self_link": return "A room can't pipe to itself"
+		"not_guest_room": return "Pipes run into guest rooms"
+		"no_free_inlet": return "That room has no free inlet"
+		"save_blocked": return "Saving is blocked"
+	return "Can't do that"
+
+func _plot(plot_key: String) -> Dictionary:
+	for p in _grid.get("plots", []):
+		if p.key == plot_key: return p
+	return {}
+
+func _label(value: String, kit_px: float, weight: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = value
-	label.add_theme_color_override("font_color", INK)
-	label.add_theme_font_size_override("font_size", int(font * _unit))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_override("font", UiKit.font(weight))
+	label.add_theme_font_size_override("font_size", maxi(1, int(round(kit_px * _unit))))
+	label.add_theme_color_override("font_color", color)
 	return label
 
-func _button(caption: String, action: Callable) -> Button:
-	var button := Button.new()
-	button.text = caption
-	button.add_theme_font_size_override("font_size", int(14 * _unit))
-	button.custom_minimum_size = Vector2(0, 40 * _unit)
-	button.pressed.connect(action)
-	return button
+## The tests' handle on a sheet button by its caption (or accessible name).
+func sheet_button(caption: String) -> GameButton:
+	for node in _sheet_body.find_children("*", "Button", true, false):
+		if node is GameButton and (node.text == caption or node.accessibility_name == caption): return node
+	return null
+
+func bubble(key: String, kind: String) -> UiBubble:
+	return _bubbles.get("%s/%s" % [key, kind])
+
+# ---------------------------------------------------------------- small drawings
+
+## A pipe row's cream band (dashed when the outlet is free).
+class PipeRow extends Control:
+	var empty := false
+	var unit := 1.0
+	func _init(is_empty: bool, scale_unit: float) -> void:
+		empty = is_empty; unit = scale_unit; mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var style := StyleBoxFlat.new()
+		style.set_corner_radius_all(int(12.0 * unit)); style.anti_aliasing = true
+		if not empty:
+			style.bg_color = Color("f6e4c2"); draw_style_box(style, Rect2(Vector2.ZERO, size)); return
+		# A dashed 2 px outline (the preview's .pipe-row.empty).
+		var r := 12.0 * unit
+		var inset := Rect2(Vector2.ONE * unit, size - Vector2.ONE * 2.0 * unit)
+		var points := PackedVector2Array()
+		var corners := [[inset.position + Vector2(r, r), PI, 1.5 * PI], [Vector2(inset.end.x - r, inset.position.y + r), 1.5 * PI, 2.0 * PI],
+			[inset.end - Vector2(r, r), 0.0, 0.5 * PI], [Vector2(inset.position.x + r, inset.end.y - r), 0.5 * PI, PI]]
+		for corner in corners:
+			for i in 7: points.append(corner[0] + Vector2.from_angle(lerpf(corner[1], corner[2], i / 6.0)) * (r - unit))
+		points.append(points[0])
+		var dash := 6.0 * unit
+		var gap := 4.0 * unit
+		var carry := 0.0
+		var drawing := true
+		for i in range(1, points.size()):
+			var a := points[i - 1]; var b := points[i]
+			var leg := a.distance_to(b)
+			var at := 0.0
+			while at < leg:
+				var run := minf((dash if drawing else gap) - carry, leg - at)
+				if drawing: draw_line(a.lerp(b, at / leg), a.lerp(b, (at + run) / leg), Color("e1bc85"), 2.0 * unit, true)
+				at += run; carry += run
+				if carry >= (dash if drawing else gap) - 0.001: carry = 0.0; drawing = not drawing
+
+## The 5 x 4 pier map in a pipe row: this room dark, the other end red.
+class Locator extends Control:
+	var unit := 1.0
+	var me := ""
+	var to := ""
+	func _init() -> void: mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		for r in 4:
+			for c in 5:
+				var key := "%d,%d" % [c, r]
+				var color := Color("633b21") if key == me else (Color("ff624b") if key == to else Color("e1cba3"))
+				var box := StyleBoxFlat.new(); box.bg_color = color; box.set_corner_radius_all(int(maxf(1.0, 1.5 * unit))); box.anti_aliasing = true
+				draw_style_box(box, Rect2(Vector2(c * 8.0, r * 8.0) * unit, Vector2(6.0, 6.0) * unit))
+
+## A plot's animated in/out thumbnail (the preview's .flow): the lot clipped to a rounded
+## square, blue inlets on top with plates dropping in, green outlets below sending plates out.
+class FlowThumb extends Control:
+	const GridArt = preload("res://scripts/grid/grid_art.gd")
+	var unit := 1.0
+	var piece := "lot-locked"
+	var ins := 0
+	var outs := 0
+	var reduced_motion := false
+	var _time := 0.0
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		clip_contents = false
+	func _process(delta: float) -> void:
+		if reduced_motion: return
+		_time += delta; queue_redraw()
+	func _draw() -> void:
+		var u := unit
+		var lot := Rect2(Vector2(10, 10) * u, Vector2(68, 68) * u)
+		var back := StyleBoxFlat.new(); back.bg_color = Color("6f4423"); back.set_corner_radius_all(int(8 * u)); back.anti_aliasing = true
+		draw_style_box(back, lot)
+		# The lot art: 105 px wide, at -18, -62 inside the lot box (the preview's .flow .lot img),
+		# drawn through a region that keeps it inside the box.
+		var art := GridArt.texture(piece)
+		var scale := 105.0 * u / art.get_width()
+		var origin := lot.position + Vector2(-18, -62) * u
+		var src := Rect2((lot.position - origin) / scale, lot.size / scale)
+		draw_texture_rect_region(art, lot, src)
+		for i in ins:
+			var x := 88.0 * (i + 1) / (ins + 1) * u
+			_port(Vector2(x, 6.0 * u), true)
+			_plate(x, 1.4, i * 0.25, true)
+		for i in outs:
+			var x := 88.0 * (i + 1) / (outs + 1) * u
+			_port(Vector2(x, size.y - 14.0 * u), false)
+			_plate(x, 1.4, 0.5 + i * 0.25, false)
+	func _port(at: Vector2, inlet: bool) -> void:
+		var u := unit
+		var box := StyleBoxFlat.new(); box.bg_color = Color("6fb8ff") if inlet else Color("6fe08c"); box.set_corner_radius_all(int(3 * u)); box.anti_aliasing = true
+		draw_style_box(box, Rect2(at - Vector2(6, 0) * u, Vector2(12, 8) * u))
+		draw_rect(Rect2(at + Vector2(-6, 6) * u, Vector2(12, 2) * u), Color("3d84cf") if inlet else Color("3aa95a"))
+	func _plate(x: float, period: float, delay: float, inlet: bool) -> void:
+		if reduced_motion: return
+		var u := unit
+		var t := fposmod((_time - delay) / period, 1.0)
+		var y: float
+		var alpha: float
+		if inlet:
+			y = -12.0 * u + 26.0 * u * minf(t / 0.8, 1.0) + maxf(0.0, t - 0.8) * 20.0 * u
+			alpha = clampf(t / 0.25, 0.0, 1.0) * (1.0 - clampf((t - 0.8) / 0.2, 0.0, 1.0))
+		else:
+			y = size.y + 12.0 * u - 26.0 * u * (1.0 - t)
+			alpha = clampf(t / 0.2, 0.0, 1.0) * (1.0 - clampf((t - 0.75) / 0.25, 0.0, 1.0))
+		draw_circle(Vector2(x, y + 5.0 * u), 5.0 * u, Color(1, 1, 1, alpha))
+		draw_arc(Vector2(x, y + 5.0 * u), 5.0 * u, 0, TAU, 20, Color(0.94, 0.54, 0.36, alpha), 2.0 * u, true)

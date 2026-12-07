@@ -25,7 +25,9 @@ func play(seconds: float) -> void: await create_timer(seconds).timeout
 
 func dive_to_arena() -> void:
 	var ui = app.expedition_ui
-	app._open_landmark("Submarine"); ui.start()
+	app._open_landmark("Submarine")
+	while app.transition.busy: await process_frame
+	ui.start()
 	var r: Dictionary = live()
 	r.y = float(Book.run_route(r).encounter_start) + 1.5; r.x = 5.5; r.vx = 0.0
 	ui.update({"expedition": Book.snapshot(app.session._state, app.session._store)}, 0.0); ui.view.snap_camera()
@@ -40,7 +42,10 @@ func run() -> void:
 	var s = Session.new_session(24, {"starting_coins": 10000})
 	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]: s.command({"type": "clear_trash", "id": identity})
 	s.command({"type": "reveal_dock"})
-	app.session = s; app._refresh(); app._layout()
+	app.session = s
+	# A new game opens on the grid (#88), which hides the room; this legacy restaurant has none.
+	app.grid_screen.hide(); app.world.visible = true
+	app._refresh(); app._layout()
 	if app.performance_overlay != null: app.performance_overlay.hide()
 	var ui = app.expedition_ui
 

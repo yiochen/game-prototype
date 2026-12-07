@@ -1,5 +1,5 @@
 extends SceneTree
-## #89: real touches on the guest room's grid tile (Enter room, Collect), the
+## #89: real touches on the guest room's grid sheet (Enter, Collect), the
 ## dock's Workshop button, a note pile tapped in the room, and Edit without a
 ## People tab, and Start a new game on a save that will not open.
 const Session = preload("res://scripts/session.gd")
@@ -26,11 +26,13 @@ func tap_at(at: Vector2) -> void:
 func tap(control: Control) -> void:
 	await tap_at(control.get_global_rect().get_center())
 
-func sheet_button(prefix: String) -> Button:
-	for row in app.grid_screen._sheet.get_children():
-		for child in row.get_children():
-			if child is Button and str(child.text).begins_with(prefix): return child
-	return null
+func sheet_button(caption: String) -> Button:
+	return app.grid_screen.sheet_button(caption)
+
+## Every frame, as the game does.
+func live(n := 5) -> void:
+	for i in n:
+		app._refresh(); await process_frame
 
 func run() -> void:
 	root.size = Vector2i(390, 844)
@@ -43,10 +45,10 @@ func run() -> void:
 	app.session.command({"type": "room_cheat_fill_notes"})
 	app._refresh(); app._layout()
 	app._open_grid()
-	await frames(5)
-	await tap(app.grid_screen._tiles["2,3"])
+	await live(5)
+	await tap(app.grid_screen._tiles["2,3"]); await live(3)
 	check(app.grid_screen._selected == "2,3", "a touch selects the guest room")
-	var collect := sheet_button("Collect $")
+	var collect := sheet_button("Collect notes")
 	check(collect != null and not collect.disabled, "the room's sheet offers Collect")
 	var coins := int(app.session.snapshot().coins)
 	var notes := int(app.session.snapshot().room.notes)
@@ -54,16 +56,18 @@ func run() -> void:
 	check(int(app.session.snapshot().coins) == coins + notes and app.session.snapshot().room.notes == 0, "a touch on Collect takes every note at full value")
 	# The dock, once cleared, opens the Workshop from the grid.
 	for i in 4: app.session.command({"type": "grid_clear", "c": 3, "r": 3})
-	app.grid_screen.refresh(app.session.snapshot())
-	await frames(3)
-	await tap(app.grid_screen._tiles["3,3"])
+	await live(3)
+	await tap(app.grid_screen._tiles["3,3"]); await live(3)
 	var workshop := sheet_button("Workshop")
 	check(workshop != null, "the cleared dock offers the Workshop")
-	await tap(app.grid_screen._tiles["2,3"])
-	var enter := sheet_button("Enter room")
-	check(enter != null, "the room's sheet offers Enter room")
+	await tap(app.grid_screen._tiles["2,3"]); await live(3)
+	var enter := sheet_button("Enter")
+	check(enter != null, "the room's sheet offers Enter")
 	if enter != null: await tap(enter)
-	check(not app.grid_screen.visible, "Enter room closes the grid onto the room")
+	await frames(2)
+	while app.transition.busy: await process_frame
+	await live(3)
+	check(not app.grid_screen.visible, "Enter closes the grid onto the room")
 	# A note pile tapped in the room still collects.
 	app.session.command({"type": "room_cheat_fill_notes"})
 	app._refresh()
@@ -72,8 +76,12 @@ func run() -> void:
 	coins = int(app.session.snapshot().coins)
 	await tap_at(app.world.cell_base(float(pile.x), float(pile.y)))
 	check(int(app.session.snapshot().coins) > coins, "tapping a pile in the room collects it")
+	# The room's HUD is the shared kit (#88): the cash pill and Edit, 44 px tall.
+	check(app.cash_pill.visible and app.cash_pill.amount == int(app.session.snapshot().coins) - app.wallet_pending, "the cash pill shows the balance")
+	check(app.edit_pill.visible and not app.edit.visible and app.edit_pill.size.y >= 44.0, "Edit is the shared HUD pill, 44 px tall")
 	# Edit has no People tab.
-	await tap(app.edit)
+	await tap(app.edit_pill)
+	check(app.session.snapshot().mode == "edit" and app.editing_pill.visible and not app.edit_pill.visible, "a touch on Edit enters Edit with the Editing cue")
 	app._layout()
 	await frames(5)
 	check(not app.editor_ui.layers["people"].visible, "Edit shows no People tab in a room")

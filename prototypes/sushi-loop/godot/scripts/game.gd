@@ -4,10 +4,21 @@ const FloorPresentation = preload("res://scripts/floor_presentation.gd")
 const FloorBook = preload("res://scripts/floor_book.gd")
 ## Room grid (#86): a plain stand-in screen until the real home screen (#88).
 const GridScreen = preload("res://scripts/grid/grid_screen.gd")
+const UiPlayground = preload("res://scripts/ui/ui_playground.gd")
 const Cheats = preload("res://scripts/cheats.gd")
 const CheatMenu = preload("res://scripts/cheat_menu.gd")
 const GridRules = preload("res://scripts/grid/grid.gd")
 var grid_screen: GridScreen
+## ‹ Pier: in a guest room, back to the grid (#88).
+var pier_button: UiHud
+## The guest-room game's HUD in the shared kit (#88): the cash pill, Edit and the Editing cue.
+## The legacy capsules above stay for the pre-#89 restaurant galleries.
+var cash_pill: UiHud
+var edit_pill: UiHud
+var editing_pill: UiHud
+var _hud_unit := 0.0
+## Every shared widget (scripts/ui/), from DEV · UI playground or --ui-playground.
+var ui_playground: UiPlayground
 ## Floating DEV menu, present only with the cheat flag on. Screens register providers.
 var cheat_menu: CheatMenu
 var floor_ui: FloorPresentation
@@ -42,7 +53,9 @@ var show_workshop_gallery := false
 const Odometer = preload("res://scripts/odometer.gd")
 const CashFlights = preload("res://scripts/cash_flights.gd")
 const AwayNotice = preload("res://scripts/away_notice.gd")
-const NewDot = preload("res://scripts/new_dot.gd")
+const UiDot = preload("res://scripts/ui/ui_dot.gd")
+const UiHud = preload("res://scripts/ui/ui_hud.gd")
+const UiMotion = preload("res://scripts/ui/ui_motion.gd")
 const Away = preload("res://scripts/features/away.gd")
 const TipArt = preload("res://scripts/tip_art.gd")
 const Tips = preload("res://scripts/features/tips.gd")
@@ -58,8 +71,8 @@ var wallet_pending := 0
 var tap_tip: Dictionary = {}
 ## #29: the while-away cue under the balance, and the new-stock dot on Edit/Shop.
 var away_notice: AwayNotice
-var edit_dot: NewDot
-var shop_dot: NewDot
+var edit_dot: UiDot
+var shop_dot: UiDot
 ## Wall clock for time away; tests freeze it (>= 0) so background/resume adds no time.
 static var frozen_clock := -1.0
 var expedition_ui: ExpeditionPresentation
@@ -118,6 +131,11 @@ var shop: Button
 var edit: Button
 var gallery_buttons: Array[Button] = []
 var autosave_elapsed := 0.0
+## Under the grid home the restaurant is off screen: the per-frame snapshot and refresh
+## (about 2.5 ms on a Pixel 10 Pro) run at REFRESH_HIDDEN_SECONDS, or at once on an event.
+const REFRESH_HIDDEN_SECONDS := 0.1
+var _hidden_refresh_elapsed := 0.0
+var _frame_events := false
 var pointer := -1
 var previous_pointer := Vector2.ZERO
 var last_screen_press := Vector2.ZERO
@@ -228,10 +246,10 @@ func _ready() -> void:
 	add_child(editing_icon)
 	shop = make_button("Shop", "shop", true)
 	edit = make_button("Edit", "edit", false)
-	edit_dot = NewDot.new(); edit.add_child(edit_dot)
+	edit_dot = UiDot.new(); edit.add_child(edit_dot)
 	editor_ui = EditorPresentation.new()
 	add_child(editor_ui)
-	shop_dot = NewDot.new(); editor_ui.shop.add_child(shop_dot)
+	shop_dot = UiDot.new(); editor_ui.shop.add_child(shop_dot)
 	editor_ui.command_requested.connect(_editor_command)
 	editor_ui.item_pointer.connect(_inventory_pointer)
 	editor_ui.item_armed.connect(_arm_item)
@@ -287,6 +305,7 @@ func _ready() -> void:
 	workshop_ui.close_requested.connect(_leave_workshop)
 	transition = SceneTransition.new(); add_child(transition)
 	_make_grid_screen()
+	_make_ui_playground()
 	expedition_ui.leave_with = func(from: Vector2, work: Callable): transition.play(from, work, func(): return _landmark_point("Submarine"))
 	staff_ui.tray_source=editor_ui
 	staff_ui.recipe_overlay=recipe_ui
@@ -375,38 +394,68 @@ func _ready() -> void:
 		_resume_restaurant()
 		save_now()
 
-## The grid is reached from the cheat menu (or --grid at launch) until #88 makes it the home screen.
+## The room grid is the home screen of a guest room game (#88); a legacy game reaches it
+## from the cheat menu (or --grid at launch). It sits under the Workshop, the dive and the
+## iris, so those open over it and close back onto it.
 func _make_grid_screen() -> void:
 	grid_screen = GridScreen.new()
 	add_child(grid_screen)
+	move_child(grid_screen, expedition_ui.get_index())
 	grid_screen.command_requested.connect(_grid_command)
 	grid_screen.tapped.connect(func(): audio.play_cue("click"))
 	grid_screen.close_requested.connect(func():
 		grid_screen.hide()
+		world.visible = true
 		_refresh()
 		world.grab_focus())
 	grid_screen.enter_room_requested.connect(_enter_room)
 	grid_screen.dock_requested.connect(func(destination: String):
-		grid_screen.hide()
-		_refresh()
+		if not _room_game():
+			grid_screen.hide(); world.visible = true
+			_refresh()
 		_open_landmark(destination))
-	# A guest room game opens on the grid (#89), the home screen until #88.
 	if ("--grid" in OS.get_cmdline_user_args() or _room_game()) and not show_gallery and not show_editor_gallery: _open_grid.call_deferred()
+	pier_button = UiHud.new()
+	pier_button.accessibility_name = "Back to the pier"
+	pier_button.pressed.connect(_leave_room)
+	pier_button.hide()
+	add_child(pier_button)
+	cash_pill = UiHud.new(); cash_pill.accessibility_name = "Cash"; cash_pill.hide(); add_child(cash_pill)
+	edit_pill = UiHud.new(); edit_pill.accessibility_name = "Edit"; edit_pill.hide(); add_child(edit_pill)
+	edit_pill.pressed.connect(func(): audio.play_cue("click"); _editor_command({"type": "set_mode", "mode": "edit"}))
+	editing_pill = UiHud.new(); editing_pill.accessibility_name = "Editing restaurant"; editing_pill.hide(); add_child(editing_pill)
+	for pill in [cash_pill, edit_pill, editing_pill]: move_child(pill, pier_button.get_index())
 
-## Enter a guest room from its grid sheet (#87: any guest room). The room
-## behind the grid is swapped; its presentation-only effects start fresh.
+## Enter a guest room from the grid (#87: any guest room): the iris closes on its plot,
+## the room behind the grid is swapped in (its presentation-only effects start fresh)
+## and the iris reopens on the room.
 func _enter_room(key: String) -> void:
-	if save_blocked or backgrounded: return
-	var result := dispatch({"type": "room_enter", "room": key})
-	if not result.get("ok", false):
-		grid_screen.result(result)
-		return
-	world.dish_flights.clear()
-	world.sale_pops.clear()
-	world.tip_effects.clear()
-	_refresh()
-	world.update_layout()
-	grid_screen.close_requested.emit()
+	if save_blocked or backgrounded or transition.busy: return
+	transition.play(grid_screen.plot_point(key), func():
+		var result := dispatch({"type": "room_enter", "room": key})
+		if not result.get("ok", false):
+			grid_screen.result(result)
+			return
+		world.dish_flights.clear()
+		world.sale_pops.clear()
+		world.tip_effects.clear()
+		grid_screen.hide()
+		world.visible = true
+		_refresh()
+		world.update_layout()
+		world.grab_focus(), func(): return world.get_global_rect().get_center() if world.portrait.size == Vector2.ZERO else world.portrait.get_center())
+
+## ‹ Pier or system Back in a room: back to the grid with that room still selected.
+func _leave_room() -> void:
+	if save_blocked or backgrounded or transition.busy or grid_screen.visible: return
+	audio.play_cue("click")
+	var key := session.open_room()
+	transition.play(pier_button.get_global_rect().get_center(), func():
+		_open_grid(key), func(): return grid_screen.plot_point(key))
+
+## The guest-room game wears the shared kit HUD; galleries keep the legacy restaurant's.
+func _kit_hud() -> bool:
+	return cash_pill != null and _room_game() and not show_gallery and not show_editor_gallery
 
 func _room_game() -> bool:
 	return session != null and session._configuration.has("room")
@@ -415,9 +464,12 @@ func _toggle_grid() -> void:
 	if grid_screen.visible: grid_screen.close_requested.emit()
 	else: _open_grid()
 
-func _open_grid() -> void:
-	if save_blocked or backgrounded or transition.busy: return
-	grid_screen.open(session.snapshot())
+func _open_grid(select := "") -> void:
+	if save_blocked or backgrounded: return
+	grid_screen.reduced_motion = world.reduced_motion
+	grid_screen.open(session.snapshot(), select)
+	world.visible = false
+	_refresh()
 
 func _grid_command(request: Dictionary) -> void:
 	if save_blocked or backgrounded: return
@@ -427,10 +479,20 @@ func _grid_command(request: Dictionary) -> void:
 	grid_screen.refresh(world.state)
 	grid_screen.result(result)
 
+func _make_ui_playground() -> void:
+	var asked := "--ui-playground" in OS.get_cmdline_user_args()
+	if not Cheats.enabled() and not asked: return
+	ui_playground = UiPlayground.new(); add_child(ui_playground)
+	ui_playground.close_requested.connect(func(): ui_playground.hide())
+	if asked: ui_playground.call_deferred("open")
+
 func _layout_grid(area: Rect2, top_inset: float) -> void:
+	if ui_playground != null:
+		ui_playground.position = area.position; ui_playground.size = area.size
+		ui_playground.top_inset = top_inset
 	if grid_screen != null:
-		grid_screen.position = area.position + Vector2(0, top_inset)
-		grid_screen.size = Vector2(area.size.x, area.size.y - top_inset)
+		grid_screen.position = area.position; grid_screen.size = area.size
+		grid_screen.top_inset = top_inset
 	if cheat_menu != null: cheat_menu.layout(Rect2(area.position + Vector2(0, top_inset), Vector2(area.size.x, area.size.y - top_inset)))
 
 func _make_cheat_menu() -> void:
@@ -440,6 +502,7 @@ func _make_cheat_menu() -> void:
 	cheat_menu.register("game", func(): return [
 		{"section": "Game", "label": "+1000 cash", "action": func(): _grid_command({"type": "cheat_cash", "amount": 1000})},
 		{"section": "Game", "label": "Close room grid" if grid_screen.visible else "Open room grid", "action": _toggle_grid},
+		{"section": "Game", "label": "DEV · UI playground", "action": func(): ui_playground.open()},
 		# Time away (#87): a settling run of the rooms credits sale cash for the time.
 		{"section": "Game", "label": "DEV · Away 30 min", "action": func(): _begin_away_settling("credit", 1800.0)},
 		{"section": "Game", "label": "DEV · Away 2 h", "action": func(): _begin_away_settling("credit", 7200.0)},
@@ -569,7 +632,14 @@ func _style_native_button(button: Button, unit: float, held = null) -> void:
 
 func _layout_hud(area: Rect2, unit: float) -> void:
 	var top: float = area.position.y + (124 * unit if show_gallery and not show_clearance_gallery else 32 * unit)
-	coin_panel.position = Vector2(area.position.x + 24 * unit, top)
+	var left: float = area.position.x + 24 * unit
+	if pier_button != null and _room_game():
+		# ‹ Pier leads the room's HUD (#88), in kit px (a 390 px phone).
+		var kit_unit := unit * 720.0 / 390.0
+		pier_button.setup({"glyph": "back", "text": "Pier"}, kit_unit)
+		pier_button.position = Vector2(area.position.x + 10.0 * kit_unit, top + 28 * unit - pier_button.size.y * 0.5)
+		left = pier_button.position.x + pier_button.size.x + 6.0 * kit_unit
+	coin_panel.position = Vector2(left, top)
 	skin.apply_panel(coin_panel, "coin-panel", unit)
 	coin_panel.size = Vector2(240, 100) * unit
 	var coin_face := skin.face_rect("coin-panel", Rect2(coin_panel.position, coin_panel.size), unit)
@@ -602,7 +672,7 @@ func _layout_hud(area: Rect2, unit: float) -> void:
 	UISkin.layout_caption(money, money_frame, font_size)
 	# The reserved earnings line under the balance, present even when empty.
 	away_notice.place(Rect2(coin_panel.position + Vector2(18 * unit, coin_panel.size.y + 2 * unit), Vector2(320, 44) * unit), unit)
-	editing_panel.position = Vector2(area.position.x + 280 * unit, top)
+	editing_panel.position = Vector2(coin_panel.position.x + 256 * unit, top)
 	skin.apply_panel(editing_panel, "control-wood", unit)
 	editing_panel.size = Vector2(190, 100) * unit
 	var editing_face := skin.face_rect("control-wood", Rect2(editing_panel.position, editing_panel.size), unit)
@@ -614,6 +684,27 @@ func _layout_hud(area: Rect2, unit: float) -> void:
 	editing_icon.position = Vector2(group_left, editing_face.get_center().y - editing_icon_size.y * 0.5)
 	editing_icon.size = editing_icon_size
 	UISkin.layout_caption(editing_cue, Rect2(group_left + editing_icon_size.x + 10 * unit, editing_face.position.y, caption_width, editing_face.size.y), editing_font_size)
+	if _kit_hud(): _layout_kit_hud(area, unit, top)
+
+## ‹ Pier, the cash pill and the away line at the left; Edit (or the Editing cue) at the right.
+## In kit px: 44 px pills 10 px from the edges, as on the grid home.
+func _layout_kit_hud(area: Rect2, unit: float, top: float) -> void:
+	var k := unit * 720.0 / 390.0
+	var centre_y := top + 28 * unit
+	if not is_equal_approx(_hud_unit, k):
+		_hud_unit = k
+		cash_pill.setup({"icon": "currency/cash", "text": UiMotion.grouped(_shown_coins()), "status": true}, k)
+		edit_pill.setup({"glyph": "edit", "text": "Edit"}, k)
+		editing_pill.setup({"glyph": "edit", "text": "Editing", "status": true}, k)
+	# ‹ Pier's slot stays reserved while it hides for Edit, so the pill does not jump.
+	var left := pier_button.position.x + pier_button.size.x + 6.0 * k
+	cash_pill.position = Vector2(left, centre_y - cash_pill.size.y * 0.5)
+	# Cash flies to the pill's coin (its first item, 8 kit px in).
+	cash_flights.target = cash_pill.position + Vector2(8.0 + 17.0, 22.0) * k
+	away_notice.place(Rect2(Vector2(cash_pill.position.x, cash_pill.position.y + cash_pill.size.y + 4.0 * k), Vector2(320, 44) * unit), unit)
+	edit_pill.position = Vector2(area.end.x - 10.0 * k - edit_pill.size.x, centre_y - edit_pill.size.y * 0.5)
+	# Editing sits beside the balance; the editor's Live owns the top-right corner.
+	editing_pill.position = Vector2(cash_pill.position.x + cash_pill.size.x + 6.0 * k, centre_y - editing_pill.size.y * 0.5)
 
 func _place_native_button(button: Button, bounds: Rect2, unit: float, font_size: float, icon_width: float) -> void:
 	# Lower the previous viewport's native minimum before assigning the new
@@ -756,6 +847,7 @@ func _process(delta: float) -> void:
 		world.time += delta
 	elif not show_gallery and not show_editor_gallery and simulation_enabled:
 		var events: Array = advance_time(delta, false, int(Away.definition().max_steps_per_frame))
+		_frame_events = not events.is_empty()
 		autosave_elapsed += delta
 		if not events.is_empty() or autosave_elapsed >= 3.0:
 			store.request_autosave(session.save_data())
@@ -766,6 +858,8 @@ func _process(delta: float) -> void:
 		tea_ui.reduced_motion = world.reduced_motion
 		tea_ui.update(delta, audio)
 	else: audio.set_pour(0.0)
+	if grid_screen != null: grid_screen.set_covered(_restaurant_covered())
+	world.covered = _restaurant_covered()
 	if expedition_ui != null and expedition_ui.visible:
 		expedition_ui.reduced_motion = world.reduced_motion
 		expedition_ui.update({"expedition": ExpeditionBook.snapshot(session._state, session._store)}, delta)
@@ -773,7 +867,12 @@ func _process(delta: float) -> void:
 	world.sale_pops = world.sale_pops.filter(func(pop: Dictionary): return world.time - float(pop.time) < 1.0)
 	TipArt.expire(world)
 	world.clearance_removals = world.clearance_removals.filter(func(item: Dictionary): return world.time-float(item.started) < .26)
-	_refresh()
+	_hidden_refresh_elapsed += delta
+	var hidden := grid_screen != null and grid_screen.visible and not transition.busy
+	if not hidden or _frame_events or _hidden_refresh_elapsed >= REFRESH_HIDDEN_SECONDS:
+		_hidden_refresh_elapsed = 0.0
+		_refresh()
+	_frame_events = false
 
 ## `max_steps` > 0 caps the service steps this call runs (a frame's budget, #87).
 func advance_time(elapsed: float, refresh_view := true, max_steps := 0) -> Array:
@@ -813,6 +912,8 @@ func _refresh() -> void:
 		workshop_ui.refresh(world.state)
 	if transition != null: transition.reduced_motion = world.reduced_motion
 	if grid_screen != null and grid_screen.visible: grid_screen.refresh(world.state)
+	if pier_button != null:
+		pier_button.visible = _room_game() and not grid_screen.visible and not show_gallery and world.state.get("mode", "live") != "edit"
 	world.prune_dish_flights()
 	if recipe_ui != null: recipe_ui.refresh(world.state)
 	odometer.reduced_motion = world.reduced_motion
@@ -821,17 +922,26 @@ func _refresh() -> void:
 		money.text = coins_text
 		money.accessibility_description = "%s coins" % coins_text
 		_layout_hud(world.hud_area(), world.portrait.size.x / 720.0)
+	var kit := _kit_hud()
+	for legacy in [coin_panel, coin, odometer]: legacy.visible = not kit
 	var editing: bool = world.state.get("mode", "live") == "edit"
-	editing_cue.visible = editing and not show_gallery
+	editing_cue.visible = editing and not show_gallery and not kit
 	editing_panel.visible = editing_cue.visible
 	editing_icon.visible = editing_cue.visible
 	shop.visible = show_gallery and not show_shop_gallery and not show_exhibition_gallery
-	edit.visible = not show_gallery and not editing
+	edit.visible = not show_gallery and not editing and not kit
+	if cash_pill != null:
+		var on_room := kit and not grid_screen.visible
+		cash_pill.visible = on_room
+		edit_pill.visible = on_room and not editing
+		editing_pill.visible = on_room and editing
+		if kit and cash_pill.amount != _shown_coins(): cash_pill.set_amount(_shown_coins())
 	var fresh := bool(world.state.get("shop", {}).get("fresh", false))
 	var hud_unit := world.portrait.size.x / 720.0
-	edit_dot.visible = fresh
+	edit_dot.shown(fresh)
+	if edit_pill != null and edit_pill.dot != fresh: edit_pill.set_dot(fresh)
 	edit_dot.place(edit.size.x, edit.size.y * 0.5, hud_unit)
-	shop_dot.visible = fresh and not shop_ui.visible
+	shop_dot.shown(fresh and not shop_ui.visible)
 	shop_dot.place(editor_ui.shop.size.x, 28 * hud_unit, hud_unit)
 	editor_ui.shop.accessibility_description = "New stock" if fresh else ""
 	edit.accessibility_description = "New Shop stock" if fresh else ""
@@ -1307,6 +1417,8 @@ func _notification(what: int) -> void:
 		if is_instance_valid(world): _layout()
 		_resume_restaurant()
 	elif what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		if what == NOTIFICATION_WM_GO_BACK_REQUEST and ui_playground != null and ui_playground.visible:
+			ui_playground.hide();return
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST and expedition_ui != null and expedition_ui.back():
 			save_now();return
 		if expedition_ui != null: expedition_ui.suspend()
@@ -1337,6 +1449,9 @@ func _notification(what: int) -> void:
 			_cancel_gesture()
 			_editor_command({"type": "editor_select", "id": null})
 			return
+		if what == NOTIFICATION_WM_GO_BACK_REQUEST and grid_screen != null and grid_screen.visible and grid_screen.back(): return
+		if what == NOTIFICATION_WM_GO_BACK_REQUEST and _room_game() and grid_screen != null and not grid_screen.visible and session.snapshot().get("mode", "live") != "edit":
+			_leave_room();return
 		_begin_away()
 		save_now()
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST: get_tree().quit()
@@ -1566,7 +1681,9 @@ func _open_dock(destination: String) -> void:
 ## Back at the bar: recentre the starter restaurant floor.
 ## Screen point of a dock landmark (the iris closes or reopens on it).
 func _landmark_point(destination: String) -> Vector2:
-	if _room_game(): return get_viewport_rect().size * 0.5
+	if _room_game():
+		var dock := grid_screen.dock_key()
+		return grid_screen.plot_point(dock) if grid_screen.visible and dock != "" else get_viewport_rect().size * 0.5
 	var scene: Dictionary = world.state.get("expansion", {})
 	var dock_x := float(scene.get("offset_x", 0))
 	var base: Vector2 = world.cell_base(7.5 + dock_x if destination == "Submarine" else 8.8 + dock_x, 7.2)

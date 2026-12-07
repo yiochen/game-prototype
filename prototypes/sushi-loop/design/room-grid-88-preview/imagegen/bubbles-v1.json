@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Create a sheet of in-world speech-bubble art for a cozy sushi-harbor mobile game on a fully transparent background.\n\nImage 1 is the game's approved tappable tea bubble: a cream (#fff6e2) bubble with a thick even dark walnut (#5a3418) outline, a short tail, and inside it an illustrated teacup drawn in the same walnut line style with flat soft fills and a slight inner shading. Match its outline weight, colours, flat rendering and cute simplicity exactly. No gloss, no gradients beyond the subtle flat shading the reference has, no drop shadow.\n\nLay out 8 items on a 4 x 2 grid, each centred in its own cell with wide transparent space around it, nothing touching, no text:\nRow 1:\n1. The EMPTY bubble: the same round cream bubble and walnut outline, but its short tail at the BOTTOM CENTRE pointing straight down. Nothing inside. Perfectly symmetric left to right.\n2. The same empty bubble, alert variant: identical shape, outline in warm red (#b84432), interior pale cream.\n3. Cash: a small bundle of green banknotes with a paper band, in the teacup's walnut line style.\n4. Salvage trip: a ship anchor in navy and brass, walnut line style.\nRow 2:\n5. Kitchen rush: a flame, orange and yellow, walnut line style.\n6. Plates lost: a warning triangle in yellow-orange with a walnut exclamation mark, walnut line style.\n7. Salvage: a small heap of gold-yellow sea salvage (a chunky yellow nugget, a small cog and a bolt), walnut line style, mostly yellow so it reads at a glance.\n8. Variety: a white sushi plate with one salmon nigiri, walnut line style.\nItems 3\u20138 have no bubble behind them; each icon on its own. Each icon centred in its cell and the same optical size, sized to fit inside the empty bubble's interior.\n",
+  "refs": [
+    "ref-tea-bubble.png",
+    "../assets/cash.png"
+  ],
+  "out": "bubbles-v1.png",
+  "size": "1536x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 7.0,
+  "usage": {
+    "input_tokens": 832,
+    "input_tokens_details": {
+      "image_tokens": 400,
+      "text_tokens": 432
+    },
+    "output_tokens": 1132,
+    "output_tokens_details": {
+      "image_tokens": 1132,
+      "text_tokens": 0
+    },
+    "total_tokens": 1964
+  },
+  "revised_prompt": null
+}

@@ -13,10 +13,12 @@ extends Control
 const WorkshopBook = preload("res://scripts/workshop_book.gd")
 const ShipArt = preload("res://scripts/ship_art.gd")
 const Harpoon = preload("res://scripts/expedition/harpoon_art.gd")
-const Wood = preload("res://scripts/wood_skin.gd")
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
 const Typography = preload("res://scripts/typography.gd")
 const GameButton = preload("res://scripts/game_button.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
+const UiBox = preload("res://scripts/ui/ui_box.gd")
+const UiHud = preload("res://scripts/ui/ui_hud.gd")
 const INK := Color("592c10")
 const MUTED := Color("866347")
 const TEAL := Color("17675f")
@@ -36,7 +38,6 @@ const GROUPS := [["equipment", "Equipment"], ["powerup", "Power-ups"]]
 signal upgrade_requested(request: Dictionary)
 signal close_requested(from: Vector2)
 
-var wood = Wood.new()
 var font: Font
 var heavy: Font
 var state: Dictionary = {}
@@ -53,19 +54,18 @@ var room_rect := Rect2()
 var room: Control
 var sign_label: Label
 var door: Button
-var door_tag: Panel
-var door_label: Label
+## The doorway's "‹ Sushi Bar" tag: a shared HUD capsule (status only; the doorway is the button).
+var door_tag: UiHud
 var hero: Button
 var cradle: TextureRect
 var ship: ShipCanvas
-var salvage_pill: Panel
-var salvage_icon: TextureRect
-var salvage_label: Label
-var tray: Panel
-var tray_face: TextureRect
+var salvage_pill: UiHud
+var tray: UiBox
 var tabs: Array[Button] = []
-var catalog_shade: ColorRect
+var catalog_shade: UiBox
 var catalog_backing: Panel
+## The kit unit the shared widgets were last set up at (kit px are a 390 px phone).
+var _kit := 0.0
 var catalog: ScrollContainer
 var content: VBoxContainer
 var rows: Dictionary = {}
@@ -208,24 +208,21 @@ func _ready() -> void:
 	sign_label.add_theme_color_override("font_color", Color("5a2f12"))
 	door = _flat_button("Back to the Sushi Bar"); add_child(door)
 	door.pressed.connect(func(): leave())
-	door_tag = Panel.new(); door_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE; door.add_child(door_tag)
-	door_label = _label(door_tag, heavy); door_label.text = "‹  Sushi Bar"; door_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; door_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	door_tag = UiHud.new(); door.add_child(door_tag)
 	cradle = TextureRect.new(); cradle.texture = ShipArt.texture("cradle.png"); cradle.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; cradle.stretch_mode = TextureRect.STRETCH_SCALE; cradle.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(cradle)
 	ship = ShipCanvas.new(); ship.mouse_filter = Control.MOUSE_FILTER_IGNORE; ship.set_process(false); add_child(ship)
 	hero = _flat_button("Test-fire the harpoon"); add_child(hero)
 	hero.pressed.connect(func(): ship.fire(_tier("harpoon")))
-	salvage_pill = Panel.new(); salvage_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(salvage_pill)
-	salvage_icon = TextureRect.new(); salvage_icon.texture = load("res://assets/expedition/kit/gold-00.png"); salvage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; salvage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; salvage_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE; salvage_pill.add_child(salvage_icon)
-	salvage_label = _label(salvage_pill, heavy); salvage_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	tray = Panel.new(); tray.mouse_filter = Control.MOUSE_FILTER_STOP; tray.accessibility_name = "Upgrades"; add_child(tray)
-	tray_face = PopupSkin.make_face(tray, wood.texture("wood-grain"))
+	salvage_pill = UiHud.new(); add_child(salvage_pill)
+	tray = UiBox.new(UiKit.sheet()); tray.mouse_filter = Control.MOUSE_FILTER_STOP; tray.accessibility_name = "Upgrades"; add_child(tray)
 	for entry in GROUPS:
 		var tab := GameButton.new(); tab.toggle_mode = true; tab.tone = GameButton.Tone.MAPLE; tab.radius = 28.0
 		tab.text = entry[1]; tab.accessibility_name = entry[1]
 		tab.pressed.connect(func(): select_group(entry[0]))
 		tray.add_child(tab); tabs.append(tab)
 	catalog_backing = Panel.new(); catalog_backing.mouse_filter = Control.MOUSE_FILTER_STOP; catalog_backing.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW; tray.add_child(catalog_backing)
-	catalog_shade = PopupSkin.inner_shadow(catalog_backing)
+	# The cream well clips its scrolling rows; the kit catalog box draws its inner shadow.
+	catalog_shade = UiBox.new(); catalog_backing.add_child(catalog_shade)
 	catalog = ScrollContainer.new(); catalog.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; catalog.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER; catalog.follow_focus = true; catalog_backing.add_child(catalog)
 	content = VBoxContainer.new(); content.size_flags_horizontal = Control.SIZE_EXPAND_FILL; content.add_theme_constant_override("separation", 0); catalog.add_child(content)
 	hide()
@@ -297,7 +294,7 @@ func _build_rows() -> void:
 		var next := _label(row, heavy); next.add_theme_color_override("font_color", TEAL)
 		var marks := RowMarks.new(); marks.font = heavy; marks.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(marks)
 		var buy := GameButton.new(); buy.tone = GameButton.Tone.MAPLE; buy.radius = 40.0; buy.caption_px = 32.0
-		buy.verb = "Upgrade"; buy.cost_icon = salvage_icon.texture; row.add_child(buy)
+		buy.verb = "Upgrade"; buy.cost_icon = UiKit.art("currency/salvage"); row.add_child(buy)
 		buy.pressed.connect(func(): _request(id))
 		var divider := ColorRect.new(); divider.color = Color(.72, .56, .35, .22); divider.mouse_filter = Control.MOUSE_FILTER_IGNORE; row.add_child(divider)
 		rows[id] = {"row": row, "art_box": art_box, "icon": icon, "new_tag": new_tag, "new_label": new_label, "name": name_label, "lv": lv, "lv_label": lv_label,
@@ -317,7 +314,7 @@ func refresh(value: Dictionary) -> void:
 	if next_signature == _signature: return
 	_signature = next_signature
 	var view: Dictionary = value.workshop
-	salvage_label.text = str(int(view.salvage))
+	if salvage_pill.amount != int(view.salvage) and _kit > 0.0: salvage_pill.set_amount(int(view.salvage))
 	salvage_pill.accessibility_name = "%d salvage" % int(view.salvage)
 	for id in rows:
 		var row: Dictionary = rows[id]
@@ -411,19 +408,18 @@ func layout(value: Rect2, inset := 0.0) -> void:
 	var door_rect: Rect2 = to_room.call([45, 290, 210, 530])
 	door.position = door_rect.position; door.size = door_rect.size
 	door.custom_minimum_size = Vector2.ONE * 44.01 / physical
-	var tag_size := Vector2(maxf(150.0 * unit, _string_width(heavy, door_label.text, 30) * unit + 40 * unit), 64 * unit)
-	door_tag.position = Vector2((door.size.x - tag_size.x) * .5, door.size.y - tag_size.y * .55); door_tag.size = tag_size
-	door_tag.add_theme_stylebox_override("panel", _pill(Color("fff3d8"), tag_size.y * .5))
-	door_label.position = Vector2.ZERO; door_label.size = tag_size; door_label.add_theme_font_size_override("font_size", int(28 * unit))
-	# Salvage balance, top right in the same cream pill as the restaurant HUD.
-	var pill_h := 92.0 * unit
-	var pill_w := (110.0 + _string_width(heavy, salvage_label.text, 40)) * unit
-	salvage_pill.position = origin + Vector2(W - pill_w - 30 * unit, maxf(inset - origin.y, 0.0) + 60 * unit)
-	salvage_pill.size = Vector2(pill_w, pill_h)
-	salvage_pill.add_theme_stylebox_override("panel", _pill(Color("fff3d8"), pill_h * .5))
-	salvage_icon.position = Vector2(20, 18) * unit; salvage_icon.size = Vector2(62, 56) * unit
-	salvage_label.position = Vector2(90, 0) * unit; salvage_label.size = Vector2(pill_w - 90 * unit, pill_h)
-	salvage_label.add_theme_font_size_override("font_size", int(40 * unit))
+	# The shared kit widgets, set up once per size (kit px are a 390 px phone).
+	var k := unit * 720.0 / 390.0
+	if not is_equal_approx(_kit, k):
+		_kit = k
+		door_tag.setup({"glyph": "back", "text": "Sushi Bar", "status": true}, k)
+		salvage_pill.setup({"icon": "currency/salvage", "text": str(int(state.get("workshop", {}).get("salvage", 0))), "status": true}, k)
+		tray.configure(UiKit.sheet(), k)
+		var well := UiKit.catalog(); well.fill = Color.TRANSPARENT
+		catalog_shade.configure(well, k)
+	door_tag.position = Vector2((door.size.x - door_tag.size.x) * .5, door.size.y - door_tag.size.y * .55)
+	# Salvage balance, top right in the shared HUD pill (10 kit px in, as on the grid home).
+	salvage_pill.position = origin + Vector2(W - salvage_pill.size.x - 10.0 * k, maxf(inset - origin.y, 0.0) + 30 * unit)
 	# Tray: tabs over the beige catalog, rows compact on short screens.
 	var short := H < W * 1.75
 	var row_h := _row_height(group, short)
@@ -431,12 +427,7 @@ func layout(value: Rect2, inset := 0.0) -> void:
 	var wall := room_rect.position.y + 540.0 * scale
 	var tray_h := _tray_height(group, short, wall, H)
 	tray.position = origin + Vector2(0, H - tray_h)
-	tray.size = Vector2(W, tray_h + 40 * unit) # rounded bottom corners sit off screen
-	var shadow := PopupSkin.flat(Color.TRANSPARENT, 48 * unit)
-	shadow.shadow_color = Color(.35, .18, .05, .22); shadow.shadow_size = int(10 * unit); shadow.shadow_offset = Vector2(0, -2) * unit
-	tray.add_theme_stylebox_override("panel", shadow)
-	PopupSkin.layout_face(tray_face, tray.size, unit)
-	tray_face.material.set_shader_parameter("corner_radius", 48 * unit)
+	tray.size = Vector2(W, tray_h)
 	var ref_w := W / unit
 	for i in range(tabs.size()):
 		var tab := tabs[i]
@@ -445,8 +436,8 @@ func layout(value: Rect2, inset := 0.0) -> void:
 		tab.caption_px = 30.0; tab.fit(unit, physical)
 	catalog_backing.position = Vector2(16, 122) * unit
 	catalog_backing.size = Vector2(ref_w - 32, maxf(80, tray_h / unit - 122 - bottom_pad)) * unit
-	catalog_backing.add_theme_stylebox_override("panel", PopupSkin.flat(Color("fff1d3"), 36 * unit))
-	PopupSkin.layout_inner_shadow(catalog_shade, Rect2(Vector2.ZERO, catalog_backing.size), 36 * unit, unit)
+	catalog_backing.add_theme_stylebox_override("panel", PopupSkin.flat(UiKit.CREAM, UiKit.catalog().radius * k))
+	catalog_shade.position = Vector2.ZERO; catalog_shade.size = catalog_backing.size
 	catalog.position = Vector2(24, 0) * unit; catalog.size = Vector2(catalog_backing.size.x - 48 * unit, catalog_backing.size.y)
 	var rw := catalog.size.x / unit
 	var index := 0
@@ -518,11 +509,6 @@ func _tray_height(id: String, short: bool, wall: float, H: float) -> float:
 	var natural := 18.0 + 88.0 + 16.0 + count * _row_height(id, short) + 8.0 + 22.0
 	return minf(natural * unit, maxf(300.0 * unit, H - wall - 240.0 * unit))
 
-func _pill(color: Color, radius: float) -> StyleBoxFlat:
-	var style := PopupSkin.flat(color, radius)
-	style.border_color = Color("e1bc85"); style.set_border_width_all(maxi(1, int(2 * unit)))
-	style.shadow_color = Color(.45, .27, .1, .35); style.shadow_size = maxi(1, int(2 * unit)); style.shadow_offset = Vector2(0, 5) * unit
-	return style
 
 func cancel_interactions() -> void:
 	for id in rows: rows[id].buy.release()

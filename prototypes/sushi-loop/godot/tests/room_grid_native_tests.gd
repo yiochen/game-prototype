@@ -1,7 +1,7 @@
 extends SceneTree
-## #87: real touches on the grid with several guest rooms. Every guest room
-## tile shows its cash a minute and total, and its sheet enters or collects
-## that room. Numbers change every frame; the buttons must survive it.
+## #87/#88: real touches on the grid with several guest rooms. A guest room's
+## sheet shows its cash a minute and enters or collects that room; ⋯ demolishes
+## a closed one. Numbers change every frame; the buttons must survive it.
 const Session = preload("res://scripts/session.gd")
 const Rooms = preload("res://tests/rooms_helper.gd")
 var app
@@ -25,11 +25,22 @@ func tap(control: Control) -> void:
 	var at := control.get_global_rect().get_center()
 	await touch(at, true); await touch(at, false)
 
-func sheet_button(prefix: String) -> Button:
-	for row in app.grid_screen._sheet.get_children():
-		for child in row.get_children():
-			if child is Button and str(child.text).begins_with(prefix): return child
-	return null
+func sheet_button(caption: String) -> Button:
+	return app.grid_screen.sheet_button(caption)
+
+## Every frame, as the game does.
+func live(n := 5) -> void:
+	for i in n:
+		app._refresh(); await process_frame
+
+func settled() -> void:
+	await frames(2)
+	while app.transition.busy: await process_frame
+	await live(3)
+
+func rate_text() -> String:
+	var chip = app.grid_screen._rate_chip
+	return str(chip.props.get("text", "")) if chip != null else ""
 
 func run() -> void:
 	root.size = Vector2i(390, 844)
@@ -47,41 +58,53 @@ func run() -> void:
 	app._open_grid()
 	await frames(5)
 	var rooms: Dictionary = app.session.snapshot().rooms
-	for key in [start, other]:
-		var text: String = app.grid_screen._tiles[key].text
-		check(text.contains("$%d/min · $%d" % [int(rooms[key].per_minute), int(rooms[key].total)]), "tile %s shows cash a minute and total: %s" % [key, text.replace("\n", " | ")])
 	check(int(rooms[other].total) > 0, "the room off screen earned: $%d" % int(rooms[other].total))
 	await tap(app.grid_screen._tiles[other])
+	await live(3)
 	check(app.grid_screen._selected == other, "a touch selects the other room")
-	var collect := sheet_button("Collect $")
-	var enter := sheet_button("Enter room")
-	check(collect != null and not collect.disabled and enter != null, "its sheet offers Collect and Enter room")
-	check(sheet_button("Demolish") != null, "a room that is not open can be demolished")
+	check(rate_text() == "%d/min" % int(rooms[other].per_minute), "its sheet shows cash a minute: %s" % rate_text())
+	var collect := sheet_button("Collect notes")
+	var enter := sheet_button("Enter")
+	check(collect != null and not collect.disabled and enter != null, "its sheet offers Collect and Enter")
+	var more := sheet_button("More: demolish")
+	if more != null: await tap(more)
+	await live(3)
+	var demolish := sheet_button("Demolish")
+	check(demolish != null and not demolish.disabled, "⋯ offers Demolish for a room that is not open")
+	if more != null: await tap(sheet_button("More: demolish"))
+	await live(3)
+	collect = sheet_button("Collect notes")
 	# The numbers move on while the sheet is open: labels update, buttons stay.
 	for i in 40: app.session.advance(0.25)
-	for i in 5:
-		app.grid_screen.refresh(app.session.snapshot())
-		await process_frame
-	check(is_instance_valid(collect) and sheet_button("Collect $") == collect, "a refresh with new numbers keeps the sheet's buttons")
-	var tile: Button = app.grid_screen._tiles[other]
+	await live(5)
+	check(is_instance_valid(collect) and sheet_button("Collect notes") == collect, "a refresh with new numbers keeps the sheet's buttons")
 	var now: Dictionary = app.session.snapshot().rooms[other]
-	check(tile.text.contains("$%d/min · $%d" % [int(now.per_minute), int(now.total)]), "the tile's numbers update in place")
+	check(rate_text() == "%d/min" % int(now.per_minute), "the rate updates in place")
 	var coins := int(app.session.snapshot().coins)
 	var notes := int(app.session.snapshot().rooms[other].notes)
 	if collect != null: await tap(collect)
+	await live(3)
 	check(notes > 0 and int(app.session.snapshot().coins) == coins + notes and int(app.session.snapshot().rooms[other].notes) == 0, "a touch on Collect takes that room's notes ($%d)" % notes)
 	check(int(app.session.snapshot().rooms[start].notes) == int(rooms[start].notes), "the open room's notes stay")
-	enter = sheet_button("Enter room")
+	enter = sheet_button("Enter")
 	if enter != null: await tap(enter)
-	check(not app.grid_screen.visible and app.session.open_room() == other, "a touch on Enter room opens that room")
+	await settled()
+	check(not app.grid_screen.visible and app.session.open_room() == other, "a touch on Enter opens that room")
 	check(app.world.state.get("open_room") == other and app.world.state.rooms[other].open, "the restaurant behind the grid is that room")
 	app._open_grid()
-	await frames(5)
-	await tap(app.grid_screen._tiles[start])
-	check(sheet_button("Demolish") != null and sheet_button("Enter room") != null, "the first room is now an ordinary closed room")
-	await tap(app.grid_screen._tiles[other])
-	check(sheet_button("Demolish") == null, "the open room cannot be demolished")
-	collect = null; enter = null; tile = null
+	await live(5)
+	await tap(app.grid_screen._tiles[start]); await live(3)
+	await tap(sheet_button("More: demolish")); await live(3)
+	demolish = sheet_button("Demolish")
+	check(demolish != null and not demolish.disabled and sheet_button("Enter") != null, "the first room is now an ordinary closed room")
+	await tap(app.grid_screen._tiles[other]); await live(3)
+	await tap(sheet_button("More: demolish")); await live(3)
+	demolish = sheet_button("Demolish")
+	check(demolish != null and demolish.disabled, "the open room cannot be demolished")
+	if demolish != null: await tap(demolish)
+	check(app.grid_screen.tip_text() == "Enter another room first", "and a tap says why (%s)" % app.grid_screen.tip_text())
+	more = null; demolish = null
+	collect = null; enter = null
 	await frames(30)
 	app.queue_free(); app = null; await frames(10)
 	print("room grid native: %d checks, %d failures" % [count, failures.size()])

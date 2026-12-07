@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sushi Loop · UI kit compare board</title>
+<link rel="stylesheet" href="../ui-kit.css">
+<style>
+@font-face{font-family:Nunito;src:url('../../room-grid-88-preview/assets/Nunito.ttf');font-weight:200 1000}
+html,body{margin:0;background:#000}
+#board{position:relative}
+.cell{position:absolute;left:0;overflow:hidden}
+.cell>.w{position:absolute}
+</style>
+</head>
+<body class="ui">
+<!-- Every cell of godot/content/ui_playground.json stacked in one column, as the native
+     UiPlayground.board() lays them out; tools/compare_ui_kit.py diffs the two captures. -->
+<div id="board"></div>
+<script type="module" src="./compare.js"></script>
+</body>
+</html>

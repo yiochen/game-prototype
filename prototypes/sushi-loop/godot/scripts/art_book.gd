@@ -199,22 +199,38 @@ func frame_data(identity: String, clip := "static", direction := "S", seconds :=
 	if record.is_empty():
 		return {}
 	var path: String = record.path
+	if not _use_source(path): return {}
+	var index := _frame_index(record, seconds)
+	var result := registration(identity, clip, direction).duplicate()
+	result.merge({"texture": sources[path], "source_path": path, "region": record.regions[index], "trim": record.trims[index], "frame": index, "frames": int(record.count)})
+	return result
+
+## What drawing a frame needs, [texture, region, trim], without frame_data's dictionary:
+## the room draws every sprite every frame (phone frame cost, #88). [] when missing.
+func frame_draw(identity: String, clip := "static", direction := "S", seconds := 0.0) -> Array:
+	var record := _clip_record(identity, clip, direction)
+	if record.is_empty() or not _use_source(record.path): return []
+	var index := _frame_index(record, seconds)
+	return [sources[record.path], record.regions[index], record.trims[index]]
+
+## Marks an atlas drawn this frame, loading it if needed; false when it is missing.
+func _use_source(path: String) -> bool:
 	used_sources[path] = true
 	last_used[path] = frame_serial
 	if not sources.has(path):
 		if not ResourceLoader.exists(path):
 			push_error("Missing approved catalog texture: " + path)
-			return {}
+			return false
 		var texture: Texture2D = ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE)
 		load_counts[path] = int(load_counts.get(path, 0)) + 1
 		sources[path] = texture
 		source_bytes[path] = texture.get_width() * texture.get_height() * 4 if texture != null else 0
+	return true
+
+static func _frame_index(record: Dictionary, seconds: float) -> int:
 	var count: int = record.count
 	var index := maxi(0, int(floor(maxf(0.0, seconds) * float(record.fps) + 0.0000001)))
-	index = index % count if record.loop else mini(index, count - 1)
-	var result := registration(identity, clip, direction).duplicate()
-	result.merge({"texture": sources[path], "source_path": path, "region": record.regions[index], "trim": record.trims[index], "frame": index, "frames": count})
-	return result
+	return index % count if record.loop else mini(index, count - 1)
 
 func trimmed_rect(frame: Dictionary, registered: Rect2) -> Rect2:
 	var trim: Rect2 = frame.get("trim", Rect2(0, 0, 1, 1))
