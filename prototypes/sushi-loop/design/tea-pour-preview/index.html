@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sushi Loop · Tea pour</title>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/tea-pour-preview-B8abwR0G.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/tea-pour-preview-XLpN3rkK.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Tea requests &amp; pouring · issue #62 prototype</h1>
+  <nav role="tablist" aria-label="Review view">
+    <button role="tab" data-view="floor" aria-selected="true">Restaurant</button>
+    <button role="tab" data-view="cups" aria-selected="false">Cup shapes</button>
+  </nav>
+</header>
+<main>
+  <section id="floor" class="view">
+    <div class="layout">
+      <div class="stage">
+        <div class="phone" id="phone">
+          <div class="world" id="world">
+            <img class="backdrop" src="../../../../assets/restaurant-live-CCEYVmBi.png" alt="Live restaurant: two conveyor belts, chefs and seated guests">
+            <img class="row-layer" data-depth="3" src="../../../../assets/row-03-BuJM-Mue.png" alt="">
+            <img class="row-layer" data-depth="5" src="../../../../assets/row-05-AQRIbHda.png" alt="">
+            <img class="row-layer" data-depth="6" src="../../../../assets/row-06-Z32sf0he.png" alt="">
+            <img class="row-layer" data-depth="7" src="../../../../assets/row-07-KOgGbNs9.png" alt="">
+            <img class="row-layer" data-depth="8" src="../../../../assets/row-08-D2156puM.png" alt="">
+            <img class="row-layer" data-depth="9" src="../../../../assets/row-09-Bn5qCTo-.png" alt="">
+            <img class="row-layer" data-depth="10" src="../../../../assets/row-10-BIAmm0Ee.png" alt="">
+          </div>
+          <div class="layer badges" id="badges"></div>
+          <div class="layer fx" id="fx"></div>
+          <div class="pill wallet" role="img" id="wallet" aria-label="9180 cash"><img class="cash-icon" src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%2064%2064'%3e%3cdefs%3e%3clinearGradient%20id='paper'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%238be89a'/%3e%3cstop%20offset='.55'%20stop-color='%2343b968'/%3e%3cstop%20offset='1'%20stop-color='%232b9353'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20stroke='%2323383b'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'%3e%3cellipse%20cx='32'%20cy='52'%20rx='24'%20ry='6'%20fill='%23193a36'%20opacity='.2'%20stroke='none'/%3e%3cg%20transform='rotate(-14%2032%2032)'%3e%3crect%20x='9'%20y='20'%20width='48'%20height='26'%20rx='3'%20fill='%232b9353'/%3e%3crect%20x='5'%20y='14'%20width='50'%20height='27'%20rx='3'%20fill='url(%23paper)'/%3e%3crect%20x='10'%20y='19'%20width='40'%20height='17'%20rx='1.5'%20fill='none'%20stroke='%23d2f8c0'%20stroke-width='1.6'/%3e%3ccircle%20cx='30'%20cy='27.5'%20r='6.5'%20fill='%23d2f8c0'%20stroke='%231d6b40'%20stroke-width='1.8'/%3e%3cpath%20d='M26.5%2027.5q3.5-3.4%206%200q-2.5%203.4-6%200zM32.5%2027.5l2.6-2v4z'%20fill='%231d6b40'%20stroke='none'/%3e%3cpath%20d='M9%2017.5h16'%20stroke='%23effff0'%20stroke-width='2'%20opacity='.8'/%3e%3c/g%3e%3c/g%3e%3c/svg%3e" alt=""><b id="wallet-value">9180</b></div>
+
+          <div class="scrim" id="scrim" hidden></div>
+          <section class="sheet" id="sheet" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="sheet-title" hidden>
+            <header class="sheet-head">
+              <div class="sheet-title"><b id="sheet-title">Tea for a guest</b><small id="sheet-cup">Yunomi</small></div>
+              <button class="round-x" id="cancel" aria-label="Cancel pouring">✕</button>
+            </header>
+            <svg class="pour" id="pour" viewBox="0 0 390 330" role="img" aria-label="Cup and teapot">
+              <defs>
+                <linearGradient id="tea" x2="0" y2="1"><stop offset="0" stop-color="#c5e47f"/><stop offset=".25" stop-color="#9fcb5c"/><stop offset="1" stop-color="#6c9c3c"/></linearGradient>
+                <linearGradient id="stream" x2="1"><stop offset="0" stop-color="#8dbb4d"/><stop offset=".45" stop-color="#d4ee98"/><stop offset="1" stop-color="#8dbb4d"/></linearGradient>
+                <linearGradient id="pot-glaze" x2="0" y2="1"><stop offset="0" stop-color="#fbf1dc"/><stop offset="1" stop-color="#dcc6a0"/></linearGradient>
+                                <clipPath id="interior-clip"><path id="interior-clip-path"/></clipPath>
+              </defs>
+              <g id="cup-layer"></g>
+              <g id="liquid-layer" clip-path="url(#interior-clip)">
+                <rect id="liquid" x="0" width="390" fill="url(#tea)"/>
+                <rect id="surface" x="0" width="390" height="2.5" fill="#e9f8c4"/>
+              </g>
+              <g id="marks"></g>
+              <path id="stream-path" fill="url(#stream)" stroke="none"/>
+              <g id="drips"></g>
+              <g id="spill"></g>
+              <g id="steam"></g>
+              <g id="pot"></g>
+              <g id="control" class="control">
+                <path id="arc-track" class="arc-track"/>
+                <path id="arc-fill" class="arc-fill"/>
+                <path id="arc-hit" class="arc-hit"/>
+                <g id="knob" class="knob"><circle r="25" class="knob-face"/><g id="knob-pot"></g></g>
+              </g>
+              <text id="verdict" class="verdict" x="150" y="96" text-anchor="middle"></text>
+            </svg>
+            <footer class="sheet-foot">
+              <p class="hint" id="hint">One pour: drag the handle down the arc</p>
+            </footer>
+          </section>
+        </div>
+      </div>
+      <aside class="panel" aria-label="Review controls">
+        <h2>Try it</h2>
+        <p>Guests ask for tea between dishes. Tap a green tea bubble to pour. You get one pour: once tea flows, letting go or easing back to upright serves it. The restaurant keeps running behind the pour: belts move, other guests eat and other requests keep draining. An open pour never expires.</p>
+        <div class="row" id="request-buttons"></div>
+        <div class="row">
+          <button id="happy-tea">Requested dish, then tea</button>
+          <button id="two">Two requests at once</button>
+          <button id="new-visits">New visits (reset 1-per-visit)</button>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="opt-auto" checked> Ambient requests</label>
+          <label><input type="checkbox" id="opt-sound" checked> Sound</label>
+          <label><input type="checkbox" id="opt-motion"> Reduced motion</label>
+        </div>
+        <h2>Next cup</h2>
+        <div class="row cup-picks" id="cup-picks" role="radiogroup" aria-label="Cup for the next request"></div>
+        <h2>Last pour</h2>
+        <p class="small">Liquid height over time. Steeper means faster rise: narrow sections climb quickly at the same flow.</p>
+        <canvas id="trace" width="400" height="150" aria-label="Fill level over time"></canvas>
+        <dl class="readout" id="readout"></dl>
+        <h2>Tuning</h2>
+        <div class="tune" id="tune"></div>
+        <h2>Event log</h2>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </aside>
+    </div>
+  </section>
+  <section id="cups" class="view" hidden>
+    <p class="note">The interior profile drives capacity: each height slice holds π·r². Bars show how fast the liquid rises at that height for the same flow (longer = faster). The dashed line is the fill target; handles and offsets add no capacity.</p>
+    <div class="cup-grid" id="cup-grid"></div>
+  </section>
+</main>
+</body>
+</html>

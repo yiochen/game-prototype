@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sushi Loop · Guest room (#89)</title>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/guest-room-89-preview-Bukwq9wK.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/kit-BK28oiBP.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/guest-room-89-preview-D-eQMCU8.css">
+</head>
+<body>
+<header class="bar">
+  <strong>Guest room · #89</strong>
+  <label>Preset <select id="preset">
+    <option value="start-any">Start plot · 2 in, 1 out</option>
+    <option value="busy-any">Busiest plot · 4 in, 2 out</option>
+    <option value="start-side">Start plot, side walls only</option>
+    <option value="busy-side">Busiest plot, side walls only</option>
+    <option value="custom" disabled>Custom</option>
+  </select></label>
+  <label>door= <input id="doorText" size="3" spellcheck="false"></label>
+  <label>hatches= <input id="hatchText" size="34" spellcheck="false"></label>
+  <label><input type="checkbox" id="slots" checked> Wall slots</label>
+  <label><input type="checkbox" id="grid"> Tile grid</label>
+  <label><input type="checkbox" id="concept" checked> Concept beside</label>
+</header>
+<main class="stage">
+  <figure class="phone"><canvas id="view" width="390" height="844" aria-label="Guest room preview"></canvas><figcaption>Tap a wall slot to cycle it: empty → in → out → door. Walls, door, hatches and street are a Blender kit captured with the game camera, awaiting approval.</figcaption><p id="errors" class="errors" hidden></p></figure>
+  <figure class="phone concept" id="conceptFig"><img id="conceptImg" alt="ImageGen concept"><figcaption>ImageGen concept v2 (direction only)</figcaption></figure>
+</main>
+</body>
+</html>

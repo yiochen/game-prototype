@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sushi Loop · Pursuit &amp; catch</title>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/pursuit-preview-kiZ3IlOa.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/original-set-BnaR8_Cc.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/upgraded-travel-W-Hf90sfDh.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/balance-D8T65uV6.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/route-HMFhkJyZ.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/pursuit-preview-DVJOuEuN.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Pursuit, catch &amp; recipe award · issue #24 review</h1>
+  <nav role="tablist" aria-label="Review view">
+    <button role="tab" data-view="play" aria-selected="true">Play</button>
+    <button role="tab" data-view="screens" aria-selected="false">Screens &amp; states</button>
+  </nav>
+</header>
+<main>
+  <section id="play" class="view">
+    <div class="layout">
+      <div class="stage" id="stage">
+        <div class="phone" id="phone" data-phase="pursuit" data-hud="versus">
+          <canvas id="world" aria-label="Expedition playfield"></canvas>
+          <div class="catch-rays" id="rays" aria-hidden="true"></div>
+          <canvas id="eel" aria-hidden="true"></canvas>
+          <canvas id="fx" aria-hidden="true"></canvas>
+          <div class="hud">
+            <div class="pill hull" role="img" id="hull" aria-label="Hull 100%"><span class="ship-icon"></span><span class="track"><span class="fill" id="hull-fill"></span></span></div>
+            <div class="pill salvage" role="img" id="salvage" aria-label="0 salvage this expedition"><span class="gold-icon"></span><b class="salvage-value" id="salvage-value">0</b></div>
+            <button class="pause" id="pause" aria-label="Pause"><span></span><span></span></button>
+            <div class="pill resistance" role="img" id="resistance" aria-label="Storm Eel resistance 100%"><span class="eel-icon"></span><span class="track"><span class="fill" id="resistance-fill"></span></span></div>
+          </div>
+          <div class="zone left" id="zone-left" role="button" aria-label="Steer left"><svg class="arrow" viewBox="-50 -50 100 100" aria-hidden="true"><polygon class="drop"/><polygon class="face"/></svg></div>
+          <div class="zone right" id="zone-right" role="button" aria-label="Steer right"><svg class="arrow" viewBox="-50 -50 100 100" aria-hidden="true"><polygon class="drop"/><polygon class="face"/></svg></div>
+          <div class="banner" id="banner" role="status" hidden></div>
+          <div class="scrim" id="scrim" hidden>
+            <div class="card" id="paused-card" role="dialog" aria-label="Paused" hidden>
+              <h2>Paused</h2>
+              <div class="actions"><button class="cream" id="return-early">Return early</button><button class="primary" id="resume">Resume</button></div>
+            </div>
+            <div class="award-host" id="award-host" hidden></div>
+            <div class="card results" id="results-card" role="dialog" aria-labelledby="results-title" hidden>
+              <h2 id="results-title">Expedition complete</h2>
+              <dl>
+                <dt>Pickups</dt><dd id="r-pickups">0</dd>
+                <dt id="r-bonus-label">Completion bonus</dt><dd id="r-bonus">+20</dd>
+                <dt class="total">Total salvage</dt><dd class="total" id="r-total">0</dd>
+              </dl>
+              <div class="actions"><button class="primary" id="restaurant">Restaurant</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="panel" aria-label="Review controls">
+        <h2>Try it</h2>
+        <p>The eel is already hooked. Hold <kbd>←</kbd>/<kbd>→</kbd> or press either half of the playfield to dodge rocks at chase speed. Resistance drains by itself; hits only cost hull.</p>
+        <div class="row">
+          <button id="restart">Restart chase</button>
+          <button id="skip-catch">Skip to the catch</button>
+          <button id="low-hull">Hull to 25%</button>
+          <button id="replay-hud">Replay HUD transition</button>
+        </div>
+        <p>Restaurant on the results returns to the restaurant (here it restarts the chase). There, Eel roll waits NEW in every chef's picker until inspected: <a id="picker-link" target="_blank" rel="noopener">see the #15 picker's NEW state</a>.</p>
+        <div class="row">
+          <label>Screen <select id="frame"><option value="390x844">Phone 390×844</option><option value="320x720">Narrow 320×720</option><option value="405x720">16:9 phone 405×720</option><option value="wide">Wider window</option></select></label>
+          <label><input type="checkbox" id="opt-repeat"> Already discovered (repeat catch)</label>
+          <label><input type="checkbox" id="opt-reduced"> Reduced motion</label>
+          <label><input type="checkbox" id="opt-old-hud"> Previous HUD (compare)</label>
+        </div>
+        <h2>Chase state</h2>
+        <dl class="state" id="state"></dl>
+        <h2>Rules in this prototype</h2>
+        <ul class="rules" id="rules"></ul>
+      </aside>
+    </div>
+  </section>
+  <section id="screens" class="view" hidden>
+    <p class="note">The award and results cards on their own, using the same components as Play at phone scale.</p>
+    <div class="screens" id="screens-list"></div>
+  </section>
+</main>
+<template id="award-template">
+  <section class="award" role="dialog" aria-modal="true" aria-labelledby="award-title">
+    <h2 id="award-title" class="award-title">New recipe!</h2>
+    <div class="award-art">
+      <img class="award-backdrop" src="../../../../assets/backdrop-Uft7Ar7l.jpg" alt="">
+      <span class="award-glow" aria-hidden="true"></span>
+      <span class="dish" role="img" aria-label="Eel roll on a red plate with a dashed rim. Red plates need a chef at level 5 or above."><span class="plate cell-2"></span><span class="food cell-0"></span></span>
+      <span class="sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>
+    <h3 class="award-name">Eel roll</h3>
+    <p class="award-from">From the Storm Eel</p>
+    <dl class="award-facts">
+      <div><dt>Price</dt><dd><img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%2064%2064'%3e%3cdefs%3e%3clinearGradient%20id='gold'%20x2='.2'%20y2='1'%3e%3cstop%20stop-color='%23fff196'/%3e%3cstop%20offset='.5'%20stop-color='%23ffcb45'/%3e%3cstop%20offset='1'%20stop-color='%23d67a23'/%3e%3c/linearGradient%3e%3clinearGradient%20id='wood'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23e3a45b'/%3e%3cstop%20offset='1'%20stop-color='%23a65b35'/%3e%3c/linearGradient%3e%3clinearGradient%20id='mint'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23b8ebd2'/%3e%3cstop%20offset='1'%20stop-color='%234ba894'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20stroke='%2323383b'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'%3e%3cellipse%20cx='32'%20cy='49'%20rx='21'%20ry='7'%20fill='%23193a36'%20opacity='.2'%20stroke='none'/%3e%3ccircle%20cx='32'%20cy='29'%20r='25'%20fill='url(%23gold)'/%3e%3ccircle%20cx='32'%20cy='29'%20r='19'%20fill='none'%20stroke='%23b15f27'%20stroke-width='2'/%3e%3cpath%20d='m32%2015%204%209%2010%201-7%207%202%2010-9-5-9%205%202-10-7-7%2010-1z'%20fill='%23fff1a5'%20stroke='%23a86429'%20stroke-width='2'/%3e%3cpath%20d='M16%2017q5-7%2013-8'%20stroke='%23fff8bf'%20stroke-width='3'/%3e%3c/g%3e%3c/svg%3e" alt="" class="coin"> 48</dd></div>
+      <div><dt>Base prep</dt><dd><svg class="clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2.4"/></svg> 7.5 sec</dd></div>
+    </dl>
+    <button class="award-continue primary" type="button">Continue</button>
+  </section>
+</template>
+</body>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sushi Loop · Cash notes</title>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/cash-preview-DoJNZmKv.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/cash-preview-2l7ZoMcj.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Cash notes &amp; tip jar · issue #61 art review</h1>
+  <nav role="tablist" aria-label="Review view">
+    <button role="tab" data-view="floor" aria-selected="true">On the floor</button>
+    <button role="tab" data-view="tiers" aria-selected="false">Tip tiers</button>
+    <button role="tab" data-view="jar" aria-selected="false">Tip jar</button>
+    <button role="tab" data-view="hud" aria-selected="false">HUD &amp; sale pop</button>
+  </nav>
+</header>
+<main>
+  <section id="floor" class="view">
+    <div class="layout">
+      <div class="stage">
+        <div class="phone" id="phone">
+          <div class="world" id="world">
+            <img class="backdrop" src="../../../../assets/restaurant-live-eU4o44Xa.png" alt="Live restaurant: two conveyor belts, chefs and seated guests">
+            <img class="row-layer" data-depth="3" src="../../../../assets/row-03-BuJM-Mue.png" alt="">
+            <img class="row-layer" data-depth="5" src="../../../../assets/row-05-MsLcT2Bk.png" alt="">
+            <img class="row-layer" data-depth="6" src="../../../../assets/row-06-Z32sf0he.png" alt="">
+            <img class="row-layer" data-depth="7" src="../../../../assets/row-07-KOgGbNs9.png" alt="">
+            <img class="row-layer" data-depth="8" src="../../../../assets/row-08-D2156puM.png" alt="">
+            <img class="row-layer" data-depth="9" src="../../../../assets/row-09-Bn5qCTo-.png" alt="">
+            <img class="row-layer" data-depth="10" src="../../../../assets/row-10-BIAmm0Ee.png" alt="">
+          </div>
+          <div class="layer hits" id="hits"></div>
+          <div class="layer fx" id="fx"></div>
+          <div class="pill wallet" role="img" id="wallet" aria-label="9180 cash"><img class="cash-icon" src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%2064%2064'%3e%3cdefs%3e%3clinearGradient%20id='paper'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%238be89a'/%3e%3cstop%20offset='.55'%20stop-color='%2343b968'/%3e%3cstop%20offset='1'%20stop-color='%232b9353'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20stroke='%2323383b'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'%3e%3cellipse%20cx='32'%20cy='52'%20rx='24'%20ry='6'%20fill='%23193a36'%20opacity='.2'%20stroke='none'/%3e%3cg%20transform='rotate(-14%2032%2032)'%3e%3crect%20x='9'%20y='20'%20width='48'%20height='26'%20rx='3'%20fill='%232b9353'/%3e%3crect%20x='5'%20y='14'%20width='50'%20height='27'%20rx='3'%20fill='url(%23paper)'/%3e%3crect%20x='10'%20y='19'%20width='40'%20height='17'%20rx='1.5'%20fill='none'%20stroke='%23d2f8c0'%20stroke-width='1.6'/%3e%3ccircle%20cx='30'%20cy='27.5'%20r='6.5'%20fill='%23d2f8c0'%20stroke='%231d6b40'%20stroke-width='1.8'/%3e%3cpath%20d='M26.5%2027.5q3.5-3.4%206%200q-2.5%203.4-6%200zM32.5%2027.5l2.6-2v4z'%20fill='%231d6b40'%20stroke='none'/%3e%3cpath%20d='M9%2017.5h16'%20stroke='%23effff0'%20stroke-width='2'%20opacity='.8'/%3e%3c/g%3e%3c/g%3e%3c/svg%3e" alt=""><b class="odo" id="wallet-value"></b></div>
+        </div>
+      </div>
+      <aside class="panel" aria-label="Review controls">
+        <h2>Floor cash</h2>
+        <p>Tap a pile to collect it, plus any pile within one tile. Piles sort with the scene, so furniture and guests in front hide them, but taps still reach a hidden pile (try the one behind the guest at the lower belt).</p>
+        <div class="row">
+          <button data-tip="6">Tip $6</button>
+          <button data-tip="24">Tip $24</button>
+          <button data-tip="80">Tip $80</button>
+          <button id="tip-random">Random tip</button>
+        </div>
+        <div class="row">
+          <button id="reset">Reset</button>
+          <button id="spend">Spend $120</button>
+          <label><input type="checkbox" id="opt-sales" checked> Sale pops</label>
+          <label><input type="checkbox" id="opt-motion"> Reduced motion</label>
+        </div>
+        <h2>Tip jar</h2>
+        <p>Placed at the lower left. When no tile around the seat is free, the tip flies into the jar (only what fits). Tap the jar to collect its balance.</p>
+        <div class="row">
+          <button id="tip-jar">Tip into jar ($15)</button>
+          <label>Capacity <select id="jar-capacity"><option value="100">Level 1 · $100</option><option value="250">Level 2 · $250</option><option value="600">Level 3 · $600</option></select></label>
+        </div>
+        <div class="row" id="jar-presets"></div>
+        <h2>Outline</h2>
+        <div class="row swatches" id="swatches" role="radiogroup" aria-label="Outline colour"></div>
+        <div class="row">
+          <label>Width <input type="range" id="opt-width" min="0" max="5" step="0.5" value="2.5"> <output id="width-out">2.5 px</output></label>
+          <label><input type="checkbox" id="opt-glow" checked> Soft glow</label>
+        </div>
+        <h2>Tip tiers</h2>
+        <div class="row">
+          <label>3 notes above $<input type="number" id="t2" min="1" max="200" value="10"></label>
+          <label>Bundle above $<input type="number" id="t3" min="2" max="500" value="50"></label>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section id="tiers" class="view" hidden>
+    <p class="note">Each tier at in-game size (left) and enlarged (right), with the current outline.</p>
+    <div class="tier-grid" id="tier-grid"></div>
+  </section>
+  <section id="jar" class="view" hidden>
+    <p class="note">One south-facing view (the jar never rotates). Native Blender model rendered with the restaurant props' camera, lighting and matte finish. The balance label is UI, not part of the art. The outline appears once the jar holds money, marking it as tappable.</p>
+    <div class="jar-grid" id="jar-grid"></div>
+  </section>
+  <section id="hud" class="view" hidden>
+    <div class="compare">
+      <figure><figcaption>Current</figcaption><div class="pill wallet static"><img class="cash-icon" src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%2064%2064'%3e%3cdefs%3e%3clinearGradient%20id='gold'%20x2='.2'%20y2='1'%3e%3cstop%20stop-color='%23fff196'/%3e%3cstop%20offset='.5'%20stop-color='%23ffcb45'/%3e%3cstop%20offset='1'%20stop-color='%23d67a23'/%3e%3c/linearGradient%3e%3clinearGradient%20id='wood'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23e3a45b'/%3e%3cstop%20offset='1'%20stop-color='%23a65b35'/%3e%3c/linearGradient%3e%3clinearGradient%20id='mint'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%23b8ebd2'/%3e%3cstop%20offset='1'%20stop-color='%234ba894'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20stroke='%2323383b'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'%3e%3cellipse%20cx='32'%20cy='49'%20rx='21'%20ry='7'%20fill='%23193a36'%20opacity='.2'%20stroke='none'/%3e%3ccircle%20cx='32'%20cy='29'%20r='25'%20fill='url(%23gold)'/%3e%3ccircle%20cx='32'%20cy='29'%20r='19'%20fill='none'%20stroke='%23b15f27'%20stroke-width='2'/%3e%3cpath%20d='m32%2015%204%209%2010%201-7%207%202%2010-9-5-9%205%202-10-7-7%2010-1z'%20fill='%23fff1a5'%20stroke='%23a86429'%20stroke-width='2'/%3e%3cpath%20d='M16%2017q5-7%2013-8'%20stroke='%23fff8bf'%20stroke-width='3'/%3e%3c/g%3e%3c/svg%3e" alt="Coin"><b class="plain">9180</b></div><div class="pop-sample"><img src="../../../../assets/pop-E-5uq3GC8w.png" class="coin-pop-frame" alt="Coin sale pop"></div></figure>
+      <figure><figcaption>Proposed</figcaption><div class="pill wallet static" id="demo-wallet"><img class="cash-icon" src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%2064%2064'%3e%3cdefs%3e%3clinearGradient%20id='paper'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%238be89a'/%3e%3cstop%20offset='.55'%20stop-color='%2343b968'/%3e%3cstop%20offset='1'%20stop-color='%232b9353'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20stroke='%2323383b'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'%3e%3cellipse%20cx='32'%20cy='52'%20rx='24'%20ry='6'%20fill='%23193a36'%20opacity='.2'%20stroke='none'/%3e%3cg%20transform='rotate(-14%2032%2032)'%3e%3crect%20x='9'%20y='20'%20width='48'%20height='26'%20rx='3'%20fill='%232b9353'/%3e%3crect%20x='5'%20y='14'%20width='50'%20height='27'%20rx='3'%20fill='url(%23paper)'/%3e%3crect%20x='10'%20y='19'%20width='40'%20height='17'%20rx='1.5'%20fill='none'%20stroke='%23d2f8c0'%20stroke-width='1.6'/%3e%3ccircle%20cx='30'%20cy='27.5'%20r='6.5'%20fill='%23d2f8c0'%20stroke='%231d6b40'%20stroke-width='1.8'/%3e%3cpath%20d='M26.5%2027.5q3.5-3.4%206%200q-2.5%203.4-6%200zM32.5%2027.5l2.6-2v4z'%20fill='%231d6b40'%20stroke='none'/%3e%3cpath%20d='M9%2017.5h16'%20stroke='%23effff0'%20stroke-width='2'%20opacity='.8'/%3e%3c/g%3e%3c/g%3e%3c/svg%3e" alt="Cash"><b class="odo" id="demo-value"></b></div><div class="pop-sample"><img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='120'%20viewBox='0%200%20160%20120'%3e%3cdefs%3e%3clinearGradient%20id='paper'%20x2='0'%20y2='1'%3e%3cstop%20stop-color='%238be89a'/%3e%3cstop%20offset='.55'%20stop-color='%2343b968'/%3e%3cstop%20offset='1'%20stop-color='%232b9353'/%3e%3c/linearGradient%3e%3c/defs%3e%3cg%20transform='translate(80%2062)%20rotate(-12)'%20stroke='%23174a2f'%20stroke-width='4'%20stroke-linejoin='round'%3e%3crect%20x='-50'%20y='-25'%20width='100'%20height='50'%20rx='5'%20fill='url(%23paper)'/%3e%3crect%20x='-41'%20y='-16'%20width='82'%20height='32'%20rx='3'%20fill='none'%20stroke='%23d2f8c0'%20stroke-width='2.5'/%3e%3ccircle%20r='11'%20fill='%23d2f8c0'%20stroke='%231d6b40'%20stroke-width='2.5'/%3e%3cpath%20d='M-7%200q6-6%2011%200q-5%206-11%200zM4%200l5-4v8z'%20fill='%231d6b40'%20stroke='none'/%3e%3c/g%3e%3cg%20fill='%23fff59a'%20stroke='%23c98a12'%20stroke-width='1.5'%3e%3cpath%20d='M26%2022l3%207%207%203-7%203-3%207-3-7-7-3%207-3z'/%3e%3cpath%20d='M134%2084l2%205%205%202-5%202-2%205-2-5-5-2%205-2z'/%3e%3c/g%3e%3c/svg%3e" class="cash-pop-sample" alt="Cash sale pop"></div>
+        <div class="row"><button id="demo-up">+ $37</button><button id="demo-down">− $120</button></div></figure>
+    </div>
+    <p class="note">The counter rolls each changed digit (up when earning, down when spending) and pulses: green and larger for income, vermilion for spending.</p>
+  </section>
+</main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="outline" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+    <!-- Solid silhouette first, so translucent glass never shows the outline through itself. -->
+    <feComponentTransfer in="SourceAlpha" result="solid"><feFuncA type="discrete" tableValues="0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"/></feComponentTransfer>
+    <feMorphology in="solid" operator="dilate" radius="2.5" result="grown"/>
+    <feFlood flood-color="#19e3ff" result="paint"/>
+    <feComposite in="paint" in2="grown" operator="in" result="ring"/>
+    <feGaussianBlur in="ring" stdDeviation="3" result="halo"/>
+    <feComponentTransfer in="halo" result="glow"><feFuncA type="linear" slope="0.9"/></feComponentTransfer>
+    <feMerge result="outer"><feMergeNode in="glow"/><feMergeNode in="ring"/></feMerge>
+    <feComposite in="outer" in2="solid" operator="out" result="outside"/>
+    <feMerge><feMergeNode in="outside"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+</svg>
+</body>
+</html>
