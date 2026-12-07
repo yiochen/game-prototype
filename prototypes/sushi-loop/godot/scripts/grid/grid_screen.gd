@@ -196,6 +196,12 @@ func result(outcome: Dictionary) -> void:
 		return
 	say(describe(outcome), true)
 
+## The Workshop or the dive covers the screen: the pier stops animating behind it.
+func set_covered(covered: bool) -> void:
+	if covered == not is_processing(): return
+	set_process(not covered)
+	_art.set_process(not covered)
+
 func _process(delta: float) -> void:
 	if not visible: return
 	if _tip.visible and _tip_seconds > 0.0:

@@ -23,6 +23,12 @@ var _frames_submitted := 0
 var _proxy_builds := 0
 var count := 0
 var cell := 256.0
+## Phone frame cost (#88): the shadow scene renders only for SETTLE_FRAMES frames after a
+## caster, the view or activation changes (the lighting, then the receiver, need frames to
+## catch up); otherwise both viewports keep their last image.
+const SETTLE_FRAMES := 4
+var _active := false
+var _dirty := 0
 
 func _ready() -> void:
 	viewport = SubViewport.new()
@@ -102,6 +108,7 @@ func begin(dimensions: Vector2, cell_pitch := 256.0, floor_start := 0.0) -> void
 	set_active(true)
 	var geometry := [dimensions, cell_pitch, floor_start]
 	if geometry != _view_geometry:
+		_dirty = SETTLE_FRAMES
 		_view_geometry = geometry
 		cell = cell_pitch
 		viewport.size = Vector2i(maxi(1, ceili(dimensions.x * RESOLUTION)), maxi(1, ceili(dimensions.y * RESOLUTION)))
@@ -120,9 +127,15 @@ func begin(dimensions: Vector2, cell_pitch := 256.0, floor_start := 0.0) -> void
 	count = 0
 
 func set_active(active: bool) -> void:
-	var mode := SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	viewport.render_target_update_mode = mode
-	lighting_viewport.render_target_update_mode = mode
+	if active and not _active: _dirty = SETTLE_FRAMES
+	_active = active
+	_apply_mode()
+
+func _apply_mode() -> void:
+	var mode := SubViewport.UPDATE_ALWAYS if _active and _dirty > 0 else SubViewport.UPDATE_DISABLED
+	if viewport.render_target_update_mode != mode:
+		viewport.render_target_update_mode = mode
+		lighting_viewport.render_target_update_mode = mode
 
 func _box(shapes: Dictionary, dimensions: Vector3, center: Vector3) -> void:
 	shapes.box.append(Transform3D(Basis.from_scale(dimensions), center))
@@ -204,8 +217,11 @@ func _upload(batch: MultiMeshInstance3D, transforms: Array[Transform3D]) -> bool
 	return true
 
 func finish() -> void:
-	_upload(boxes, _box_transforms)
-	_upload(bodies, _body_transforms)
+	var moved_boxes := _upload(boxes, _box_transforms)
+	var moved_bodies := _upload(bodies, _body_transforms)
+	if moved_boxes or moved_bodies: _dirty = SETTLE_FRAMES
+	_apply_mode()
+	if _dirty > 0: _dirty -= 1
 	_frames_submitted += 1
 
 func texture() -> Texture2D:

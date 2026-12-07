@@ -77,6 +77,18 @@ var _belt_links_active := false
 var _current_owner := ""
 var ground_shadows_enabled := true
 var _collect_ground_shadows := false
+## Set while the one item pass also hands shadow casters to the ground shadows.
+var _cast_shadows := false
+## The game sets this while a full-screen scene (Workshop, dive) hides the room.
+var covered := false
+## Phone frame cost (#88): the floor, street and backdrop, and the lantern glow, are the same
+## every frame until what they depend on changes. Their draw commands are recorded once and
+## replayed; `_ops` collects them while a section records.
+var _ops: Variant = null
+var _floor_ops: Array = []
+var _floor_key: Array = []
+var _glow_ops: Array = []
+var _glow_key: Array = []
 var _shadow_kind := ""
 var _ground_shadows: Node
 
@@ -154,16 +166,33 @@ func _room_slot(wall: String, at: int) -> Vector2:
 
 ## The street under everything, then the night it fades into.
 func _room_ground() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), ROOM_NIGHT)
+	_op(draw_rect.bind(Rect2(Vector2.ZERO, size), ROOM_NIGHT))
 	var bottom := _room_bottom()
 	for y in range(int(bottom) - 1, int(ceil(bottom + ROOM_STREET)) + 1):
 		for x in range(-1, 8): sprite("room-boardwalk", cell_base(x, y))
 	var fade_top := cell_base(0, bottom + ROOM_STREET - 1.6).y
 	var fade_end := cell_base(0, bottom + ROOM_STREET - 0.3).y
 	var clear := Color(ROOM_NIGHT, 0.0)
-	draw_polygon(PackedVector2Array([Vector2(0, fade_top), Vector2(size.x, fade_top), Vector2(size.x, fade_end), Vector2(0, fade_end)]),
-		PackedColorArray([clear, clear, ROOM_NIGHT, ROOM_NIGHT]))
-	draw_rect(Rect2(0, fade_end, size.x, maxf(0.0, size.y - fade_end)), ROOM_NIGHT)
+	_op(draw_polygon.bind(PackedVector2Array([Vector2(0, fade_top), Vector2(size.x, fade_top), Vector2(size.x, fade_end), Vector2(0, fade_end)]),
+		PackedColorArray([clear, clear, ROOM_NIGHT, ROOM_NIGHT])))
+	_op(draw_rect.bind(Rect2(0, fade_end, size.x, maxf(0.0, size.y - fade_end)), ROOM_NIGHT))
+
+## Draw now, and keep the command when a still section is recording.
+func _op(command: Callable) -> void:
+	command.call()
+	if _ops != null: _ops.append(command)
+
+## Draws a still section from its recorded commands while `key` holds, else records it anew.
+func _still(key: Array, section: Callable, store: String) -> void:
+	var recorded: Array = get(store)
+	if key == get(store.replace("_ops", "_key")) and not recorded.is_empty():
+		for command: Callable in recorded: command.call()
+		return
+	_ops = []
+	section.call()
+	set(store, _ops)
+	set(store.replace("_ops", "_key"), key)
+	_ops = null
 
 ## Walls, door, hatches and street props, depth-sorted with everything else.
 func _room_plan() -> Array:
@@ -223,6 +252,9 @@ func _room_piece(key: String, at: Vector2, depth: float, priority := 6, directio
 func _room_glow() -> void:
 	var limit := cell_base(0, _room_bottom() - 0.5 + ROOM_SOUTH + 0.15).y
 	var floor_limit := cell_base(0, _room_bottom() + ROOM_STREET - 0.9).y
+	# Every ring of every lantern in one triangle list: one server call when replayed.
+	var all_points := PackedVector2Array()
+	var all_indices := PackedInt32Array()
 	for entry in ROOM_STREET_PROPS:
 		if entry[0] != "room-street-lantern": continue
 		var centre := cell_base(float(entry[1]), _room_bottom() + float(entry[2]))
@@ -233,7 +265,12 @@ func _room_glow() -> void:
 			for i in 24:
 				var p := centre + Vector2.from_angle(TAU * i / 24.0) * r
 				points.append(Vector2(p.x, clampf(p.y, limit, floor_limit)))
-			draw_colored_polygon(points, Color(1.0, 0.63, 0.24, 0.035))
+			var offset := all_points.size()
+			for index in Geometry2D.triangulate_polygon(points): all_indices.append(index + offset)
+			all_points.append_array(points)
+	if all_points.is_empty(): return
+	var colors := PackedColorArray(); colors.resize(all_points.size()); colors.fill(Color(1.0, 0.63, 0.24, 0.035))
+	_op(RenderingServer.canvas_item_add_triangle_array.bind(get_canvas_item(), all_indices, all_points, colors))
 
 func hud_area() -> Rect2:
 	return Rect2(portrait.position + Vector2(0, sky_height), portrait.size - Vector2(0, sky_height))
@@ -257,10 +294,24 @@ func sprite(identity: String, base: Vector2, clip := "static", direction := "S",
 	var pitch := cell if tile_pixels < 0.0 else tile_pixels
 	var registered: Rect2 = art.registered_rect(identity,base,pitch,clip,direction)
 	if not registered.intersects(portrait): return
+	if _cast_shadows and _shadow_kind in ["belt", "seat", "chef", "customer", "board", "sprite"] and not identity.begins_with("dish-") and not identity.begins_with("wall-") and art.objects.has(identity):
+		_ground_shadows.add_caster(identity, base, pitch, direction)
 	if _collect_ground_shadows:
 		# Shadow proxies need neither an animation atlas lookup nor a sprite rect.
 		if _shadow_kind in ["belt", "seat", "chef", "customer", "board", "sprite"] and not identity.begins_with("dish-") and not identity.begins_with("wall-") and art.objects.has(identity):
 			_ground_shadows.add_caster(identity, base, pitch, direction)
+		return
+	if not (_capture_hits and _keeps_hits()):
+		# Nothing records this sprite for picking: draw it without frame_data's dictionary.
+		if _record_only: return
+		var drawn := art.frame_draw(identity, clip, direction, seconds)
+		if drawn.is_empty(): return
+		var trim: Rect2 = drawn[2]
+		var target := Rect2(registered.position + trim.position * registered.size, trim.size * registered.size)
+		var lean_texture: Texture2D = drawn[0]
+		if _native_world_clone: lean_texture = _native_world_controller.native_sprite_texture(identity, lean_texture)
+		draw_texture_rect_region(lean_texture, target, drawn[1], tint, false)
+		if _ops != null: _ops.append(draw_texture_rect_region.bind(lean_texture, target, drawn[1], tint, false))
 		return
 	var data: Dictionary = art.frame_data(identity, clip, direction, seconds)
 	if not data.is_empty():
@@ -272,6 +323,7 @@ func sprite(identity: String, base: Vector2, clip := "static", direction := "S",
 			if _native_world_clone:
 				draw_texture = _native_world_controller.native_sprite_texture(identity, draw_texture)
 			draw_texture_rect_region(draw_texture, destination, data.region, tint, false)
+			if _ops != null: _ops.append(draw_texture_rect_region.bind(draw_texture, destination, data.region, tint, false))
 
 func caption(text: String, at: Vector2, pixels: int = 30, color := INK, use_heading := false) -> void:
 	draw_string(heading if use_heading else font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(1, pixels), color)
@@ -306,8 +358,20 @@ func _draw() -> void:
 func _room() -> void:
 	if state.is_empty():
 		return
+	# The floor, street and backdrop: recorded, and replayed until their inputs change.
+	var still := [size, cell, floor_origin, portrait, state.camera, state.floor, state.get("room", {}).get("door", {}), state.get("floor_styles", {}).get("painted", {}), state.get("expansion", {}).get("enabled", false), _is_room()]
+	if not state.get("expansion", {}).get("enabled", false): still.append(state.get("expansion", {}))
+	_still(still, _room_floor, "_floor_ops")
+	if not clearance_selected.is_empty():
+		var selected := Expansion.patch(clearance_selected,state.floor)
+		if not selected.is_empty():
+			var top := cell_base(float(selected.x)-0.5,float(selected.y)-0.5)
+			draw_rect(Rect2(top,Vector2(float(selected.w),float(selected.h))*cell),Color(.80,.90,.62,.55))
+	_room_items()
+
+func _room_floor() -> void:
 	if _is_room(): _room_ground()
-	else: draw_rect(portrait, Color("e9cda3"))
+	else: _op(draw_rect.bind(portrait, Color("e9cda3")))
 	var camera: Dictionary = state.camera
 	var rows := int(state.floor.rows)
 	var columns := int(state.floor.world_columns)
@@ -326,31 +390,28 @@ func _room() -> void:
 			var identity := "floor-cream" if expanded or _is_room() else ("floor-blue-wave" if y == rows - 1 else "floor-cream")
 			var pattern: String = "cream" if painted.is_empty() else painted.get("%s,%s"%[x,y],"cream")
 			if pattern == "cream": sprite(identity, base, "static", "S", 0.0, -1.0, tint)
-			else: draw_texture_rect(FloorPattern.texture(pattern),Rect2(base-Vector2.ONE*cell*.5,Vector2.ONE*cell),false)
+			else: _op(draw_texture_rect.bind(FloorPattern.texture(pattern),Rect2(base-Vector2.ONE*cell*.5,Vector2.ONE*cell),false))
 	for piece in backdrop_plan():
 		sprite(piece.key, piece.base)
-	if not clearance_selected.is_empty():
-		var selected := Expansion.patch(clearance_selected,state.floor)
-		if not selected.is_empty():
-			var top := cell_base(float(selected.x)-0.5,float(selected.y)-0.5)
-			draw_rect(Rect2(top,Vector2(float(selected.w),float(selected.h))*cell),Color(.80,.90,.62,.55))
+
+func _room_items() -> void:
 	var items := render_plan()
 	if ground_shadows_enabled and _ground_shadows != null and not painting_floor():
 		var floor_start := cell_base(0, float(state.floor.get("backdrop_rows", 3)) - 0.5).y
+		# One item pass both draws and hands the casters over: the receiver texture is drawn
+		# first and filled when its viewport renders, after this pass has finished.
 		_ground_shadows.begin(size, cell, floor_start)
-		_collect_ground_shadows = true
-		_record_only = true
-		_render_room_items(items)
-		_record_only = false
-		_collect_ground_shadows = false
-		_ground_shadows.finish()
 		draw_texture_rect(_ground_shadows.texture(), Rect2(Vector2.ZERO, Vector2(_ground_shadows.viewport.size) / GroundShadows.RESOLUTION), false)
+		_cast_shadows = true
 	elif _ground_shadows != null:
 		_ground_shadows.set_active(false)
 	_editor_ground()
 	_render_room_items(items)
+	if _cast_shadows:
+		_cast_shadows = false
+		_ground_shadows.finish()
 	_editor_ghost()
-	if _is_room(): _room_glow()
+	if _is_room(): _still([cell, floor_origin, state.camera, _room_top()], _room_glow, "_glow_ops")
 	_draw_dish_flights()
 	_belt_target_overlay()
 	_customer_selection_overlay()
@@ -402,7 +463,12 @@ func _render_room_items(items: Array = []) -> void:
 					_capture_hits = true
 	_capture_hits = false
 	_current_owner = ""
-	_hit_signature = _geometry_signature()
+	if _keeps_hits(): _hit_signature = _geometry_signature()
+
+## Taps are resolved on the on-screen view (_ensure_sprite_hits). Its native-pixel copy
+## only draws: it keeps no pick records and never hashes the state to stamp them.
+func _keeps_hits() -> bool:
+	return not _native_world_clone
 
 ## Landmarks are interactable in Live once the dock is open: they carry the
 ## approved cyan outline (baked), like tip piles. Edit mode shows them plain.
@@ -421,7 +487,7 @@ func _dock_ship(item: Dictionary) -> void:
 		draw_circle(Vector2.ZERO, hull_px * .42, Color(.24, .14, .05, .16))
 		draw_set_transform(Vector2.ZERO)
 		ShipArt.draw(self, centre, hull_px, tiers)
-	if _capture_hits:
+	if _capture_hits and _keeps_hits():
 		# Picked by its pixels, like every sprite: the composed dock image has the ship's silhouette.
 		var placed := ShipArt.dock(centre, hull_px, tiers)
 		var tex: Texture2D = placed[0]
@@ -1069,7 +1135,7 @@ func _draw_recipe(identity: String, bounds: Rect2, tint := Color.WHITE) -> void:
 	if _collect_ground_shadows: return
 	var recipe: Dictionary = state.get("recipes", {}).get(identity, {"tier":"White", "food_cell":3 if identity == "cucumber_maki" else 2})
 	if painting_floor(): tint.a *= .28
-	if _capture_hits:
+	if _capture_hits and _keeps_hits():
 		# A plate selects its owning chef, belt or guest, like any attachment.
 		for layer in RecipeArt.dish_layers(recipe, bounds):
 			_hit_records.append(layer.merged({"owner_id": _current_owner, "art_id": DISHES.get(identity, "dish-" + identity), "clip": "static", "direction": "S", "frame": 0, "frames": 1, "tint": tint}))

@@ -131,6 +131,11 @@ var shop: Button
 var edit: Button
 var gallery_buttons: Array[Button] = []
 var autosave_elapsed := 0.0
+## Under the grid home the restaurant is off screen: the per-frame snapshot and refresh
+## (about 2.5 ms on a Pixel 10 Pro) run at REFRESH_HIDDEN_SECONDS, or at once on an event.
+const REFRESH_HIDDEN_SECONDS := 0.1
+var _hidden_refresh_elapsed := 0.0
+var _frame_events := false
 var pointer := -1
 var previous_pointer := Vector2.ZERO
 var last_screen_press := Vector2.ZERO
@@ -842,6 +847,7 @@ func _process(delta: float) -> void:
 		world.time += delta
 	elif not show_gallery and not show_editor_gallery and simulation_enabled:
 		var events: Array = advance_time(delta, false, int(Away.definition().max_steps_per_frame))
+		_frame_events = not events.is_empty()
 		autosave_elapsed += delta
 		if not events.is_empty() or autosave_elapsed >= 3.0:
 			store.request_autosave(session.save_data())
@@ -852,6 +858,8 @@ func _process(delta: float) -> void:
 		tea_ui.reduced_motion = world.reduced_motion
 		tea_ui.update(delta, audio)
 	else: audio.set_pour(0.0)
+	if grid_screen != null: grid_screen.set_covered(_restaurant_covered())
+	world.covered = _restaurant_covered()
 	if expedition_ui != null and expedition_ui.visible:
 		expedition_ui.reduced_motion = world.reduced_motion
 		expedition_ui.update({"expedition": ExpeditionBook.snapshot(session._state, session._store)}, delta)
@@ -859,7 +867,12 @@ func _process(delta: float) -> void:
 	world.sale_pops = world.sale_pops.filter(func(pop: Dictionary): return world.time - float(pop.time) < 1.0)
 	TipArt.expire(world)
 	world.clearance_removals = world.clearance_removals.filter(func(item: Dictionary): return world.time-float(item.started) < .26)
-	_refresh()
+	_hidden_refresh_elapsed += delta
+	var hidden := grid_screen != null and grid_screen.visible and not transition.busy
+	if not hidden or _frame_events or _hidden_refresh_elapsed >= REFRESH_HIDDEN_SECONDS:
+		_hidden_refresh_elapsed = 0.0
+		_refresh()
+	_frame_events = false
 
 ## `max_steps` > 0 caps the service steps this call runs (a frame's budget, #87).
 func advance_time(elapsed: float, refresh_view := true, max_steps := 0) -> Array:

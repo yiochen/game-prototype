@@ -623,18 +623,39 @@ func _top_row() -> float:
 func _origin() -> Vector2: return Vector2(size.x * .5 - cam_x * _cell(), -_top_row() * _cell()) + _shake()
 
 ## Draw a clip frame with its ground root at the footprint centre (or at `at` when `at_root`).
-func piece(id: String, dir: String, at: Vector2, cell: float, clip := 0, salt := 0.0, at_root := false, scale := 1.0, alpha := 1.0, tint := Color.WHITE) -> void:
+## Phone frame cost (#88): a piece's texture, frame regions and offsets, resolved from
+## pieces.json once per (id, clip, direction) instead of on every draw.
+var _piece_cache := {}
+func _piece_info(id: String, clip: int, dir: String) -> Array:
+	var by_id: Dictionary = _piece_cache.get(id, {})
+	var key := dir + str(clip)
+	if by_id.has(key): return by_id[key]
+	var info := []
 	var o: Dictionary = pieces.objects.get(id, {})
-	if o.is_empty(): return
-	var c: Dictionary = o.clips[clip]
-	var d: Dictionary = c.directions.get(dir, c.directions.values()[0])
+	if not o.is_empty():
+		var c: Dictionary = o.clips[clip]
+		var d: Dictionary = c.directions.get(dir, c.directions.values()[0])
+		var regions: Array[Rect2] = []
+		for r in d.rects: regions.append(Rect2(float(r[0]), float(r[1]), float(r[2]), float(r[3])))
+		var order: Array[int] = []
+		for f in c.get("frameOrder", [0]): order.append(int(f))
+		# [texture, regions, frames, fps, frame order, root, frame size, half footprint]
+		info = [texture(str(d.image)), regions, int(c.frames), float(c.get("fps", 0.0)), order,
+			Vector2(float(o.root[0]), float(o.root[1])), Vector2(float(o.frameSize[0]), float(o.frameSize[1])), Vector2(float(o.footprint[0]), float(o.footprint[1])) * .5]
+	by_id[key] = info
+	_piece_cache[id] = by_id
+	return info
+
+func piece(id: String, dir: String, at: Vector2, cell: float, clip := 0, salt := 0.0, at_root := false, scale := 1.0, alpha := 1.0, tint := Color.WHITE) -> void:
+	var info := _piece_info(id, clip, dir)
+	if info.is_empty(): return
 	var frame := 0
-	if int(c.frames) > 1: frame = int(c.frameOrder[posmod(int(floor(time * float(c.fps) + salt)), c.frameOrder.size())])
-	var r: Array = d.rects[frame]
+	if info[2] > 1:
+		var order: Array[int] = info[4]
+		frame = order[posmod(int(floor(time * info[3] + salt)), order.size())]
 	var s := cell / 128.0 * scale
-	var root := at if at_root else at + Vector2(float(o.footprint[0]), float(o.footprint[1])) * cell * .5
-	var dest := Rect2(root - Vector2(float(o.root[0]), float(o.root[1])) * s, Vector2(float(o.frameSize[0]), float(o.frameSize[1])) * s)
-	draw_texture_rect_region(texture(str(d.image)), dest, Rect2(float(r[0]), float(r[1]), float(r[2]), float(r[3])), Color(tint.r, tint.g, tint.b, alpha * tint.a))
+	var root: Vector2 = at if at_root else at + info[7] * cell
+	draw_texture_rect_region(info[0], Rect2(root - info[5] * s, info[6] * s), info[1][frame], Color(tint.r, tint.g, tint.b, alpha * tint.a))
 
 func kit(name: String, at: Vector2, cell: float) -> void:
 	var entry: Dictionary = pieces.kit.get(name, {})
@@ -652,8 +673,19 @@ func _draw() -> void:
 	var x0 := maxi(0, int(floor((-o.x) / cell)) - 1)
 	var x1 := mini(scene.columns - 1, int(ceil((size.x - o.x) / cell)) + 1)
 	draw_rect(Rect2(Vector2.ZERO, size), Color("0b2f63"))
-	for y in range(top, bottom + 1):
-		for x in range(x0, x1 + 1): piece("floor-underwater", "S", o + Vector2(x, y) * cell, cell + .5, 0, 0.0)
+	# The floor tiles are all one piece on one frame: resolve it once, then only place it.
+	var tile := _piece_info("floor-underwater", 0, "S")
+	if not tile.is_empty():
+		var ts := (cell + .5) / 128.0
+		var tile_size: Vector2 = tile[6] * ts
+		var tile_offset: Vector2 = tile[7] * (cell + .5) - tile[5] * ts
+		var tile_frame := 0
+		if tile[2] > 1:
+			var tile_order: Array[int] = tile[4]
+			tile_frame = tile_order[posmod(int(floor(time * tile[3])), tile_order.size())]
+		var tile_region: Rect2 = tile[1][tile_frame]
+		for y in range(top, bottom + 1):
+			for x in range(x0, x1 + 1): draw_texture_rect_region(tile[0], Rect2(o + Vector2(x, y) * cell + tile_offset, tile_size), tile_region)
 	var seam := Color(.745, .96, 1, .22)
 	for x in range(x0, x1 + 2): draw_line(o + Vector2(x, top) * cell, o + Vector2(x, bottom + 1) * cell, seam, maxf(1, cell / 60))
 	for y in range(top, bottom + 2): draw_line(o + Vector2(x0, y) * cell, o + Vector2(x1 + 1, y) * cell, seam, maxf(1, cell / 60))
