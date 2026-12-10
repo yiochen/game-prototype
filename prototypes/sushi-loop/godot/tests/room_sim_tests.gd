@@ -27,7 +27,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func game(rooms: int, fill := true) -> Session:
-	var session := Session.new_room_session(87)
+	var session := Session.new_session(87)
 	Rooms.build(session, rooms, fill)
 	return session
 
@@ -123,7 +123,7 @@ func save_round_trip() -> void:
 	run_for(session, 90.0)
 	session.command({"type": "room_enter", "room": session.room_keys()[2]})
 	var data: Dictionary = JSON.parse_string(JSON.stringify(session.save_data()))
-	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 9, "the save version is 9")
+	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 10, "the save version is 10")
 	var copy := Session.new()
 	check(copy.restore(data), "a three-room game saves and loads")
 	check(copy.room_keys() == session.room_keys() and copy.open_room() == session.open_room(), "rooms and the open room survive")

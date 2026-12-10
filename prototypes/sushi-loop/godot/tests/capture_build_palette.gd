@@ -27,7 +27,7 @@ func run() -> void:
 	root.add_child(app)
 	await process_frame
 	if app.performance_overlay != null: app.performance_overlay.hide()
-	app.session = Session.new_room_session(90)
+	app.session = Session.new_session(90)
 	for i in 160: app.session.advance(0.25)
 	app._refresh(); app._layout()
 	app._open_grid()

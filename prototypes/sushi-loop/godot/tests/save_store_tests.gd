@@ -13,14 +13,14 @@ func _run() -> void:
 	var store := Store.new(test_directory)
 	_expect(store.load_session(_valid_session).is_empty() and store.source == "none", "An absent save starts empty")
 	var original := Session.new_session(813)
-	original.advance(16.023456789)
-	original.command({"type": "set_camera", "x": 12.5, "y": 32.125})
+	original.command({"type": "room_enter", "room": "2,3"})
+	original.advance(90.023456789)
 	var before := original.snapshot()
 	_expect(not before.customers.is_empty() and before.stats.sales > 0, "The save scenario contains real customers and previously credited sales")
 	_expect(store.save_session(original.save_data()), "An operating restaurant saves to disk")
 	var restored := Session.new_session(2)
 	_expect(restored.restore(store.load_session()), "A fresh public session restores the disk save")
-	_expect(_same(restored.snapshot(), before) and store.source == "primary", "Coins, layout, food, customer progress and camera reopen unchanged")
+	_expect(_same(restored.snapshot(), before) and store.source == "primary", "Cash, layout, food and customer progress reopen unchanged")
 	_expect(restored.restore(store.load_session()) and _same(restored.snapshot(), before), "Repeated reopening awards no extra sales and advances no time")
 	var expected_events := original.advance(32.027777777)
 	var restored_events := restored.advance(32.027777777)
@@ -92,6 +92,9 @@ func _same(a: Variant, b: Variant) -> bool:
 		if a.size() != b.size():
 			return false
 		for key in a:
+			# A room's earning rate and session total are an unsaved display
+			# window (#87): a reopened room starts counting again.
+			if a.has("per_minute") and key in ["per_minute", "total"]: continue
 			if not b.has(key) or not _same(a[key], b[key]):
 				return false
 		return true

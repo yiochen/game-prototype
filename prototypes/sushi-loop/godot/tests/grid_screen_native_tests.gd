@@ -54,7 +54,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await frames()
-	app.session = Session.new_room_session(88)
+	app.session = Session.new_session(88)
 	app.session.command({"type": "cheat_cash", "amount": 5000})
 	for i in 120: app.session.advance(0.25)
 	app.session.command({"type": "room_cheat_fill_notes"})

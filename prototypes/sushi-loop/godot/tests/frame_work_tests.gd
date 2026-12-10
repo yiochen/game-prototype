@@ -14,7 +14,6 @@ func run() -> void:
 	app.set_process(false)
 	var counted := CountedSession.new()
 	counted._configuration = app.session._configuration
-	counted._editor_content = app.session._editor_content
 	counted._state = app.session._state
 	counted._store = app.session._store
 	counted._random = app.session._random

@@ -71,10 +71,9 @@ static var _rolls := {}
 
 # ---------------------------------------------------------------- jar
 
+## A room buys its jar from the build palette (#90) and keeps that in its own tips.
 static func jar_owned(state: Dictionary) -> bool:
-	# A guest room buys its jar from the build palette (#90) and keeps that in its own tips.
-	if state.get("tips", {}).get("jar", {}).get("bought", false): return true
-	return int(state.get("shop", {}).get("purchased", {}).get(definition().jar.inventory_id, 0)) > 0
+	return state.get("tips", {}).get("jar", {}).get("bought", false)
 
 static func jar_object(objects: Array) -> Dictionary:
 	for object in objects:
@@ -83,15 +82,6 @@ static func jar_object(objects: Array) -> Dictionary:
 
 static func jar_room(state: Dictionary) -> int:
 	return maxi(0, capacity(int(state.tips.jar.level)) - int(state.tips.jar.balance))
-
-## The Shop's next jar upgrade, once a jar is owned and not at its top level.
-static func upgrade_offer(state: Dictionary) -> Dictionary:
-	if not jar_owned(state): return {}
-	var level := int(state.tips.jar.level)
-	if upgrade_cost(level) < 0: return {}
-	return {"id": "tip-jar-upgrade", "kind": "tip_upgrade", "name": "Bigger tip jar", "art_id": definition().jar.art_id,
-		"description": "Holds $%d of tips instead of $%d." % [capacity(level + 1), capacity(level)],
-		"cost": upgrade_cost(level), "remaining": null, "level": level}
 
 # ---------------------------------------------------------------- floor cash
 

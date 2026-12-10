@@ -1,7 +1,7 @@
 extends SceneTree
 ## Issue #28 native presentation: hut → iris → full-screen Workshop, tabs,
 ## one-level Upgrade that stays in the room, doubled presses, disabled and MAX
-## cards, doorway/Back exits with NEW acknowledged, the outlined dock landmarks,
+## cards, doorway/Back exits with NEW acknowledged,
 ## and layouts that keep the ship clear of the tray on several portrait shapes.
 const Session = preload("res://scripts/session.gd")
 var app
@@ -36,20 +36,11 @@ func run() -> void:
 	app = load("res://main.tscn").instantiate(); app.simulation_enabled = false; root.add_child(app)
 	await frames()
 	app.session = Session.new_session(19, {"starting_coins": 9180})
-	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]:
-		app.session.command({"type": "clear_trash", "id": identity})
-	app.session.command({"type": "reveal_dock"})
-	app.session.command({"type": "set_camera", "x": 4, "y": 0})
 	app.session._state.expedition.salvage = 300
 	app._refresh(); app._layout(); await frames()
-
-	# Restaurant: in Live the dock landmarks are interactable (outlined), in Edit they are plain.
-	check(app.world.landmarks_interactable(), "the open dock's ship and hut are interactable in Live")
-	var plan: Array = app.world.render_plan()
-	check(plan.filter(func(p): return p.get("kind") == "ship").size() == 1, "the dock draws the ImageGen ship")
 	var camera: Dictionary = app.session.snapshot().camera.duplicate()
 
-	# Hut → iris → Workshop.
+	# The dock plot's Workshop → iris → Workshop.
 	app._open_landmark("Workshop")
 	check(app.transition.busy, "entering the Workshop runs the shared scene transition")
 	await settle()

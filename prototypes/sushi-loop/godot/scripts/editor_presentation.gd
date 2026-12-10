@@ -15,8 +15,6 @@ const DRAWER_HEIGHT := 272.0
 const CATEGORY_HEIGHT := 120.0
 const CARD_HEIGHT := 200.0
 const DOCK_HEIGHT := 54.0
-const PAGE_SIZE := 3
-const LAYOUT_PAGE_SIZE := 4
 var state: Dictionary = {}
 var area := Rect2()
 var unit := 1.0
@@ -26,15 +24,11 @@ var inventory_backing: ColorRect
 var category_rail: Panel
 var category_rod: Panel
 var bottom_dock: Panel
-var shop: Button
 var context_bubble: Panel
 var context_pointer: TextureRect
 var tray: Panel
 var title: Label
-var previous: Button
-var next: Button
 var rail: Control
-var page_announcement: Label
 var cards: Array[Button] = []
 var rotate: Button
 var remove: Button
@@ -47,14 +41,7 @@ var art = ArtBook.new()
 var target_base := Vector2.ZERO
 var selected_visible := false
 var skin: UISkin
-var inspection: ColorRect
-var inspection_panel: Panel
-var inspection_title: Label
-var inspection_details: Label
-var inspection_close: Button
 var reduced_motion := false
-var inspection_preview: ItemPreview
-var inspection_preview_panel: Panel
 
 class ItemPreview extends Control:
 	const RecipeArt = preload("res://scripts/recipe_art.gd")
@@ -81,11 +68,8 @@ class ItemPreview extends Control:
 	func _draw() -> void:
 		if entry.is_empty(): return
 		var identity := str(entry.get("art_id", ""))
-		if entry.get("kind") == "chef":
-			RecipeArt.draw_head(self, identity, Rect2(Vector2.ZERO, size))
-			return
 		_load_goods()
-		if goods_texture != null and goods.has(identity) and str(entry.get("kind", "")) != "chef":
+		if goods_texture != null and goods.has(identity):
 			var region: Array = goods[identity].get("region", [])
 			if region.size() == 4:
 				var source := Rect2(float(region[0]), float(region[1]), float(region[2]), float(region[3]))
@@ -97,7 +81,7 @@ class ItemPreview extends Control:
 				return
 		if art == null: return
 		if identity.is_empty() or not art.objects.has(identity): return
-		var clip := "idle" if entry.kind == "chef" or identity == "plant-angular" else "running" if entry.kind == "belt" else "static"
+		var clip := "idle" if identity == "plant-angular" else "running" if entry.kind == "belt" else "static"
 		var data: Dictionary = art.frame_data(identity, clip, "S", 0.0)
 		if data.is_empty(): return
 		# Inventory and profile art uses one static representative frame. Fit its
@@ -138,16 +122,13 @@ func _ready() -> void:
 	category_rod = Panel.new()
 	category_rod.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	category_rail.add_child(category_rod)
-	for key in ["people", "layout", "floor"]:
+	for key in ["layout", "floor"]:
 		var name_text: String = str(key).capitalize()
 		var button := _button(name_text, "tab-idle", str(key), name_text + " layer", category_rail)
 		button.toggle_mode = true
 		_add_button_visual(button)
 		button.pressed.connect(func(): command_requested.emit({"type": "editor_toggle_tray"} if str(state.get("editor", {}).get("layer", "")) == key else {"type": "editor_layer", "layer": key}))
 		layers[key] = button
-	shop = _button("Shop", "control-wood", "shop", "Shop", category_rail)
-	_add_button_visual(shop)
-	shop.pressed.connect(func(): command_requested.emit({"type": "editor_shop"}))
 	tray = Panel.new()
 	add_child(tray)
 	title = _label("")
@@ -155,20 +136,6 @@ func _ready() -> void:
 	rail = Control.new()
 	rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tray.add_child(rail)
-	previous = _button("", "slot-paper", "caret-left", "Previous inventory page", tray)
-	next = _button("", "slot-paper", "caret-right", "Next inventory page", tray)
-	_add_button_visual(previous)
-	_add_button_visual(next)
-	next.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	next.scale = Vector2.ONE
-	previous.pressed.connect(func(): command_requested.emit({"type": "editor_page", "page": maxi(0, int(state.editor.page) - 1)}))
-	next.pressed.connect(func(): command_requested.emit({"type": "editor_page", "page": int(state.editor.page) + 1}))
-	page_announcement = _label("")
-	page_announcement.accessibility_live = AccessibilityServer.LIVE_POLITE
-	page_announcement.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Keep native screen-reader page announcements without visible page numbers.
-	page_announcement.modulate.a = 0.0
-	tray.add_child(page_announcement)
 	bottom_dock = Panel.new()
 	bottom_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bottom_dock)
@@ -182,7 +149,7 @@ func _ready() -> void:
 	context_pointer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	context_bubble.add_child(context_pointer)
 	rotate = _button("Rotate", "context-action", "rotate", "Rotate selected object", context_bubble)
-	remove = _button("Return", "context-action", "remove", "Return selected object to inventory", context_bubble)
+	remove = _button("Sell", "context-action", "remove", "Sell the selected piece", context_bubble)
 	for button in [rotate, remove]:
 		button.set_meta("visual_stacked", true)
 		_add_button_visual(button)
@@ -190,7 +157,7 @@ func _ready() -> void:
 		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 	rotate.pressed.connect(func(): command_requested.emit({"type": "editor_rotate", "id": state.editor.selected_id}))
 	remove.pressed.connect(func(): command_requested.emit({"type": "editor_remove", "id": state.editor.selected_id}))
-	remove.accessibility_description = "Store this owned object in inventory for later placement."
+	remove.accessibility_description = "Sells it back for everything it cost."
 	rotate.accessibility_description = "Turn this object one quarter turn clockwise."
 	rejection = _label("")
 	rejection.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -199,64 +166,13 @@ func _ready() -> void:
 	rejection.accessibility_live = AccessibilityServer.LIVE_ASSERTIVE
 	add_child(rejection)
 	rejection.hide()
-	_make_inspection()
 	refresh_layout()
-
-func _make_inspection() -> void:
-	inspection = ColorRect.new()
-	inspection.color = Color(0.05, 0.12, 0.14, 0.48)
-	inspection.accessibility_name = "Staff details"
-	add_child(inspection)
-	inspection.gui_input.connect(func(event: InputEvent):
-		if event is InputEventScreenTouch and event.pressed: close_inspection())
-	inspection_panel = Panel.new()
-	inspection_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	inspection.add_child(inspection_panel)
-	inspection_title = _label("")
-	inspection_title.add_theme_font_override("font", Typography.heading())
-	inspection_panel.add_child(inspection_title)
-	inspection_details = _label("")
-	inspection_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	inspection_panel.add_child(inspection_details)
-	inspection_preview_panel = Panel.new()
-	inspection_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inspection_panel.add_child(inspection_preview_panel)
-	inspection_preview = ItemPreview.new()
-	inspection_preview.art = art
-	inspection_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inspection_panel.add_child(inspection_preview)
-	inspection_close = _button("Close", "control-wood", "close", "Close staff details", inspection_panel)
-	_add_button_visual(inspection_close)
-	inspection_close.pressed.connect(close_inspection)
-	inspection.hide()
-
-func inspect(item: Dictionary) -> void:
-	var recipe: Dictionary = state.get("recipes", {}).get(str(item.get("recipe_id", "")), {})
-	inspection_title.text = str(item.get("name", "Chef"))
-	inspection_details.text = "%s\nPreparation: %s s\n%s" % [recipe.get("name", str(item.get("recipe_id", "")).replace("_", " ").capitalize()), str(recipe.get("preparation_seconds", "—")), "Assigned" if item.get("assigned", false) else "In your roster · drag to place"]
-	inspection_preview.entry = item.duplicate(true)
-	inspection_preview.queue_redraw()
-	inspection.show()
-	inspection_close.grab_focus()
-	refresh_layout()
-
-func close_inspection() -> void:
-	inspection.hide()
-	for card in cards:
-		if str(card.get_meta("entry").id) == str(inspection_preview.entry.get("id", "")):
-			card.grab_focus()
-			break
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	if inspection.visible and event.is_action_pressed("ui_cancel"):
-		close_inspection()
-		get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT] or not is_node_ready(): return
 	# A suspended window may never receive the held finger's release. Clear the
 	# native press as well as its artwork so an orphan release cannot activate it.
-	var buttons: Array = [live, shop, previous, next, rotate, remove, inspection_close]
+	var buttons: Array = [live, rotate, remove]
 	buttons.append_array(layers.values())
 	for button: Button in buttons:
 		if button == null or not button.has_meta("visual"): continue
@@ -358,11 +274,7 @@ func _refresh_button_visual(button: Button) -> void:
 	var treatment := "disabled" if button.disabled else "pressed" if button.get_meta("visual_pressed", false) else "normal"
 	if role in ["tab-idle", "tab-active", "context-action"] and not button.disabled: treatment = "normal"
 	var surface: Panel = button.get_meta("visual_surface")
-	if button in [previous, next]:
-		surface.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-		surface.custom_minimum_size = Vector2.ZERO
-	else:
-		skin.apply_panel(surface, role, unit, treatment)
+	skin.apply_panel(surface, role, unit, treatment)
 	var focus: Panel = button.get_meta("visual_focus")
 	focus.visible = button.has_focus()
 	var focus_signature := "%0.6f:%s" % [unit, role in ["tab-idle", "tab-active"]]
@@ -404,7 +316,7 @@ func _layout_button_visual(button: Button, bounds: Rect2, font_size: float, icon
 	# A texture's transparent/shadow margin is not its visible front face.
 	# Align the live glyphs and tight icon ink to that calibrated face, retaining
 	# native dynamic text instead of baking words into a screenshot.
-	var face := Rect2(Vector2.ZERO, visual.size) if button in [previous, next] else skin.face_rect(role, Rect2(Vector2.ZERO, visual.size), unit, treatment)
+	var face := skin.face_rect(role, Rect2(Vector2.ZERO, visual.size), unit, treatment)
 	if button.get_meta("visual_stacked", false):
 		# The two actions share one generated capsule. Its visible face owns the
 		# stack's vertical centre; the actions keep separate stable touch bounds.
@@ -421,10 +333,6 @@ func _layout_button_visual(button: Button, bounds: Rect2, font_size: float, icon
 	elif button.text.is_empty():
 		icon.size = Vector2(icon_width, 32) * unit
 		icon.position = face.get_center() - icon.size * 0.5
-		if button in [previous, next]:
-			var focus: Panel = button.get_meta("visual_focus")
-			focus.position = icon.position - Vector2(4, 4) * unit
-			focus.size = icon.size + Vector2(8, 8) * unit
 	else:
 		var text_width := UISkin.caption_ink(body, button.text, pixels).size.x
 		var gap := 8 * unit
@@ -467,230 +375,65 @@ func set_state(value: Dictionary, portrait: Rect2) -> void:
 	# Hidden controls still follow safe-area/layout changes. Camera motion and
 	# the Live clock do not require rebuilding the hidden inventory dock.
 	var presentation := [visible, area, reduced_motion]
-	if visible: presentation.append_array([state.get("editor", {}), state.get("inventory", []), state.get("objects", []), state.get("floor_styles",{}).get("owned",[]), active_item])
+	if visible: presentation.append_array([state.get("editor", {}), state.get("palette", {}), state.get("objects", []), active_item])
 	if presentation == _presentation_signature: return
 	_presentation_signature = presentation
-	var signature := JSON.stringify([state.get("editor", {}).get("layer"), state.get("editor", {}).get("page"), state.get("inventory", []), state.get("floor_styles",{}).get("owned",[]), active_item])
+	var signature := JSON.stringify([state.get("editor", {}).get("layer"), state.get("palette", {}), active_item])
 	if signature != current_signature:
 		current_signature = signature
 		_rebuild_cards()
 	refresh_layout()
 
+## The palette's goods, or its floors on the Floor tab (#90).
 func inventory_items() -> Array:
-	var result: Array = []
-	var layer: String = str(state.get("editor", {}).get("layer", "people"))
-	for item in state.get("inventory", []):
-		if (layer == "people" and item.kind == "chef") or (layer == "layout" and item.kind in ["belt", "seat", "decor"]) or (layer == "floor" and item.kind == "floor"):
-			result.append(item)
-	return result
+	var palette: Dictionary = state.get("palette", {})
+	return palette.get("floors", []) if state.get("editor", {}).get("layer") == "floor" else palette.get("goods", [])
 
 func _inventory_caption(item: Dictionary) -> String:
 	# Short visual captions preserve complete saved names and accessible labels.
 	match str(item.get("id", "")):
-		"belt-tile": return "Belt"
 		"stool-plain": return "Stool"
 		"plant-angular": return "Plant"
 		"barrel-wood": return "Barrel"
 		"crate-wood": return "Crate"
 	return str(item.get("name", ""))
 
+## Built by the wood dock (wood_editor_presentation.gd).
 func _rebuild_cards() -> void:
-	for card in cards:
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if reduced_motion or not is_visible_in_tree(): card.queue_free()
-		else:
-			var departing := create_tween()
-			departing.tween_property(card, "modulate:a", 0.0, 0.08)
-			departing.tween_callback(card.queue_free)
-	cards.clear()
-	var editor: Dictionary = state.get("editor", {})
-	var layer: String = str(editor.get("layer", "people"))
-	var count := LAYOUT_PAGE_SIZE if layer == "layout" else PAGE_SIZE
-	var entries := inventory_items()
-	var page := int(editor.get("page", 0))
-	var pages := maxi(1, ceili(float(entries.size()) / count))
-	previous.disabled = page <= 0
-	next.disabled = page >= pages - 1
-	previous.accessibility_name = "Previous %s page" % layer
-	next.accessibility_name = "Next %s page" % layer
-	page_announcement.text = "%s page %s of %s" % [layer.capitalize(), page + 1, pages]
-	page_announcement.accessibility_name = page_announcement.text
-	for index in range(page * count, mini((page + 1) * count, entries.size())):
-		var item: Dictionary = entries[index]
-		var card := _button("", "slot-paper", "", str(item.name), rail)
-		card.toggle_mode = true
-		card.button_pressed = active_item == str(item.id)
-		card.disabled = not item.get("available", true) or (int(item.get("count", 0)) <= 0 and not item.get("assigned", false))
-		card.accessibility_description = "Assigned. Drag to move." if item.get("assigned", false) else "%s available. Drag onto the floor, or select then tap a free tile." % int(item.get("count", 0))
-		if layer == "floor": card.accessibility_description = "Current floor. Floor customization is not yet available."
-		var preview := ItemPreview.new()
-		preview.art = art
-		preview.entry = item
-		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(preview)
-		var name_label := _label(_inventory_caption(item))
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_label.add_theme_color_override("font_color", INK)
-		card.add_child(name_label)
-		var stock_badge := Panel.new()
-		stock_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(stock_badge)
-		var stock := _label("Placed" if item.get("assigned", false) else "Current" if layer == "floor" else "Ready" if layer == "people" else "%s left" % int(item.get("count", 0)))
-		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		stock.add_theme_color_override("font_color", INK)
-		stock.modulate.a = 0.72
-		stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		card.add_child(stock)
-		card.set_meta("entry", item)
-		card.set_meta("preview", preview)
-		card.set_meta("name_label", name_label)
-		card.set_meta("stock", stock)
-		card.set_meta("stock_badge", stock_badge)
-		card.gui_input.connect(func(event: InputEvent):
-			if not card.disabled: item_pointer.emit(item, event))
-		card.pressed.connect(func(): item_armed.emit(item))
-		cards.append(card)
-		if not reduced_motion and is_visible_in_tree():
-			card.modulate.a = 0.0
-			create_tween().tween_property(card, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	pass
 
+## Shared sizing and skins; the wood dock places the rail, tray and tabs.
 func refresh_layout() -> void:
 	if not is_node_ready() or area.size.x <= 0: return
 	unit = area.size.x / 720.0
-	var inset_buttons: Array = [live, shop, previous, next, rotate, remove, inspection_close]
+	var inset_buttons: Array = [live, rotate, remove]
 	inset_buttons.append_array(layers.values())
 	for button: Button in inset_buttons:
 		button.custom_minimum_size = Vector2(100, 100) * unit
-	skin.apply_panel(tray, "container-tray", unit)
-	# One continuous beige backing sits behind the whole footer. The category
-	# row is only a layout container, without a separate framed panel.
 	category_rail.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	category_rail.custom_minimum_size = Vector2.ZERO
-	skin.apply_panel(category_rod, "noren-rod" if skin.manifest.styles.has("noren-rod") else "noren-rail", unit)
-	skin.apply_panel(bottom_dock, "noren-dock" if skin.manifest.styles.has("noren-dock") else "control-wood", unit)
 	skin.apply_panel(context_bubble, "context-bubble", unit)
-	skin.apply_panel(inspection_panel, "container-modal", unit)
-	skin.apply_panel(inspection_preview_panel, "slot-paper", unit)
 	rejection.add_theme_stylebox_override("normal", skin.style("toast-error", unit))
 	var editor: Dictionary = state.get("editor", {})
-	var layer: String = str(editor.get("layer", "people"))
+	var layer: String = str(editor.get("layer", "layout"))
 	var open: bool = bool(editor.get("tray_open", true))
-	var drawer_height := DRAWER_HEIGHT if open else DOCK_HEIGHT
 	live.position = area.position + Vector2(area.size.x - 190 * unit, 30 * unit)
 	live.size = Vector2(166, 100) * unit
-	live.add_theme_font_size_override("font_size", maxi(1, int(32 * unit)))
-	live.add_theme_constant_override("icon_max_width", int(32 * unit))
 	_layout_button_visual(live, Rect2(0, 0, 166, 100), 32, 32)
 	tray.visible = open
-	tray.accessibility_name = "%s inventory" % layer.capitalize()
-	# Only the occupied cards own a cream drawer surface. The quiet, unbacked
-	# chevrons sit outside it, with independent 100-unit native touch targets.
-	# A short final page therefore never reserves four empty card widths.
-	var card_width := 104.0 if layer == "layout" else 132.0 if layer == "people" else 160.0
-	var card_gap := 8.0
-	var card_count := maxi(1, cards.size())
-	var contents_width := card_count * card_width + (card_count - 1) * card_gap
-	var drawer_width := contents_width + 24.0
-	var drawer_left := area.position.x + (area.size.x - drawer_width * unit) * 0.5
-	_move_control(tray, Vector2(drawer_left, area.end.y - drawer_height * unit))
-	tray.size = Vector2(drawer_width, DRAWER_HEIGHT) * unit
-	_move_control(category_rail, Vector2(area.position.x, area.end.y - (drawer_height + CATEGORY_HEIGHT) * unit))
-	category_rail.size = Vector2(area.size.x, CATEGORY_HEIGHT * unit)
-	# Overscan only the generated rod's transparent end padding. Its visible
-	# wood reaches both portrait edges exactly while the corner scale stays fixed.
-	var rod_frame := Rect2(Vector2.ZERO, Vector2(area.size.x, 34 * unit))
-	var rod_face := skin.face_rect("noren-rod", rod_frame, unit)
-	var rod_left := rod_face.position.x
-	var rod_right := rod_frame.end.x - rod_face.end.x
-	category_rod.position = Vector2(-rod_left, 0)
-	category_rod.size = Vector2(area.size.x + rod_left + rod_right, 34 * unit)
-	_update_inventory_backing()
-	bottom_dock.position = Vector2(area.position.x + 6 * unit, area.end.y - DOCK_HEIGHT * unit)
-	bottom_dock.size = Vector2(area.size.x - 12 * unit, DOCK_HEIGHT * unit)
+	tray.accessibility_name = "%s palette" % layer.capitalize()
 	title.visible = false
-	previous.position = Vector2(-100, 14) * unit
-	next.position = Vector2(drawer_width, 14) * unit
-	previous.size = Vector2(100, CARD_HEIGHT) * unit
-	next.size = previous.size
-	for button in [previous, next]:
-		button.add_theme_constant_override("icon_max_width", int(20 * unit))
-		_layout_button_visual(button, Rect2(32, 0, 36, CARD_HEIGHT), 1, 20)
-	rail.position = Vector2(12, 14) * unit
-	rail.size = Vector2(contents_width, CARD_HEIGHT) * unit
-	page_announcement.position = Vector2.ZERO
-	page_announcement.size = Vector2.ONE
-	for index in range(cards.size()):
-		var card: Button = cards[index]
-		card.position = Vector2(index * (card_width + card_gap), 0) * unit
-		card.size = Vector2(card_width, CARD_HEIGHT) * unit
-		var preview: Control = card.get_meta("preview")
-		preview.position = Vector2(8, 9) * unit
-		preview.size = Vector2(card_width - 16, 108) * unit
-		var name_label: Label = card.get_meta("name_label")
-		name_label.position = Vector2(5, 118) * unit
-		name_label.size = Vector2(card_width - 10, 34) * unit
-		name_label.add_theme_font_size_override("font_size", maxi(1, int(24 * unit)))
-		name_label.visible = layer != "floor"
-		var stock: Label = card.get_meta("stock")
-		var stock_badge: Panel = card.get_meta("stock_badge")
-		stock.visible = layer != "floor"
-		stock_badge.visible = false
-		stock_badge.add_theme_stylebox_override("panel", skin.style("stock-badge", unit))
-		stock.position = Vector2(5, 152) * unit
-		stock.size = Vector2(card_width - 10, 30) * unit
-		stock.add_theme_font_size_override("font_size", maxi(1, int(20 * unit)))
-		if layer == "floor":
-			preview.position.y = 28 * unit
-			preview.size.y = 128 * unit
-		_style_button(card)
-	var tab_left := 12.0
-	for index in range(3):
-		var key: String = ["people", "layout", "floor"][index]
+	for key in layers:
 		var button: Button = layers[key]
-		var tab_width: float = [184.0, 184.0, 152.0][index]
-		button.text = key.capitalize()
+		button.text = str(key).capitalize()
 		button.set_meta("skin_role", "tab-active" if key == layer else "tab-idle")
 		button.set_pressed_no_signal(key == layer)
 		button.accessibility_description = "Selected, tray %s" % ("open" if open else "closed") if key == layer else "Switch to %s and open its tray" % key
-		button.position = Vector2(tab_left, 0) * unit
-		button.size = Vector2(tab_width, CATEGORY_HEIGHT) * unit
-		button.add_theme_font_size_override("font_size", maxi(1, int(30 * unit)))
-		button.add_theme_constant_override("icon_max_width", int(40 * unit))
-		_style_button(button)
-		_layout_button_visual(button, Rect2(4, 3, tab_width - 8, 100), 30, 36)
-		tab_left += tab_width
-	var curtain_face := skin.face_rect("tab-idle", Rect2(Vector2(0, 3) * unit, Vector2(176, 100) * unit), unit)
-	var shop_face := skin.face_rect("control-wood", Rect2(Vector2.ZERO, Vector2(160, 100) * unit), unit)
-	shop.position = Vector2(532 * unit, curtain_face.get_center().y - shop_face.get_center().y)
-	shop.size = Vector2(176, 100) * unit
-	shop.add_theme_font_size_override("font_size", maxi(1, int(30 * unit)))
-	shop.add_theme_constant_override("icon_max_width", int(32 * unit))
-	_layout_button_visual(shop, Rect2(8, 0, 160, 100), 30, 32)
 	_layout_context()
-	for button in [live, previous, next, shop, rotate, remove, inspection_close]: _style_button(button)
+	for button in [live, rotate, remove]: _style_button(button)
 	rejection.position = Vector2(area.position.x + 60 * unit, area.position.y + 168 * unit)
 	rejection.size = Vector2(600, 110) * unit
 	rejection.add_theme_font_size_override("font_size", maxi(1, int(30 * unit)))
-	inspection.position = area.position
-	inspection.size = area.size
-	inspection_panel.position = Vector2(34 * unit, area.size.y * 0.32)
-	inspection_panel.size = Vector2(652, 500) * unit
-	inspection_title.position = Vector2(28, 28) * unit
-	inspection_title.size = Vector2(410, 78) * unit
-	inspection_title.add_theme_font_size_override("font_size", maxi(1, int(42 * unit)))
-	inspection_close.position = Vector2(446, 18) * unit
-	inspection_close.size = Vector2(180, 100) * unit
-	inspection_close.add_theme_font_size_override("font_size", maxi(1, int(28 * unit)))
-	inspection_close.add_theme_constant_override("icon_max_width", int(40 * unit))
-	_layout_button_visual(inspection_close, Rect2(0, 0, 180, 100), 28, 32)
-	inspection_preview_panel.position = Vector2(24, 120) * unit
-	inspection_preview_panel.size = Vector2(205, 325) * unit
-	inspection_preview.position = Vector2(40, 136) * unit
-	inspection_preview.size = Vector2(173, 293) * unit
-	inspection_details.position = Vector2(248, 150) * unit
-	inspection_details.size = Vector2(365, 300) * unit
-	inspection_details.add_theme_font_size_override("font_size", maxi(1, int(32 * unit)))
 
 func _layout_context() -> void:
 	# Both labeled actions have 100+ logical-pixel targets. The complete generated
@@ -723,7 +466,7 @@ func occlusion_top() -> float:
 
 func blocked_rects() -> Array[Rect2]:
 	var result: Array[Rect2] = []
-	var controls: Array = [live, inventory_backing, tray, previous, next, bottom_dock, category_rod, context_bubble, shop]
+	var controls: Array = [live, inventory_backing, tray, bottom_dock, category_rod, context_bubble]
 	controls.append_array(layers.values())
 	# Departing inventory cards fade briefly outside a newly narrowed final
 	# page. Their visible rectangles still shield the restaurant while fading.
@@ -767,11 +510,10 @@ func set_selection(base: Vector2, show: bool) -> void:
 	refresh_layout()
 
 func reject(reason: String) -> void:
-	var messages := {"occupied": "That tile is occupied.", "entrance": "Keep the entrance clear.", "customer_busy": "A guest is using this space.", "no_stock": "None left in inventory.", "no_belt_tiles": "No belt tiles left", "visited_belt": "Tap the starting tile to close the loop.", "shop_unavailable": "Shop is not available yet.", "invalid_position": "Place objects on cleared floor."}
+	var messages := {"occupied": "That tile is occupied.", "entrance": "Keep the entrance clear.", "customer_busy": "A guest is using this space.", "not_enough_coins": "Not enough cash.", "placed_once": "There is only one of these.", "invalid_position": "Place pieces on the floor."}
 	rejection.text = messages.get(reason, "This object cannot go there.")
 	if reason == "no_customer_space": rejection.text = "No clear floor for this guest."
-	elif reason == "seated_customer": rejection.text = "Guests can be moved, but cannot be rotated or returned to inventory."
-	elif reason == "people_required": rejection.text = "Select People to rescue a guest."
+	elif reason == "seated_customer": rejection.text = "Guests can be moved, but cannot be turned or sold."
 	rejection.accessibility_name = rejection.text
 	rejection.show()
 	rejection_seconds = 1.3

@@ -40,7 +40,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await frames()
-	app.session = Session.new_room_session(89)
+	app.session = Session.new_session(89)
 	for i in 120: app.session.advance(0.25)
 	app.session.command({"type": "room_cheat_fill_notes"})
 	app._refresh(); app._layout()
@@ -78,14 +78,14 @@ func run() -> void:
 	check(int(app.session.snapshot().coins) > coins, "tapping a pile in the room collects it")
 	# The room's HUD is the shared kit (#88): the cash pill and Edit, 44 px tall.
 	check(app.cash_pill.visible and app.cash_pill.amount == int(app.session.snapshot().coins) - app.wallet_pending, "the cash pill shows the balance")
-	check(app.edit_pill.visible and not app.edit.visible and app.edit_pill.size.y >= 44.0, "Edit is the shared HUD pill, 44 px tall")
+	check(app.edit_pill.visible and app.edit_pill.size.y >= 44.0, "Build is the shared HUD pill, 44 px tall")
 	# Edit has no People tab.
 	await tap(app.edit_pill)
 	# #90: a room has no Edit mode; the pill opens the build palette and becomes Hide.
-	check(app.session.snapshot().mode == "edit" and not app.editing_pill.visible and app.edit_pill.visible, "a touch on Build opens the palette")
+	check(app.session.snapshot().mode == "edit" and app.edit_pill.visible, "a touch on Build opens the palette")
 	app._layout()
 	await frames(5)
-	check(not app.editor_ui.layers["people"].visible, "Edit shows no People tab in a room")
+	check(not app.editor_ui.layers.has("people"), "the palette has no People tab")
 	check(app.session.snapshot().palette.goods.all(func(e): return e.kind != "belt"), "the palette offers no belts")
 	# A save that will not open offers a fresh start; two touches erase it.
 	app._refresh()

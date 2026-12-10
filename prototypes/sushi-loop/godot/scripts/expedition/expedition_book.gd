@@ -76,13 +76,11 @@ extends RefCounted
 ## Balance lives in res://content/expedition.json; routes in route.gd.
 const VERSION := 1
 const Route = preload("res://scripts/expedition/route.gd")
-const FloorBook = preload("res://scripts/floor_book.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const Discharge = preload("res://scripts/expedition/discharge.gd")
 const Sight = preload("res://scripts/expedition/sight.gd")
 const Reef = preload("res://scripts/expedition/reef.gd")
 const WorkshopBook = preload("res://scripts/workshop_book.gd")
-const ShopBook = preload("res://scripts/shop_book.gd")
 const OUTCOMES := ["complete", "gave_up", "hull_depleted"]
 const MAX_INTEGER := 9007199254740991
 static var _content: Dictionary = {}
@@ -1083,9 +1081,6 @@ static func _end(config: Dictionary, state: Dictionary, outcome: String, now: fl
 	if not creature.is_empty(): data.result.creature = creature
 	data.run = null
 	data.charge = {"ready": false, "recharge_started": now}
-	if state.has("floor_styles"):
-		FloorBook.command(config, state, {"type": "floor_refresh", "expected_rotation": state.floor_styles.rotation})
-	if state.has("shop"): ShopBook.rotate(state)
 	return data.result.duplicate()
 
 # ------------------------------------------------------------ save

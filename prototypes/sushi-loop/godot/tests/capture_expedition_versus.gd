@@ -40,8 +40,6 @@ func run() -> void:
 	root.add_child(app)
 	await process_frame
 	var s = Session.new_session(24, {"starting_coins": 10000})
-	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]: s.command({"type": "clear_trash", "id": identity})
-	s.command({"type": "reveal_dock"})
 	app.session = s
 	# A new game opens on the grid (#88), which hides the room; this legacy restaurant has none.
 	app.grid_screen.hide(); app.world.visible = true

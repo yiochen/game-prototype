@@ -48,7 +48,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await frames()
-	app.session = Session.new_room_session(87)
+	app.session = Session.new_session(87)
 	Rooms.build(app.session, 2, true)
 	for i in 480: app.session.advance(0.25)
 	var start: String = app.session.open_room()

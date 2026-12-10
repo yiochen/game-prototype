@@ -26,8 +26,6 @@ func capture(name: String) -> void:
 
 func revealed_session(seed_value: int):
 	var s = Session.new_session(seed_value, {"starting_coins": 10000})
-	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]: s.command({"type": "clear_trash", "id": identity})
-	s.command({"type": "reveal_dock"})
 	return s
 
 func live() -> Variant: return app.session._state.expedition.run
@@ -100,12 +98,6 @@ func run() -> void:
 	ui.finish_results()
 	await play(0.3)
 	check(recipe in app.session._state.recipe_book.new, "back at the restaurant the recipe is NEW")
-	var chef := str(app.session.snapshot().objects.filter(func(c): return c.kind == "chef")[0].id)
-	app._open_recipes(chef)
-	await play(0.4)
-	await capture("09-restaurant-new-recipe")
-	app.recipe_ui.dismiss()
-	await play(0.2)
 
 	# Second dive: the hull gives out mid-chase.
 	app.session._state.expedition.charge = {"ready": true, "recharge_started": null}

@@ -26,7 +26,6 @@ func run() -> void:
 	# A bought and placed jar, and one pile per tier; the $15 pile sits behind
 	# the guest on the lower belt's stool.
 	app.dispatch({"type": "set_mode", "mode": "edit"})
-	app.dispatch({"type": "shop_purchase", "offer_id": "tip-jar", "expected_sequence": app.session.snapshot().shop.purchase_sequence})
 	app.dispatch({"type": "editor_place", "inventory_id": "tip-jar", "x": 1, "y": 11})
 	app.dispatch({"type": "set_mode", "mode": "live"})
 	var state: Dictionary = app.session._state

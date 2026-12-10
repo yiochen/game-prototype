@@ -51,8 +51,6 @@ func run() -> void:
 	for scene in app.audio.MUSIC:
 		check(app.audio.get_node_or_null("Music" + str(scene).capitalize()) != null, "%s track is loaded" % scene)
 	var s := Session.new_session(29, {"starting_coins": 10000})
-	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]: s.command({"type": "clear_trash", "id": identity})
-	s.command({"type": "reveal_dock"})
 	app.session = s; app._refresh(); app._layout()
 	await play()
 	only("restaurant", "restaurant")

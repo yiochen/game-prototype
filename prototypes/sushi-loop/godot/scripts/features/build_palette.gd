@@ -62,3 +62,21 @@ static func snapshot(coins: int, objects: Array, brush: String) -> Dictionary:
 		item.brush = entry.id == brush
 		floors.append(item)
 	return {"goods": goods, "floors": floors}
+
+## Points along a paint stroke, one inside every tile it crosses (as fractions
+## of the stroke).
+static func stroke_samples(start: Vector2, finish: Vector2) -> Array[float]:
+	# Sample every crossed cell interior, including very short diagonal slivers.
+	# Fixed-distance sampling can miss a tile when the stroke grazes its corner.
+	var breaks: Array[float] = [0.0,1.0]
+	var delta := finish-start
+	for axis in range(2):
+		if absf(delta[axis])<.0000001:continue
+		for boundary in range(floori(minf(start[axis],finish[axis]))+1,ceili(maxf(start[axis],finish[axis]))):
+			var t := (float(boundary)-start[axis])/delta[axis]
+			if t>0 and t<1:breaks.append(t)
+	breaks.sort()
+	var result:Array[float]=[0.0,1.0]
+	for i in range(breaks.size()-1):
+		if breaks[i+1]-breaks[i]>.00000001:result.append((breaks[i]+breaks[i+1])*.5)
+	return result

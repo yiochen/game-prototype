@@ -220,7 +220,6 @@ func run() -> void:
 	var banked: int = exp_state(s).salvage
 
 	# A careful complete run earns pickups plus the completion bonus.
-	var rotation: int = s.snapshot().floor_styles.rotation
 	check(s.command({"type": "expedition_start", "now": 5000.0, "seed": 7}).ok, "a recharged battery allows exactly one new departure")
 	check(not s.command({"type": "expedition_start", "now": 99999.0, "seed": 7}).ok, "charge cannot bank a second launch")
 	var events := travel(s, 5000.0, 400.0)
@@ -231,7 +230,6 @@ func run() -> void:
 	check(finish.get("outcome") == "complete", "steering clear of rock reaches Expedition complete (%s)" % finish.get("outcome"))
 	check(finish.get("bonus") == int(Book.definition().completion_bonus) and finish.pickups == pickups * int(Book.definition().salvage_per_pickup), "complete earns pickups plus the completion bonus")
 	check(exp_state(s).salvage == banked + finish.total, "salvage is committed exactly once")
-	check(s.snapshot().floor_styles.rotation == rotation + 1, "an ended expedition refreshes floor stock once")
 	s.command({"type": "expedition_acknowledge"})
 
 	# Suspend mid-run and reopen: identical travel continues deterministically.

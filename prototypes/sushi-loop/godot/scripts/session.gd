@@ -1,21 +1,15 @@
 class_name GameSession
 extends RefCounted
-## The restaurant's public command / elapsed-time / save boundary.
+## The restaurant's public command / elapsed-time / save boundary: a game of
+## guest rooms on the room grid (#87-#90).
 ## Construction loads tuneable content; rules have no wall clock or persistence.
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 9
-const Doorway = preload("res://scripts/doorway.gd")
+const SAVE_VERSION := 10
 const RecipeBook = preload("res://scripts/recipe_book.gd")
-const StaffBook = preload("res://scripts/staff_book.gd")
-const Development = preload("res://scripts/chef_development.gd")
-const FloorBook = preload("res://scripts/floor_book.gd")
-const ShopBook = preload("res://scripts/shop_book.gd")
-const Expansion = preload("res://scripts/expansion_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
-const Chefs = preload("res://scripts/features/chefs.gd")
 const Layout = preload("res://scripts/features/layout.gd")
 const Customers = preload("res://scripts/features/customers.gd")
 const Navigation = preload("res://scripts/features/navigation.gd")
@@ -29,12 +23,9 @@ const BuildPalette = preload("res://scripts/features/build_palette.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
-const SLICES := {"shop": 3, "floor_styles": 1, "recipe_book": 1, "staff": 1, "expansion": 1, "inventory": 2, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1}
-## Commands that may place, move or remove layout objects.
-const LAYOUT_COMMANDS := ["staff_place", "unassign_chef", "fire_chef"]
+const SLICES := {"recipe_book": 1, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1}
 const BeltRoutes = preload("res://scripts/belt_routes.gd")
-const EDITOR_PATH := "res://content/editor.json"
-const EDITOR_LAYERS := ["people", "layout", "floor"]
+const EDITOR_LAYERS := ["layout", "floor"]
 const DECOR_ART_IDS := ["plant-angular", "crate-wood", "barrel-wood", "tip-jar"]
 const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## Guest room (#89): Collect on the room's grid tile, and DEV cheats. A request
@@ -49,12 +40,9 @@ const ROOM_FIELDS := ["step_index", "elapsed", "arrival_remaining", "next_custom
 ## Each room keeps its last events for #88's grid bubbles.
 const ROOM_EVENT_LIMIT := 40
 const TIP_COMMANDS := ["tea_pour_open", "tea_pour_cancel", "tea_pour_finish", "collect_cash", "collect_jar", "tip_jar_upgrade"]
-const CHEF_ART_IDS := ["chef-lena", "chef-omar", "chef-ama", "chef-mateo", "chef-noor", "chef-dalia", "chef-ellis", "chef-rowan"]
 const MAX_EXACT_INTEGER := 9007199254740991
-const CONTENT_PATH := "res://content/starter.json"
-## New games (#89) start in one guest room; starter.json is the legacy
-## restaurant that older tests still build until #90 removes it.
-const ROOM_CONTENT_PATH := "res://content/guest_room.json"
+## A new game: one guest room (#89).
+const CONTENT_PATH := "res://content/guest_room.json"
 const DIRECTIONS := {
 	"north": Vector2i(0, -1), "east": Vector2i(1, 0),
 	"south": Vector2i(0, 1), "west": Vector2i(-1, 0),
@@ -66,27 +54,23 @@ var _state: Dictionary = {}
 var _store := _new_store()
 var _random := RandomNumberGenerator.new()
 var _remainder := 0.0
-var _staff_seed := 1
+var _seed := 1
 var _access_paths: Dictionary = {}
-## Usable floor cells, rebuilt when the floor or the expansion slice changes.
+## Usable floor cells, rebuilt when the layout changes.
 var _walkable_cells: Dictionary = {}
 var _walkable_key: Array = []
-var _editor_content: Dictionary = {}
-var _expansion_view_state: Dictionary = {}
-var _expansion_view_cache: Dictionary = {}
 ## Events decided outside a step's own event list (a tip on leaving); flushed
 ## into the next advance() or command result.
 var _pending_events: Array = []
 var _swept_cash: Array = []
-## Rooms as worlds (#87). In a guest room game every guest room plot is its
+## Rooms as worlds (#87). Every guest room plot is its
 ## own store world, ROOM_WORLD_PREFIX + plot key, holding its layout and
 ## guests, plus one ROOM_STATE row with that room's clocks, counters, `room`
 ## and `tips` records and generator state. One room at a time is bound: its
 ## values sit in `_state` and the `room`/`tips` slices, its generator in
 ## `_random`, and `_world` names its world. Binding another parks the bound
 ## room's values back in its row. The open room (the one on screen,
-## `_state.open_room`) stays bound between steps and commands. A legacy game
-## (starter.json) has no rooms and keeps the single "restaurant" world.
+## `_state.open_room`) stays bound between steps and commands.
 var _world: String = Layout.WORLD
 var _bound := ""
 ## plot key -> runtime context: {random, access_paths, walkable_cells,
@@ -106,63 +90,44 @@ var _sales_cash := 0
 ## The latest time-away credit, for the DEV Away report.
 var away_report: Dictionary = {}
 
-static func new_session(seed_value: int = 1, configuration: Dictionary = {}, content_path := CONTENT_PATH) -> GameSession:
+## A new game: one guest room (content/guest_room.json). `configuration`
+## overrides content values (tests tune service, customers and the room's
+## door, hatches and stools); its `objects` are extra pieces (stools, decor)
+## placed in every new room besides the loop, the chutes and the stools.
+static func new_session(seed_value: int = 1, configuration: Dictionary = {}) -> GameSession:
 	var session := GameSession.new()
-	var defaults: Variant = JSON.parse_string(FileAccess.get_file_as_string(content_path))
+	var defaults: Variant = JSON.parse_string(FileAccess.get_file_as_string(CONTENT_PATH))
 	if not defaults is Dictionary:
-		push_error("The restaurant starter content could not be read.")
+		push_error("The guest room content could not be read.")
 		return null
-	session._configuration = session._merge_configuration(defaults, configuration)
-	# Custom simulation fixtures can define their own small floor. A backdrop
-	# is reserved only when that floor explicitly opts into the room contract.
-	if configuration.has("floor") and not configuration.floor.has("backdrop_rows"):
-		session._configuration.floor.backdrop_rows = 0
-	# A room builds its own layout; a fixture that brings its own floor or
-	# objects is not a room.
-	if session._configuration.has("room"):
-		if configuration.has("floor") or configuration.has("objects"): session._configuration.erase("room")
-		elif not GuestRoom.apply(session._configuration):
-			push_error("The guest room's door or hatches are invalid.")
-			return null
+	var extra: Array = configuration.get("objects", [])
+	var overrides := configuration.duplicate(true)
+	overrides.erase("objects")
+	session._configuration = session._merge_configuration(defaults, overrides)
+	if not session._configuration.get("room") is Dictionary or not GuestRoom.apply(session._configuration):
+		push_error("The guest room's door or hatches are invalid.")
+		return null
+	session._configuration.objects.append_array(extra.duplicate(true))
 	if not session._valid_configuration(session._configuration):
-		push_error("The restaurant starter configuration is invalid.")
+		push_error("The guest room configuration is invalid.")
 		return null
 	session._random.seed = seed_value
-	session._staff_seed = seed_value
+	session._seed = seed_value
 	session._start()
 	return session
 
-## A new game: one guest room (#89).
-static func new_room_session(seed_value: int = 1, configuration: Dictionary = {}) -> GameSession:
-	return new_session(seed_value, configuration, ROOM_CONTENT_PATH)
-
 static func _new_store() -> Store:
 	var store := Store.new()
-	Chefs.define(store)
 	Layout.define(store)
 	Customers.define(store)
-	# Version 2 of shop and inventory adds the tip jar (#61) to saves made before
-	# it; version 3 of shop adds stock rotation (#29).
-	var migrations := {"shop": [ShopBook.add_missing_offers, ShopBook.add_rotation], "inventory": [_add_missing_stock]}
-	for name in SLICES: store.define_slice(name, {"version": SLICES[name], "initial": func(): return null, "migrations": migrations.get(name, [])})
+	for name in SLICES: store.define_slice(name, {"version": SLICES[name], "initial": func(): return null})
 	# The session's own values: coins, clock, counters, camera, mode and stats.
 	store.define_slice("core", {"owner": "session", "initial": func(): return null, "encode": _encode_core})
 	# One row per room world (#87): that room's clocks, counters, `room` and
 	# `tips` records and generator state. See `_bind_room`.
 	store.define_component(ROOM_STATE, {"owner": "session"})
-	store.create_world(Chefs.WORLD)
+	store.create_world(Layout.WORLD)
 	return store
-
-## Inventory entries from content/editor.json that an older save lacks.
-static func _add_missing_stock(inventory: Variant) -> Variant:
-	if not inventory is Array: return inventory
-	var definition: Variant = JSON.parse_string(FileAccess.get_file_as_string(EDITOR_PATH))
-	var known := {}
-	for entry in inventory:
-		if entry is Dictionary: known[entry.get("id")] = true
-	for entry in definition.get("inventory", []):
-		if not known.has(entry.id): inventory.append(entry.duplicate(true))
-	return inventory
 
 ## Every command is all or nothing for state in the store.
 func command(request: Dictionary) -> Dictionary:
@@ -181,14 +146,14 @@ func _transact(request: Dictionary, type: String) -> Dictionary:
 	var result := _store.transaction(func():
 		for name in _slices_written(type):
 			if _store.slice(name) != null: _store.write_slice(name)
-		if type.begins_with("editor_") or type in LAYOUT_COMMANDS:
+		if type.begins_with("editor_"):
 			_store.write(_world, "layout")
 			_store.write(_world, "customer")
 		if type.begins_with("tea_pour_"): _store.write(_world, "customer")
 		_swept_cash.clear()
 		var outcome := _command(request)
 		# Furniture never sits on cash: an edit that covers a pile collects it.
-		if outcome.get("ok", false) and (type.begins_with("editor_") or type in LAYOUT_COMMANDS):
+		if outcome.get("ok", false) and (type.begins_with("editor_")):
 			_swept_cash.append_array(_sweep_cash())
 			if not _swept_cash.is_empty(): outcome.cash_collected = _swept_cash.duplicate(true)
 		_swept_cash.clear()
@@ -200,31 +165,25 @@ func _transact(request: Dictionary, type: String) -> Dictionary:
 	else:
 		_bind_slices()
 		# Routes computed during a rejected edit described the undone layout.
-		if type.begins_with("editor_") or type in LAYOUT_COMMANDS: _rebuild_access()
+		if type.begins_with("editor_"): _rebuild_access()
 	return result
 
 ## Slices a command may change, so a failed command restores them.
 static func _slices_written(type: String) -> Array:
-	if type.begins_with("floor_"): return ["floor_styles", "editor", "room"]
+	if type.begins_with("floor_"): return ["editor", "room"]
 	# Steering and advancing run every frame and never fail after a change.
-	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "floor_styles", "recipe_book", "shop", "away"]
+	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "recipe_book", "away"]
 	if type in AWAY_COMMANDS: return ["away"]
 	# Building or demolishing a guest room creates or drops its world (#87).
-	if type in Grid.COMMANDS: return ["grid", "inventory"]
+	if type in Grid.COMMANDS: return ["grid"]
 	if type == "room_enter": return ["editor"]
-	if type in ROOM_COMMANDS: return ["room", "tips", "shop"]
-	if type.begins_with("editor_"): return ["editor", "inventory", "tips"]
+	if type in ROOM_COMMANDS: return ["room", "tips"]
+	if type.begins_with("editor_"): return ["editor", "tips"]
 	if type in TIP_COMMANDS: return ["tips"]
 	if type.begins_with("workshop_"): return ["workshop", "expedition"]
 	match type:
-		"shop_purchase": return ["shop", "inventory"]
-		"shop_seen": return ["shop"]
-		"clear_trash", "reveal_dock", "dock_access": return ["expansion"]
-		"hire_applicant", "refresh_applicants", "staff_seen": return ["staff", "inventory"]
-		"fire_chef": return ["staff", "inventory", "editor", "tips"]
-		"staff_place", "unassign_chef": return ["editor", "inventory", "tips"]
-		"set_mode": return ["editor", "inventory"]
-		"discover_recipe", "inspect_recipe", "prepare_recipe": return ["recipe_book"]
+		"set_mode": return ["editor"]
+		"discover_recipe": return ["recipe_book"]
 	return []
 
 func _bind_slices() -> void:
@@ -256,8 +215,7 @@ static func _extract_slices(state: Dictionary, store: Store) -> void:
 	store.set_slice("core", state)
 
 func _command(request: Dictionary) -> Dictionary:
-	if str(request.get("type", "")).begins_with("floor_") and _builds_live() and request.type != "floor_refresh": return _room_floor(request)
-	if str(request.get("type", "")).begins_with("floor_"): return FloorBook.command(_configuration,_state,request)
+	if str(request.get("type", "")).begins_with("floor_"): return _room_floor(request)
 	if str(request.get("type", "")).begins_with("expedition_"):
 		var outcome := ExpeditionBook.command(_configuration,_state,request,_store)
 		# Start freezes the restaurant: its time away begins with the dive.
@@ -265,10 +223,6 @@ func _command(request: Dictionary) -> Dictionary:
 		# The run's transient world ends with the run.
 		if _state.expedition.run == null: _store.drop_world(ExpeditionBook.WORLD)
 		return outcome
-	if request.get("type") in ["clear_trash","dock_access","reveal_dock"]:
-		var result := Expansion.command(_configuration,_state,request)
-		if result.get("ok",false) and result.get("changed",false): _rebuild_access()
-		return result
 	if request.get("type") in Grid.COMMANDS:
 		# The open room stays standing: enter another before demolishing it.
 		if request.type == "grid_demolish" and not _rooms.is_empty() and Grid.key(int(request.get("c", -1)), int(request.get("r", -1))) == open_room():
@@ -282,54 +236,9 @@ func _command(request: Dictionary) -> Dictionary:
 	if request.get("type") == "cheat_cash":
 		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
 		return {"ok": true, "changed": true}
-	if request.get("type") == "shop_purchase":
-		if _builds_live(): return {"ok": false, "reason": "no_shop"}
-		if _configuration.has("room") and _room_hides_inventory(str(_shop_offer_inventory(str(request.get("offer_id", ""))))): return {"ok": false, "reason": "fixed_loop"}
-		return ShopBook.command(_state, request)
-	if request.get("type") == "shop_seen": return ShopBook.seen(_state)
 	if request.get("type") in AWAY_COMMANDS: return _away_command(request)
 	if str(request.get("type", "")).begins_with("workshop_"): return WorkshopBook.command(_state, request)
 	if request.get("type") in TIP_COMMANDS: return _tip_command(request)
-	if request.get("type") in ["level_up_chef","fire_chef"]:
-		var result:=Chefs.level_up(_store,_state,request) if request.type=="level_up_chef" else Chefs.fire(_store,_state,request)
-		# Only firing changes the layout and inventory; a level-up changes neither.
-		if result.get("ok",false) and request.type=="fire_chef":
-			for layer in EDITOR_LAYERS:_state.editor.pages[layer]=mini(int(_state.editor.pages[layer]),_editor_page_count(layer,_state.inventory)-1)
-			_state.editor.page=_state.editor.pages[_state.editor.layer]
-			_rebuild_access()
-		return result
-	if request.get("type")=="unassign_chef":
-		var actor:=_object_by_id(str(request.get("chef_id","")))
-		if not Chefs.exists(_store,str(request.get("chef_id",""))):return {"ok":false,"reason":"unknown_chef"}
-		if actor.get("kind")!="chef":return {"ok":true,"changed":false}
-		var old_mode:String=_state.mode
-		var old_editor:Dictionary=_state.editor.duplicate(true)
-		_state.mode="edit";_state.editor.layer="people"
-		var result:=_editor_change({"type":"editor_remove","id":actor.id})
-		_state.mode=old_mode;_state.editor=old_editor
-		if _state.editor.selected_id==actor.id:_state.editor.selected_id=""
-		return result
-	if request.get("type") in ["hire_applicant", "refresh_applicants", "staff_seen"]:
-		return StaffBook.command(_configuration, _state, request, _store)
-	if request.get("type") == "staff_place":
-		# Chefs stop in a guest room (#89); kitchens cook from #90 on.
-		if _configuration.has("room"): return {"ok": false, "reason": "chefs_paused"}
-		var stock:=_inventory_item(str(request.get("inventory_id","")))
-		if stock.get("kind")!="chef" or stock.get("assigned",false):return {"ok":false,"reason":"invalid_staff"}
-		var old_mode: String = _state.mode
-		var old_editor: Dictionary = _state.editor.duplicate(true)
-		_state.mode = "edit"
-		var placement: Dictionary = request.duplicate(true)
-		placement.type = "editor_place"
-		var result := _editor_change(placement)
-		_state.mode = old_mode
-		_state.editor = old_editor
-		if result.get("ok",false):
-			if Chefs.reset_station(_store,str(request.inventory_id)):_state.discarded_dishes=int(_state.discarded_dishes)+1
-			Chefs.auto_prepare(_store,_configuration,_state,str(request.inventory_id))
-		return result
-	if request.get("type") in ["inspect_recipe", "prepare_recipe"]:
-		return Chefs.prepare(_store, _configuration, _state, request)
 	if request.get("type") == "discover_recipe":
 		return RecipeBook.command(_configuration, _state, request)
 	if str(request.get("type", "")).begins_with("editor_"):
@@ -341,7 +250,6 @@ func _command(request: Dictionary) -> Dictionary:
 			_state.mode = request.mode
 			if request.mode == "live":
 				_state.editor.erase("floor_brush")
-				_state.editor.belt_path = []
 				if not _customer_by_id(_state.editor.selected_id).is_empty(): _state.editor.selected_id = ""
 			return {"ok": true}
 		"set_camera":
@@ -364,11 +272,9 @@ func _command(request: Dictionary) -> Dictionary:
 ## of falling further behind.
 func advance(elapsed: float, max_steps := 0) -> Array:
 	var events: Array = []
-	# Time away (an expedition, a closed app) freezes service. Edit pauses a
-	# legacy restaurant; a game of rooms has no Edit mode (#90): its rooms keep
-	# running while you build.
+	# Time away (an expedition, a closed app) freezes service. There is no Edit
+	# mode (#90): rooms keep running while you build.
 	if not is_finite(elapsed) or elapsed <= 0.0 or _state.is_empty() or Away.is_open(_state): return events
-	if _rooms.is_empty() and _state.get("mode", "live") == "edit": return events
 	var step := float(_configuration.service.step_seconds)
 	var accumulated := _remainder + elapsed
 	var step_count: float = floor((accumulated + 0.000000001) / step)
@@ -383,39 +289,36 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 		count = max_steps
 		_remainder = 0.0
 	if count <= 0: return events
-	if _rooms.is_empty():
-		_step_world(count, step, events)
-	else:
-		# Every room runs every step, in plot-key order, whichever is open, so no
-		# room's results depend on which one is on screen. Rooms share nothing a
-		# step reads (sales only add to the shared cash), so each room runs its
-		# steps together: the same results as interleaving them, bound once.
-		var open := open_room()
-		for key in _room_keys:
-			_bind_room(key)
-			var context: Dictionary = _rooms[key]
-			var local: Array = []
-			var start_seen := float(context.seen)
-			_step_world(count, step, local)
-			context.seen = start_seen + step * count
-			var sale := 0
-			for event in local:
-				if event.type == "sale":
-					_record_sale(context, int(event.price), start_seen + step * float(_sale_steps[sale]))
-					sale += 1
-			if key == open:
-				events.append_array(local)
-			elif not local.is_empty():
-				# Off-screen rooms make no sound, pops or flights; their events wait for #88's bubbles.
-				context.events.append_array(local)
-				if context.events.size() > ROOM_EVENT_LIMIT: context.events = context.events.slice(context.events.size() - ROOM_EVENT_LIMIT)
-		_bind_open()
+	# Every room runs every step, in plot-key order, whichever is open, so no
+	# room's results depend on which one is on screen. Rooms share nothing a
+	# step reads (sales only add to the shared cash), so each room runs its
+	# steps together: the same results as interleaving them, bound once.
+	var open := open_room()
+	for key in _room_keys:
+		_bind_room(key)
+		var context: Dictionary = _rooms[key]
+		var local: Array = []
+		var start_seen := float(context.seen)
+		_step_world(count, step, local)
+		context.seen = start_seen + step * count
+		var sale := 0
+		for event in local:
+			if event.type == "sale":
+				_record_sale(context, int(event.price), start_seen + step * float(_sale_steps[sale]))
+				sale += 1
+		if key == open:
+			events.append_array(local)
+		elif not local.is_empty():
+			# Off-screen rooms make no sound, pops or flights; their events wait for #88's bubbles.
+			context.events.append_array(local)
+			if context.events.size() > ROOM_EVENT_LIMIT: context.events = context.events.slice(context.events.size() - ROOM_EVENT_LIMIT)
+	_bind_open()
 	_store.settle()
 	return events
 
-## `count` steps of the bound world: guests, belts, the room's hatches, chefs, arrivals.
+## `count` steps of the bound room: guests, belts, the room's hatches, arrivals.
 func _step_world(count: int, step: float, events: Array) -> void:
-	# Belts and chefs move dishes along layout rows; guests move every step.
+	# Belts move dishes along layout rows; guests move every step.
 	_store.write(_world, "layout")
 	_store.write(_world, "customer")
 	_objects_cache = Layout.rows(_store, _world)
@@ -429,7 +332,6 @@ func _step_world(count: int, step: float, events: Array) -> void:
 		_step_customers(step, events)
 		_step_belts(step, events)
 		_step_room(step, events)
-		_step_chefs(step, events)
 		_step_arrivals(step, events)
 		events.append_array(_pending_events)
 		_pending_events.clear()
@@ -439,9 +341,6 @@ func _step_world(count: int, step: float, events: Array) -> void:
 			if events[event_index].type == "sale": _sale_steps.append(index + 1)
 	_objects_cache = null
 	_occupancy_cache = null
-	if _rooms.is_empty():
-		for event in events:
-			if event.type == "sale": _sales_cash += int(event.price)
 
 ## A room's sale at `seen` seconds of its run: its total since the app opened
 ## and its last minute of sales.
@@ -462,16 +361,13 @@ func snapshot() -> Dictionary:
 		"entrance_open": _state.entrance_open,
 		"mode": _state.mode,
 		"editor": _state.editor.duplicate(true),
-		"inventory": [],
 		"floor": _configuration.floor.duplicate(true),
 		"room": _room_view(),
 		"recipes": _configuration.recipes.duplicate(true),
 		"loading_seconds": float(_configuration.service.get("loading_seconds", 0.0)),
 		"recipe_book": _state.recipe_book.duplicate(true),
-		"staff": StaffBook.snapshot(_state,_configuration),
-		"shop": _shop_snapshot(),
-		"floor_styles": FloorBook.snapshot(_state),
-		"expansion": _expansion_view(),
+		# The open room's painted floor tiles (#90).
+		"floor_styles": {"painted": _state.room.get("painted", {}).duplicate(true)},
 		"expedition": ExpeditionBook.snapshot(_state, _store),
 		"objects": [],
 		"customers": [],
@@ -479,38 +375,24 @@ func snapshot() -> Dictionary:
 		"tips": Tips.snapshot(_state, _objects()),
 		"workshop": WorkshopBook.snapshot(_state),
 		"grid": Grid.snapshot(_state),
-		# Every guest room's grid readout (#87); {} in a legacy game.
-		"rooms": _rooms_view() if not _rooms.is_empty() else {},
+		# Every guest room's grid readout (#87).
+		"rooms": _rooms_view(),
 		"open_room": open_room(),
+		# What the build palette sells and what each piece costs (#90).
+		"palette": BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", ""))),
 	}
-	if _builds_live():
-		# A guest room shows its own painted floor and its build palette (#90).
-		result.floor_styles.painted = _state.room.get("painted", {}).duplicate(true)
-		result.palette = BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", "")))
-	var floor_offer := FloorBook.offer(_state)
-	if not floor_offer.is_empty(): result.shop.offers.push_front(floor_offer)
-	var jar_offer := Tips.upgrade_offer(_state)
-	if not jar_offer.is_empty(): result.shop.offers.append(jar_offer)
 	var index := _service_index()
-	var chef_views := {}
 	for original in _objects():
 		var object: Dictionary = original.duplicate(true)
-		if object.kind in ["chef", "seat"]:
-			var service := _chef_service(original, index) if object.kind == "chef" else _seat_service(original, index)
+		if object.kind == "seat":
+			var service := _seat_service(original, index)
 			object.active = service.active
 			object.inactive_reason = service.reason
-		if object.kind == "chef":
-			object.merge(_chef_view(chef_views, object.id), true)
-			object.preparation_seconds = Chefs.duration(_store, _configuration, object.id)
-			object.preparation = clampf(float(Chefs.station(_store, object.id).progress), 0.0, 1.0) if float(object.preparation_seconds) > 0.0 else 0.0
-			object.erase("preparation_elapsed")
 		elif object.kind == "belt":
 			object.travel_progress = clampf(float(object.travel_elapsed) / float(_configuration.service.belt_seconds_per_cell), 0.0, 1.0)
 			object.incoming_id = str(index.upstream.get(object.id, [{}])[0].get("id", ""))
 			object.erase("travel_elapsed")
 		result.objects.append(object)
-	result.inventory = _inventory_snapshot(chef_views)
-	result.editor.belt_targets = _belt_targets()
 	for customer in _customers():
 		var visible := {
 			"id": customer.id, "x": customer.x, "y": customer.y,
@@ -540,20 +422,9 @@ func snapshot() -> Dictionary:
 			"tea_phase": customer.tea_phase, "tea_cup": customer.tea_cup,
 			"tea_progress": clampf(1.0 - float(customer.tea_elapsed) / maxf(0.001, float(Tips.definition().tea.request_seconds)), 0.0, 1.0) if customer.tea_phase == "requested" else 0.0,
 		}
-		Doorway.present(visible, customer, float(_configuration.service.walking_cells_per_second))
-		if _configuration.has("room"): GuestRoom.present_walk(visible, customer, _configuration.room)
+		GuestRoom.present_walk(visible, customer, _configuration.room)
 		result.customers.append(visible)
 	return result
-
-func _expansion_view() -> Dictionary:
-	# Only clearance/reveal and floor geometry affect this map. Service clocks,
-	# coins and camera change every frame; none needs another neighborhood scan.
-	var stamp := {"store": _store.get_instance_id(), "expansion": _store.revision("slice:expansion"), "floor": _configuration.floor.hash()}
-	if _expansion_view_cache.is_empty() or _expansion_view_state != stamp:
-		_expansion_view_cache = Expansion.snapshot(_configuration, _state)
-		_expansion_view_state = stamp
-	# Snapshot consumers own their dictionaries and cannot change later frames.
-	return _expansion_view_cache.duplicate(true)
 
 func save_data() -> Dictionary:
 	# Each room's values and generator live in its own world's row (#87).
@@ -568,8 +439,9 @@ func save_data() -> Dictionary:
 	}
 
 ## A save in one flat dictionary, for tools, tests and inspection: `state`
-## holds the session's values, every slice, and the layout and guest lists;
-## `engine` keeps the chef tables and the run world. restore() accepts it.
+## holds the session's values, every slice, and the open room's values (its
+## ROOM_FIELDS, `room` and `tips`) and layout and guest lists; `engine` keeps
+## the other rooms and the run world. restore() accepts it.
 static func flat_view(data: Dictionary) -> Dictionary:
 	var store := _new_store()
 	if data.get("format") == "flat" or not data.get("engine") is Dictionary or not store.load_saved(data.engine) or not store.slice("core") is Dictionary:
@@ -577,11 +449,15 @@ static func flat_view(data: Dictionary) -> Dictionary:
 	var state: Dictionary = store.slice("core").duplicate(true)
 	for name in SLICES:
 		if store.slice(name) != null: state[name] = store.slice(name).duplicate(true)
-	Layout.hydrate(state, store)
-	Customers.hydrate(state, store)
+	var world := ROOM_WORLD_PREFIX + str(state.get("open_room", ""))
+	var row: Variant = store.table(world, ROOM_STATE).get("room") if store.worlds.has(world) else null
+	if not row is Dictionary: return data.duplicate(true)
+	for field in ROOM_FIELDS + ["room", "tips"]: state[field] = row[field].duplicate(true) if row[field] is Dictionary or row[field] is Array else row[field]
+	Layout.hydrate(state, store, world)
+	Customers.hydrate(state, store, world)
 	var engine: Dictionary = data.engine.duplicate(true)
 	engine.slices = {}
-	for component in ["layout", "customer"]: engine.get("worlds", {}).get(Chefs.WORLD, {}).get("tables", {}).erase(component)
+	for component in ["layout", "customer"]: engine.worlds[world].tables.erase(component)
 	return {"format": "flat", "version": data.get("version"), "configuration": data.get("configuration", {}).duplicate(true), "state": state,
 		"engine": engine, "remainder": data.get("remainder"), "random_state": data.get("random_state")}
 
@@ -590,43 +466,31 @@ static func _from_flat(flat: Dictionary) -> Dictionary:
 	if not flat.get("state") is Dictionary or not flat.get("engine") is Dictionary: return {}
 	var state: Dictionary = flat.state.duplicate(true)
 	var engine: Dictionary = flat.engine.duplicate(true)
-	if not engine.get("worlds") is Dictionary: return {}
+	var world := ROOM_WORLD_PREFIX + str(state.get("open_room", ""))
+	if not engine.get("worlds") is Dictionary or not engine.worlds.get(world) is Dictionary: return {}
 	engine.slices = {}
 	for name in SLICES:
 		if state.has(name): engine.slices[name] = {"version": SLICES[name], "data": state[name]}
 		state.erase(name)
-	if not engine.worlds.get(Chefs.WORLD) is Dictionary: engine.worlds[Chefs.WORLD] = {"next_id": 1, "tables": {}}
-	var tables: Dictionary = engine.worlds[Chefs.WORLD].get("tables", {})
+	var tables: Dictionary = engine.worlds[world].get("tables", {})
 	tables.layout = {"version": 1, "rows": state.get("objects", [])}
 	tables.customer = {"version": 1, "rows": state.get("customers", [])}
-	engine.worlds[Chefs.WORLD].tables = tables
+	var row: Variant = tables.get(ROOM_STATE, {}).get("rows", {}).get("room")
+	if not row is Dictionary: return {}
+	# The core and slices keep a copy of the open room's values, as saves do.
+	for field in ROOM_FIELDS: row[field] = state.get(field)
+	for name in ["room", "tips"]: row[name] = engine.slices.get(name, {}).get("data")
 	state.erase("objects")
 	state.erase("customers")
 	engine.slices.core = {"version": 1, "data": state}
 	return {"version": flat.get("version"), "configuration": flat.get("configuration"), "engine": engine, "remainder": flat.get("remainder"), "random_state": flat.get("random_state")}
 
 ## Values a save leaves out because they follow from others.
-func _derive(state: Dictionary, store: Store, config: Dictionary) -> bool:
-	if not _nonnegative_integer(state.get("step_index")) or not state.get("stats") is Dictionary or not _nonnegative_integer(state.stats.get("sales")) or not _nonnegative_integer(state.stats.get("arrivals")) or not state.get("inventory") is Array: return false
+func _derive(state: Dictionary, _store_in: Store, config: Dictionary) -> bool:
+	if not _nonnegative_integer(state.get("step_index")) or not state.get("stats") is Dictionary or not _nonnegative_integer(state.stats.get("sales")) or not _nonnegative_integer(state.stats.get("arrivals")): return false
 	state.elapsed = int(state.step_index) * float(config.service.step_seconds)
 	state.stats.served = int(state.stats.sales)
 	state.next_customer_id = int(state.stats.arrivals) + 1
-	if state.get("tips") == null:
-		state.tips = Tips.initial(1)
-		store.set_slice("tips", state.tips)
-	# Saves from before the Workshop (#28) start with every level at 1.
-	if state.get("workshop") == null:
-		state.workshop = WorkshopBook.initial()
-		store.set_slice("workshop", state.workshop)
-	if state.get("away") == null:
-		state.away = Away.initial()
-		store.set_slice("away", state.away)
-	if (state.get("room") != null) != config.has("room"): return false
-	for stock in state.inventory:
-		if stock is Dictionary and stock.get("kind") == "chef": stock.assigned = store.has_row(Layout.WORLD, "layout", str(stock.get("id")))
-	# Chefs placed before auto-assignment (2026-11-08) start cooking too.
-	if state.get("recipe_book") is Dictionary:
-		for id in Chefs.ids(store): Chefs.auto_prepare(store, config, state, str(id))
 	return true
 
 ## A saved configuration with the current content's cell scale, or {} if invalid.
@@ -660,29 +524,13 @@ func restore(data: Dictionary) -> bool:
 	var state: Dictionary = store.slice("core")
 	for name in SLICES:
 		if store.slice(name) != null: state[name] = store.slice(name)
-	var rooms := _room_world_keys(store)
-	if not rooms.is_empty() or configuration.has("room"): return _restore_rooms(data, configuration, store, state, rooms)
-	if not _derive(state, store, configuration) or not _valid_store(store, configuration, state, Layout.WORLD): return false
-	_configuration = configuration
-	_state = state
-	_store = store
-	_rooms = {}
-	_room_keys = []
-	_bound = ""
-	_world = Layout.WORLD
-	_bind_store()
-	_state.editor.erase("floor_brush")
-	_normalize_restored_numbers()
-	_remainder = float(data.remainder)
-	_random.state = int(data.random_state)
-	_rebuild_access()
-	return true
+	return _restore_rooms(data, configuration, store, state, _room_world_keys(store))
 
 ## A guest room game's save (#87): every room world is bound in turn and
 ## checked by every feature's rules; the grid's guest rooms and the room worlds
 ## must match. Nothing changes unless all of it is valid.
 func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, state: Dictionary, rooms: Array) -> bool:
-	if rooms.is_empty() or not configuration.has("room") or not _derive(state, store, configuration): return false
+	if rooms.is_empty() or not _derive(state, store, configuration): return false
 	if not state.get("grid") is Dictionary or not state.get("open_room") in rooms: return false
 	for key in state.grid.get("plots", {}):
 		if Grid.is_room(state.grid, key, "guest") != (key in rooms): return false
@@ -733,17 +581,14 @@ func _valid_store(store: Store, config: Dictionary, state: Dictionary = {}, worl
 	var view: Dictionary = (_state if state.is_empty() else state).duplicate()
 	view.objects = Layout.rows(store, world)
 	view.customers = Customers.rows(store, world)
-	if not view.get("recipe_book") is Dictionary or not view.get("editor") is Dictionary: return false
-	if not Chefs.valid(store, config) or not Chefs.matches(view, store) or not Chefs.valid_recipes(store, config, view.recipe_book) or not ExpeditionBook.shield_valid(store): return false
-	if not FloorBook.valid(config, view) or not view.editor.get("floor_brush", "") is String: return false
-	if view.editor.get("floor_brush", "") != "" and not view.editor.floor_brush in view.floor_styles.owned and not (config.has("room") and not BuildPalette.floor_style(view.editor.floor_brush).is_empty()): return false
-	if not ShopBook.valid(view) or not Expansion.valid(config, view) or not ExpeditionBook.valid(view): return false
-	if not Tips.valid(view) or not _valid_cash(view, config) or not WorkshopBook.valid(view) or not Away.valid(view) or not Grid.valid(view) or not GuestRoom.valid(view): return false
-	if not StaffBook.valid(config, view, store) or not RecipeBook.valid(config, view): return false
+	if not view.get("recipe_book") is Dictionary or not view.get("editor") is Dictionary or not ExpeditionBook.shield_valid(store): return false
+	var brush: Variant = view.editor.get("floor_brush", "")
+	if not brush is String or (brush != "" and BuildPalette.floor_style(brush).is_empty()): return false
+	if not ExpeditionBook.valid(view) or not Tips.valid(view) or not _valid_cash(view, config) or not WorkshopBook.valid(view) or not Away.valid(view) or not Grid.valid(view) or not GuestRoom.valid(view): return false
+	if not RecipeBook.valid(config, view): return false
 	return _valid_saved_state(view, config, store)
 
 func _normalize_restored_numbers() -> void:
-	ShopBook.normalize(_state)
 	ExpeditionBook.normalize(_state)
 	Tips.normalize(_state)
 	WorkshopBook.normalize(_state)
@@ -765,14 +610,6 @@ func _normalize_restored_numbers() -> void:
 		recipe.price = int(recipe.price)
 	for field in ["coins", "step_index", "next_customer_id", "next_dish_id", "next_object_id", "discarded_dishes"]:
 		_state[field] = int(_state[field])
-	_state.editor.page = int(_state.editor.page)
-	for layer in EDITOR_LAYERS:
-		_state.editor.pages[layer] = int(_state.editor.pages[layer])
-	for entry in _state.inventory:
-		entry.count = int(entry.count)
-		if entry.kind == "chef" and entry.get("stored_object") is Dictionary:
-			entry.stored_object.x = int(entry.stored_object.x)
-			entry.stored_object.y = int(entry.stored_object.y)
 	for field in _state.stats:
 		_state.stats[field] = int(_state.stats[field])
 	for objects in [_configuration.objects, _objects()]:
@@ -792,57 +629,30 @@ func _start() -> void:
 		"coins": int(_configuration.starting_coins),
 		"elapsed": 0.0, "step_index": 0,
 		"camera": {"x": 0.0, "y": 0.0}, "entrance_open": true,
-		"objects": _configuration.objects.duplicate(true), "customers": [],
 		"stats": {"sales": 0, "served": 0, "arrivals": 0},
 		"arrival_remaining": float(_configuration.service.first_arrival_seconds),
 		"next_customer_id": 1, "next_dish_id": 1,
 	}
-	for object in _state.objects:
-		match object.kind:
-			"chef":
-				object.preparation_elapsed = 0.0
-				object.held_dish = null
-				object.loading_elapsed = 0.0
-				object.visual_phase = "work"
-				object.visual_elapsed = 0.0
-			"belt":
-				object.travel_elapsed = 0.0
-				object.dish = null
 	_initialize_editor_state(_state)
 	RecipeBook.initialize(_configuration, _state)
-	StaffBook.initialize(_configuration,_state,_staff_seed)
-	Development.initialize(_state)
-	ShopBook.initialize(_state)
-	_state.tips = Tips.initial(_staff_seed)
-	FloorBook.initialize(_state,_staff_seed)
-	Expansion.initialize(_configuration,_state)
-	ExpeditionBook.initialize(_state,_staff_seed)
+	_state.tips = Tips.initial(_seed)
+	ExpeditionBook.initialize(_state, _seed)
 	_state.workshop = WorkshopBook.initial()
 	_state.away = Away.initial()
-	_state.grid = Grid.initial(_staff_seed)
-	_state.room = GuestRoom.initial() if _configuration.has("room") else null
-	BeltRoutes.initialize(_state.objects)
+	_state.grid = Grid.initial(_seed)
+	_state.room = GuestRoom.initial()
 	_store = _new_store()
 	_rooms = {}
 	_room_keys = []
 	_bound = ""
 	_world = Layout.WORLD
-	Chefs.extract(_state, _store, _configuration)
-	if _configuration.has("room"):
-		# A guest room game (#87): the starting guest plot is the first room world.
-		_state.erase("objects")
-		_state.erase("customers")
-		_extract_slices(_state, _store)
-		_bind_store()
-		var start: Array = Grid.definition().start.guest
-		_state.open_room = Grid.key(int(start[0]), int(start[1]))
-		_create_room(open_room())
-		_bind_open()
-	else:
-		Layout.extract(_state, _store)
-		Customers.extract(_state, _store)
-		_extract_slices(_state, _store)
-		_bind_store()
+	_extract_slices(_state, _store)
+	_bind_store()
+	# The starting guest plot is the first room world (#87).
+	var start: Array = Grid.definition().start.guest
+	_state.open_room = Grid.key(int(start[0]), int(start[1]))
+	_create_room(open_room())
+	_bind_open()
 	_remainder = 0.0
 	_rebuild_access()
 
@@ -860,57 +670,6 @@ func _set_visual(actor: Dictionary, phase: String) -> void:
 	if actor.get("visual_phase") != phase:
 		actor.visual_phase = phase
 		actor.visual_elapsed = 0.0
-
-func _step_chefs(delta: float, events: Array) -> void:
-	var stations: Dictionary = {}
-	for chef in _objects():
-		if chef.kind != "chef":
-			continue
-		if stations.is_empty(): stations = _store.write(Chefs.WORLD, "station")
-		var work: Dictionary = stations[chef.id]
-		work.elapsed = _clock_advance(float(work.elapsed), delta)
-		if not _chef_service(chef).active:
-			_enter_station(work, "idle")
-			continue
-		if work.held_dish == null:
-			_enter_station(work, "working")
-			# Progress is a fraction of the dish, so a level-up never rescales it.
-			var duration := Chefs.duration(_store, _configuration, chef.id)
-			work.progress = minf(1.0, _clock_advance(float(work.progress), delta / duration))
-			if float(work.progress) + 0.000000001 >= 1.0:
-				work.progress = 1.0
-				work.held_dish = {"id": "dish-%s" % _state.next_dish_id, "recipe_id": work.recipe_id}
-				_state.next_dish_id += 1
-				events.append({"type": "prepared", "chef_id": chef.id, "dish_id": work.held_dish.id})
-		if work.held_dish == null:
-			continue
-		var loading := _facing_object(chef)
-		var approaching := BeltRoutes.incoming(_objects(), str(loading.get("id", "")))
-		if loading.get("kind") != "belt" or loading.dish != null or (not approaching.is_empty() and approaching.dish != null and float(approaching.travel_elapsed) > 0.0):
-			_enter_station(work, "holding")
-			continue
-		var loading_duration := _transition_seconds("loading_seconds")
-		if loading_duration > 0.0:
-			if work.machine != "loading":
-				_enter_station(work, "loading")
-				continue
-			work.elapsed = minf(loading_duration, float(work.elapsed))
-			if float(work.elapsed) + 0.000000001 < loading_duration:
-				continue
-		# One ownership transfer after the visible loading motion. The plate is
-		# never simultaneously present in the chef's hands and on the belt.
-		loading.dish = work.held_dish
-		loading.travel_elapsed = 0.0
-		work.held_dish = null
-		work.progress = 0.0
-		_enter_station(work, "working")
-		events.append({"type": "loaded", "chef_id": chef.id, "belt_id": loading.id, "dish_id": loading.dish.id})
-
-## Station states double as the chef's animation; the clock restarts on change.
-static func _enter_station(work: Dictionary, state: String) -> void:
-	if work.machine != state:
-		work.machine = state
-		work.elapsed = 0.0
 
 func _step_belts(delta: float, events: Array) -> void:
 	var duration := float(_configuration.service.belt_seconds_per_cell)
@@ -944,12 +703,11 @@ func _step_belts(delta: float, events: Array) -> void:
 		destination.dish = transfer.dish
 		destination.travel_elapsed = 0.0
 		events.append({"type": "belt_moved", "dish_id": destination.dish.id, "from_id": transfer.from.id, "to_id": destination.id})
-	if _configuration.has("room"): _step_merges(delta, events)
+	_step_merges(delta, events)
 
 ## A chute's last tile feeds a loop tile that already has the ring as its
 ## input (#89). Plates on the loop go first: a chute plate joins only when its
-## loop tile is free and no ring plate is about to arrive there, the rule
-## chefs use when loading. Until then the chute queue waits; nothing drops.
+## loop tile is free and no ring plate is about to arrive there. Until then the chute queue waits; nothing drops.
 func _step_merges(delta: float, events: Array) -> void:
 	var duration := float(_configuration.service.belt_seconds_per_cell)
 	for inlet in _room_inlets().all:
@@ -968,7 +726,7 @@ func _step_merges(delta: float, events: Array) -> void:
 
 ## Market plates and piped plates arriving at the room's inlets (#89).
 func _step_room(delta: float, events: Array) -> void:
-	if not _configuration.has("room") or not _state.get("room") is Dictionary: return
+	if not _state.get("room") is Dictionary: return
 	var room: Dictionary = _configuration.room
 	var data: Dictionary = _state.room
 	if data.since_drop != null: data.since_drop = _clock_advance(float(data.since_drop), delta)
@@ -994,7 +752,7 @@ func _step_room(delta: float, events: Array) -> void:
 
 ## What the room view, grid tile and cheats read about the room (#89); {} outside a room.
 func _room_view() -> Dictionary:
-	if not _configuration.has("room") or not _state.get("room") is Dictionary: return {}
+	if not _state.get("room") is Dictionary: return {}
 	var room: Dictionary = _configuration.room
 	var notes := Tips.total(_state.tips.cash)
 	return {"key": _bound, "door": GuestRoom.parse_slot(room.door), "hatches": GuestRoom.hatches(room), "inlets": GuestRoom.inlets(room),
@@ -1027,7 +785,7 @@ func open_room() -> String:
 ## A room's generator and tip salt come from the grid salt and its plot key, so
 ## building, demolishing or opening another room never changes its draws.
 func _room_seed(key: String, purpose: String) -> int:
-	return hash([int(_state.grid.salt) if _state.get("grid") is Dictionary else _staff_seed, key, purpose])
+	return hash([int(_state.grid.salt) if _state.get("grid") is Dictionary else _seed, key, purpose])
 
 func _new_room_context(random: RandomNumberGenerator) -> Dictionary:
 	return {"random": random, "access_paths": {}, "walkable_cells": {}, "walkable_key": [], "access_dirty": true, "events": [], "total": 0, "sales": [], "seen": 0.0}
@@ -1112,7 +870,6 @@ func _room_floor(request: Dictionary) -> Dictionary:
 			if id == "": _state.editor.erase("floor_brush")
 			else: _state.editor.floor_brush = id
 			_state.editor.selected_id = ""
-			_state.editor.belt_path = []
 			return {"ok": true}
 		"floor_paint":
 			var brush := str(_state.editor.get("floor_brush", ""))
@@ -1159,8 +916,9 @@ func _store_random_states() -> void:
 
 ## Brings the rooms in line with the grid after a grid command: every guest
 ## room plot has a world, and a plot that is no longer a guest room drops its
-## world. Kitchens and the dock have no room rules yet (#100 on). Every good
-## in a dropped room (its stools, decor) goes back to the bag.
+## world. Kitchens and the dock have no room rules yet (#100 on). Every piece
+## in a dropped room (its stools, decor) sells for its full price (#90), and a
+## sold jar pays out what it held.
 func _sync_rooms() -> void:
 	if _rooms.is_empty(): return
 	var wanted := {}
@@ -1170,9 +928,9 @@ func _sync_rooms() -> void:
 		if wanted.has(key): continue
 		var world: String = ROOM_WORLD_PREFIX + key
 		for object in Layout.rows(_store, world):
-			if _room_fixture(object): continue
-			var stock := _inventory_item(_owned_stock_id(object))
-			if not stock.is_empty() and stock.get("kind") != "chef": stock.count = int(stock.count) + 1
+			if not _room_fixture(object): _state.coins = int(_state.coins) + int(BuildPalette.good_for(object).get("price", 0))
+		var row: Dictionary = _store.table(world, ROOM_STATE).room
+		_state.coins = int(_state.coins) + int(row.tips.jar.balance)
 		_store.drop_world(world)
 		_rooms.erase(key)
 	for key in wanted:
@@ -1189,7 +947,6 @@ func _enter_room(key: String) -> Dictionary:
 	_state.open_room = key
 	_state.mode = "live"
 	_state.editor.selected_id = ""
-	_state.editor.belt_path = []
 	_state.editor.erase("floor_brush")
 	return {"ok": true, "changed": true, "room": key}
 
@@ -1223,7 +980,7 @@ func _rooms_view() -> Dictionary:
 	return view
 
 func _room_command(request: Dictionary) -> Dictionary:
-	if not _configuration.has("room") or not _state.get("room") is Dictionary: return {"ok": false, "reason": "no_room"}
+	if not _state.get("room") is Dictionary: return {"ok": false, "reason": "no_room"}
 	match request.type:
 		# Takes every note pile at full value (the grid tile's Collect button).
 		"room_collect":
@@ -1249,8 +1006,8 @@ func _room_command(request: Dictionary) -> Dictionary:
 						_state.tips.cash.append({"x": cell.x, "y": cell.y, "amount": 5})
 						added += 1
 			return {"ok": true, "changed": added > 0, "added": added}
-		# A working fixture layout: a stool on every free tile beside the loop's
-		# long sides, facing it, as if bought from the Shop.
+		# A working fixture layout: a free stool on every free tile beside the
+		# loop's long sides, facing it.
 		"room_cheat_fill":
 			var backdrop := int(_configuration.floor.backdrop_rows)
 			var added := 0
@@ -1266,11 +1023,7 @@ func _room_command(request: Dictionary) -> Dictionary:
 					_state.next_object_id += 1
 					_store.set_row(_world, "layout", str(seat.id), seat)
 					added += 1
-			if added > 0:
-				var purchased: Dictionary = _state.shop.purchased
-				purchased["stool-plain"] = int(purchased.get("stool-plain", 0)) + added
-				_state.shop.purchase_sequence = int(_state.shop.purchase_sequence) + added
-				_rebuild_access()
+			if added > 0: _rebuild_access()
 			return {"ok": true, "changed": added > 0, "added": added}
 	return {"ok": false, "reason": "unknown_command"}
 
@@ -1295,50 +1048,16 @@ func _place_plate(inlet: Dictionary, recipe_id: String, source: String, events: 
 func _customer_number(key: String) -> float:
 	return float(_configuration.get("customers", {}).get(key, 0.0))
 
-func _entrance_lanes() -> Array[Vector2i]:
-	var entrance := _point(_configuration.floor.entrance)
-	if not Doorway.enabled(_configuration.floor): return [entrance]
-	var result: Array[Vector2i] = []
-	for x in [4, 5]:
-		var cell := Vector2i(x, entrance.y)
-		if _object_at(cell).is_empty(): result.append(cell)
-	return result
-
-func _entrance_path(entrance: Vector2i, seat: Dictionary, cells := {}) -> Array:
-	# Prefer walking straight off this side of the threshold before turning
-	# toward the seat. Furniture may require a valid sideways alternative.
+func _entrance_path(seat: Dictionary, cells := {}) -> Array:
 	if cells.is_empty(): cells = _occupancy()
-	if Doorway.enabled(_configuration.floor):
-		var apron := entrance + Vector2i.DOWN
-		if not cells.has(apron):
-			var onward := _walk_path(apron, _point(seat), seat.id, cells)
-			if not onward.is_empty():
-				onward.push_front({"x": apron.x, "y": apron.y})
-				return onward
-	return _walk_path(entrance, _point(seat), seat.id, cells)
+	return _walk_path(_point(_configuration.floor.entrance), _point(seat), seat.id, cells)
 
 func _rebuild_access() -> void:
 	_access_paths.clear()
 	var cells := _occupancy()
 	for object in _objects():
 		if object.kind != "seat": continue
-		_access_paths[object.id] = []
-		for entrance in _entrance_lanes():
-			var route := _entrance_path(entrance, object, cells)
-			if not route.is_empty():
-				_access_paths[object.id] = route
-				break
-
-func _chef_recipe(chef: Dictionary, index := {}) -> String:
-	if index.has("recipes"): return str(index.recipes.get(chef.id, ""))
-	return str(Chefs.station(_store, str(chef.id)).get("recipe_id", ""))
-
-func _chef_service(chef: Dictionary, index := {}) -> Dictionary:
-	if _chef_recipe(chef, index).is_empty(): return {"active":false, "reason":"no_recipe"}
-	var front := _facing_object(chef) if index.is_empty() else _indexed_facing(chef, index)
-	if front.get("kind") != "belt":
-		return {"active": false, "reason": "no_belt"}
-	return {"active": true, "reason": ""}
+		_access_paths[object.id] = _entrance_path(object, cells)
 
 func _service_index() -> Dictionary:
 	# One pass serves a batch of read-only service queries: cell occupancy and
@@ -1348,10 +1067,7 @@ func _service_index() -> Dictionary:
 		if object.kind == "belt" and not str(object.get("next_id", "")).is_empty():
 			if not upstream.has(object.next_id): upstream[object.next_id] = []
 			upstream[object.next_id].append(object)
-	var recipes := {}
-	var stations: Dictionary = _store.table(Chefs.WORLD, "station")
-	for id in stations: recipes[id] = stations[id].recipe_id
-	return {"cells": _occupancy(), "upstream": upstream, "recipes": recipes}
+	return {"cells": _occupancy(), "upstream": upstream}
 
 func _indexed_facing(object: Dictionary, index: Dictionary) -> Dictionary:
 	if object.is_empty(): return {}
@@ -1385,14 +1101,10 @@ func _seat_service(seat: Dictionary, index := {}) -> Dictionary:
 		if object.kind == "belt" and object.dish != null and reaching.has(object.id):
 			if not result.ready.has(object.dish.recipe_id):
 				result.ready.append(object.dish.recipe_id)
-		elif object.kind == "chef" and _chef_service(object, index).active and reaching.has(_indexed_facing(object, index).id):
-			var recipe := _chef_recipe(object, index)
-			if not result.menu.has(recipe):
-				result.menu.append(recipe)
-	if _configuration.has("room"):
-		var market: Dictionary = _room_inlets().market
-		if not market.is_empty() and reaching.has(market.loop_id) and not result.menu.has(_configuration.room.market.recipe_id):
-			result.menu.append(str(_configuration.room.market.recipe_id))
+	# The market hatch is the room's menu: it always has nigiri coming.
+	var market: Dictionary = _room_inlets().market
+	if not market.is_empty() and reaching.has(market.loop_id) and not result.menu.has(_configuration.room.market.recipe_id):
+		result.menu.append(str(_configuration.room.market.recipe_id))
 	result.active = not result.ready.is_empty() or not result.menu.is_empty()
 	result.reason = "" if result.active else "no_supply"
 	return result
@@ -1407,8 +1119,7 @@ func _preference_for(choices: Array) -> String:
 	return str(recipes[_random.randi_range(0, recipes.size() - 1)])
 
 func _choose_useful_seat(choices: Array, preferred: String) -> Dictionary:
-	# Prefer an immediate match, then matching food en route, then its connected
-	# chef's board. Distance breaks service-quality ties; RNG breaks equal ties.
+	# Prefer an immediate match, then matching food en route, then the menu. Distance breaks service-quality ties; RNG breaks equal ties.
 	var best: Array = []
 	var rank := 99
 	var length := 2147483647
@@ -1445,13 +1156,13 @@ func _new_visit_fields(customer: Dictionary) -> void:
 	customer.entrance_wait_elapsed = 0.0
 	customer.merge(Tips.VISIT_FIELDS.duplicate(true), true)
 
-func _arrival_seat_choices(customer: Dictionary = {}) -> Array:
+func _arrival_seat_choices() -> Array:
 	var choices: Array = []
 	var index := _service_index()
 	for seat in _objects():
 		if seat.kind != "seat" or _seat_reserved(seat.id):
 			continue
-		var path: Array = _entrance_path(Doorway.anchor(customer, _configuration.floor), seat, index.cells) if customer.has("door_lane") else _access_paths.get(seat.id, [])
+		var path: Array = _access_paths.get(seat.id, [])
 		var service := _seat_service(seat, index)
 		if not path.is_empty() and service.active:
 			choices.append({"seat": seat, "path": path, "service": service})
@@ -1474,22 +1185,11 @@ func _step_arrivals(delta: float, events: Array) -> void:
 	if float(_state.arrival_remaining) > 0.000000001:
 		return
 	var entrance := _point(_configuration.floor.entrance)
-	var door_motion := {}
-	var entrance_guest := {}
-	if Doorway.enabled(_configuration.floor):
-		var lanes := _entrance_lanes()
-		# A blocked doorway is outside admission: do not spawn in furniture.
-		if lanes.is_empty(): return
-		door_motion = Doorway.motion("enter", "customer-%s" % _state.next_customer_id, _random.state)
-		var preferred_lane := Vector2i(4 + roundi(float(door_motion.offset_x)), entrance.y)
-		entrance = preferred_lane if lanes.has(preferred_lane) else lanes[0]
-		entrance_guest.door_lane = entrance.x
-		if lanes.size() == 1: door_motion.offset_x = _offset_for_lane(float(door_motion.offset_x), entrance.x)
 	# A new arrival never materializes inside an existing visitor at the door.
 	for customer in _customers():
-		if customer.has("door_motion") or customer.has("street_walk") or customer.phase == "entrance_wait" or _render_position(customer).distance_to(Vector2(entrance)) < _customer_number("personal_space"):
+		if customer.has("street_walk") or customer.phase == "entrance_wait" or _render_position(customer).distance_to(Vector2(entrance)) < _customer_number("personal_space"):
 			return
-	var choices := _arrival_seat_choices(entrance_guest)
+	var choices := _arrival_seat_choices()
 	var preferred := ""
 	var choice: Dictionary = {}
 	if not choices.is_empty():
@@ -1506,13 +1206,10 @@ func _step_arrivals(delta: float, events: Array) -> void:
 		"facing": "south", "visual_phase": "stand", "visual_elapsed": 0.0,
 	}
 	_new_visit_fields(customer)
-	if entrance_guest.has("door_lane"): customer.door_lane = entrance.x
 	_initialize_navigation(customer, Vector2(entrance))
 	if not choice.is_empty():
 		_assign_arrival_seat(customer, choice, preferred)
-	if Doorway.enabled(_configuration.floor):
-		customer.door_motion = door_motion
-	elif GuestRoom.street_walks(_configuration.get("room")):
+	if GuestRoom.street_walks(_configuration.room):
 		GuestRoom.begin_walk(customer, "enter")
 		_set_visual(customer, "walk")
 	_state.next_customer_id += 1
@@ -1520,9 +1217,7 @@ func _step_arrivals(delta: float, events: Array) -> void:
 	_state.stats.arrivals += 1
 	events.append({"type": "arrived", "customer_id": customer.id, "seat_id": customer.seat_id, "preferred_recipe_id": preferred})
 	var jitter := float(_configuration.service.arrival_jitter_seconds)
-	var multiplier := 1.0
-	if Expansion.enabled(_configuration.floor): multiplier = Expansion.arrival_multiplier(_state,_configuration.floor)
-	_state.arrival_remaining = (float(_configuration.service.arrival_seconds) + _random.randf_range(-jitter, jitter)) / multiplier
+	_state.arrival_remaining = float(_configuration.service.arrival_seconds) + _random.randf_range(-jitter, jitter)
 
 func _set_preference(customer: Dictionary, phase: String) -> void:
 	if customer.preference_phase != phase:
@@ -1532,44 +1227,8 @@ func _set_preference(customer: Dictionary, phase: String) -> void:
 func _customer_event(kind: String, customer: Dictionary) -> Dictionary:
 	return {"type": kind, "customer_id": customer.id, "seat_id": customer.seat_id, "recipe_id": customer.preferred_recipe_id, "x": customer.x, "y": customer.y}
 
-func _offset_for_lane(sample: float, lane: int) -> float:
-	if 4 + roundi(sample) == lane: return sample
-	return sample * 0.5 if lane == 4 else 0.5 + sample * 0.5
-
 func _exit_route(customer: Dictionary) -> Dictionary:
-	if not Doorway.enabled(_configuration.floor):
-		return _route_from_position(customer, _point(_configuration.floor.entrance))
-	var sample := float(customer.get("door_exit_offset", Doorway.motion("exit", str(customer.id), _random.state).offset_x))
-	var preferred := int(customer.get("door_lane", 4 + roundi(sample))) if customer.has("door_exit_offset") else 4 + roundi(sample)
-	var lanes := _entrance_lanes()
-	var position := Vector2(float(customer.x), float(customer.y))
-	# Try the selected side's front approach before falling back to a sideways
-	# route around furniture. Neither side is permanently reserved by the door.
-	for direct in [false, true]:
-		for lane in [preferred, 9 - preferred]:
-			var goal := Vector2i(lane, int(_configuration.floor.entrance.y))
-			if not lanes.has(goal): continue
-			var apron := goal + Vector2i.DOWN
-			var route := {}
-			if direct or position.y <= float(goal.y) + 0.000001 or (position.y < float(apron.y) and roundi(position.x) == lane):
-				route = _route_from_position(customer, goal)
-			elif _object_at(apron).is_empty():
-				route = _route_from_position(customer, apron)
-				if not route.is_empty(): route.path.append({"x": goal.x, "y": goal.y})
-			if route.is_empty(): continue
-			route.door_lane = lane
-			route.door_exit_offset = _offset_for_lane(sample, lane) if lanes.size() == 1 else sample
-			return route
-	return {}
-
-func _begin_door_exit(customer: Dictionary) -> void:
-	customer.door_motion = Doorway.motion("exit", str(customer.id), _random.state)
-	if customer.has("door_exit_offset"): customer.door_motion.offset_x = customer.door_exit_offset
-	customer.render_offset_x = 0.0
-	customer.render_offset_y = 0.0
-	customer.yielding = false
-	_clear_seated_route(customer)
-	_set_visual(customer, "walk")
+	return _route_from_position(customer, _point(_configuration.floor.entrance))
 
 func _begin_street_exit(customer: Dictionary) -> void:
 	# The exit route ends on the door tile's centre; this only clears rounding.
@@ -1579,15 +1238,6 @@ func _begin_street_exit(customer: Dictionary) -> void:
 	customer.yielding = false
 	_clear_seated_route(customer)
 	_set_visual(customer, "walk")
-
-func _step_door_motion(customer: Dictionary, delta: float) -> bool:
-	var motion: Dictionary = customer.door_motion
-	motion.distance = minf(Doorway.TRAVEL, float(motion.distance) + delta * float(_configuration.service.walking_cells_per_second))
-	if float(motion.distance) + 0.000000001 < Doorway.TRAVEL: return false
-	if motion.direction == "exit": return true
-	customer.erase("door_motion")
-	customer.erase("street_walk")
-	return false
 
 func _step_customers(delta: float, events: Array) -> void:
 	var departed: Array = []
@@ -1603,11 +1253,6 @@ func _step_customers(delta: float, events: Array) -> void:
 				elif customer.phase == "entrance_wait":
 					_set_visual(customer, "stand")
 			continue
-		if customer.has("door_motion"):
-			if _step_door_motion(customer, delta):
-				departed.append(customer)
-				events.append({"type": "departed", "customer_id": customer.id, "reason": customer.departure_reason})
-			continue
 		if customer.phase == "standing":
 			customer.standing_elapsed = _clock_advance(float(customer.standing_elapsed), delta)
 			if not _try_reseat(customer):
@@ -1616,7 +1261,7 @@ func _step_customers(delta: float, events: Array) -> void:
 		if customer.phase == "entrance_wait":
 			# An unadmitted visitor has not started a meal preference or a route.
 			# They stay at the door rather than borrowing trapped-guest wandering.
-			var choices := _arrival_seat_choices(customer)
+			var choices := _arrival_seat_choices()
 			if not choices.is_empty():
 				var preferred := _preference_for(choices)
 				_assign_arrival_seat(customer, _choose_useful_seat(choices, preferred), preferred)
@@ -1624,17 +1269,11 @@ func _step_customers(delta: float, events: Array) -> void:
 			else:
 				customer.entrance_wait_elapsed = _clock_advance(float(customer.entrance_wait_elapsed), delta)
 				if float(customer.entrance_wait_elapsed) + 0.000000001 >= _customer_number("entrance_wait_seconds"):
-					if GuestRoom.street_walks(_configuration.get("room")):
+					if GuestRoom.street_walks(_configuration.room):
 						customer.phase = "leaving"
 						customer.departure_reason = "no_seat"
 						customer.entrance_wait_elapsed = 0.0
 						_begin_street_exit(customer)
-					elif Doorway.enabled(_configuration.floor):
-						customer.phase = "leaving"
-						customer.departure_reason = "no_seat"
-						customer.entrance_wait_elapsed = 0.0
-						_set_visual(customer, "walk")
-						_apply_navigation_route(customer, _exit_route(customer))
 					else:
 						departed.append(customer)
 						events.append({"type": "departed", "customer_id": customer.id, "reason": "no_seat"})
@@ -1657,10 +1296,8 @@ func _step_customers(delta: float, events: Array) -> void:
 					continue
 				if _step_navigation(customer, delta):
 					if customer.phase == "leaving":
-						if GuestRoom.street_walks(_configuration.get("room")):
+						if GuestRoom.street_walks(_configuration.room):
 							_begin_street_exit(customer)
-						elif Doorway.enabled(_configuration.floor):
-							_begin_door_exit(customer)
 						else:
 							departed.append(customer)
 							events.append({"type": "departed", "customer_id": customer.id, "reason": customer.departure_reason})
@@ -1813,7 +1450,7 @@ func _navigation_speed(customer: Dictionary) -> float:
 
 func _navigation_goal(customer: Dictionary) -> Vector2i:
 	if customer.phase == "standing": return Vector2i(roundi(customer.x), roundi(customer.y))
-	return Doorway.anchor(customer, _configuration.floor) if customer.phase == "leaving" else _point(_object_by_id(customer.seat_id))
+	return _point(_configuration.floor.entrance) if customer.phase == "leaving" else _point(_object_by_id(customer.seat_id))
 
 func _navigation_anchors(customer: Dictionary) -> Array[Vector2i]:
 	# The centerline lies on a cardinal segment. Replanning may reverse to its
@@ -1857,9 +1494,6 @@ func _route_from_position(customer: Dictionary, goal: Vector2i, goal_id: String 
 	return best
 
 func _apply_navigation_route(customer: Dictionary, route: Dictionary) -> void:
-	if route.has("door_lane"):
-		customer.door_lane = route.door_lane
-		customer.door_exit_offset = route.door_exit_offset
 	customer.path = route.path
 	customer.path_origin = route.origin
 	customer.path_index = 0
@@ -1880,9 +1514,7 @@ func _try_goal_route(customer: Dictionary) -> bool:
 
 func _try_reachable_exit(customer: Dictionary) -> bool:
 	# A blocked seat does not trap a visitor who can still reach the door.
-	# Decide only in Live: furniture edits may change routes while every visit
-	# phase, animation and clock remains frozen for the player's review.
-	if customer.phase != "walking" or not _live():
+	if customer.phase != "walking":
 		return false
 	if customer.meal_dish != null: return false
 	var route := _exit_route(customer)
@@ -1915,7 +1547,7 @@ func _choose_wander_route(customer: Dictionary) -> void:
 	var choices: Array[Vector2i] = []
 	# Preserve stable row order independently of flood-fill and Dictionary order.
 	for y in range(int(_configuration.floor.rows)):
-		for x in range(Expansion.columns(_configuration.floor)):
+		for x in range(int(_configuration.floor.columns)):
 			var target := Vector2i(x, y)
 			if reachable.has(target) and not blocked.has(target) and position.distance_to(Vector2(target)) >= 0.75:
 				choices.append(target)
@@ -1934,7 +1566,7 @@ func _choose_wander_route(customer: Dictionary) -> void:
 	_apply_navigation_route(customer, {"path": route, "origin": {"x": position.x, "y": position.y}})
 
 func _replan_navigation(customer: Dictionary) -> void:
-	if customer.get("door_motion", {}).get("direction") == "exit" or customer.get("street_walk", {}).get("direction") == "exit": return
+	if customer.get("street_walk", {}).get("direction") == "exit": return
 	if customer.phase == "standing":
 		_clear_seated_route(customer)
 		return
@@ -1972,10 +1604,9 @@ func _walk_with_traffic(customer: Dictionary, delta: float) -> bool:
 	var right := Vector2(-direction.y, direction.x)
 	var desired := right * _customer_number("passing_offset")
 	var goal := _navigation_goal(customer)
-	# Small simulation fixtures retain their cell-edge departure boundary.
-	# The restaurant reaches its selected doorway lane before walking outside,
-	# and a room's guests reach the door tile's centre before the street walk.
-	if not Doorway.enabled(_configuration.floor) and not GuestRoom.street_walks(_configuration.get("room")) and customer.phase == "leaving" and customer.navigation_mode == "goal" and Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)) <= 0.5:
+	# A north door's guests leave at the tile's edge; others reach the door
+	# tile's centre before the street walk.
+	if not GuestRoom.street_walks(_configuration.room) and customer.phase == "leaving" and customer.navigation_mode == "goal" and Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)) <= 0.5:
 		return true
 	# Return to the anchor when arriving at a seat or exiting through the door.
 	desired *= minf(1.0, Vector2(float(candidate.x), float(candidate.y)).distance_to(Vector2(goal)))
@@ -2039,7 +1670,7 @@ func _walkable() -> Dictionary:
 	if key != _walkable_key:
 		_walkable_cells = {}
 		for y in range(int(_configuration.floor.rows)):
-			for x in range(Expansion.columns(_configuration.floor)):
+			for x in range(int(_configuration.floor.columns)):
 				if _inside(Vector2i(x, y), _configuration.floor): _walkable_cells[Vector2i(x, y)] = true
 		_walkable_key = key
 	return _walkable_cells
@@ -2093,8 +1724,8 @@ func _facing_object(object: Dictionary) -> Dictionary:
 func _point(value: Dictionary) -> Vector2i:
 	return Vector2i(int(value.x), int(value.y))
 
-func _inside(cell: Vector2i, floor_data: Dictionary, saved_state: Dictionary = {}) -> bool:
-	return Expansion.usable(_state if saved_state.is_empty() else saved_state,floor_data,cell,true)
+func _inside(cell: Vector2i, floor_data: Dictionary, _saved_state: Dictionary = {}) -> bool:
+	return cell.x >= 0 and cell.x < int(floor_data.columns) and cell.y >= int(floor_data.get("backdrop_rows", 0)) and cell.y < int(floor_data.rows)
 
 func _merge_configuration(base: Dictionary, override_values: Dictionary) -> Dictionary:
 	var result := base.duplicate(true)
@@ -2148,29 +1779,24 @@ func _valid_configuration(config: Dictionary) -> bool:
 			return false
 	if config.has("customers") and not _valid_customer_rules(config.customers, config.service):
 		return false
-	if config.has("room") and (not config.room is Dictionary or not GuestRoom.errors(config.room).is_empty() or not config.recipes.has(config.room.get("market", {}).get("recipe_id")) or not config.recipes.has(config.room.get("piped", {}).get("recipe_id"))):
+	if (not config.get("room") is Dictionary or not GuestRoom.errors(config.room).is_empty() or not config.recipes.has(config.room.get("market", {}).get("recipe_id")) or not config.recipes.has(config.room.get("piped", {}).get("recipe_id"))):
 		return false
 	return _valid_objects(config.objects, config)
 
-## `placements_only`: chef rows carry only their placement (store mode).
-func _valid_objects(objects: Array, config: Dictionary, placements_only := false) -> bool:
+func _valid_objects(objects: Array, config: Dictionary) -> bool:
 	var ids: Dictionary = {}
 	var cells: Dictionary = {}
 	for object in objects:
 		if not object is Dictionary or not object.get("id") is String or object.id.is_empty() or ids.has(object.id):
 			return false
-		if not object.get("kind") in ["chef", "belt", "seat", "decor"] or not DIRECTIONS.has(object.get("facing")):
+		if not object.get("kind") in ["belt", "seat", "decor"] or not DIRECTIONS.has(object.get("facing")):
 			return false
 		if not _valid_point(object, config.floor):
 			return false
 		var cell := _point(object)
-		if cells.has(cell) or (not Doorway.enabled(config.floor) and cell == _point(config.floor.entrance)):
-			return false
-		if object.kind == "chef" and not placements_only and (not object.get("recipe_id") is String or (object.recipe_id != "" and not config.recipes.has(object.recipe_id))):
+		if cells.has(cell) or cell == _point(config.floor.entrance):
 			return false
 		if object.kind == "decor" and not object.get("art_id") in DECOR_ART_IDS:
-			return false
-		if object.kind == "chef" and object.has("art_id") and not object.art_id in CHEF_ART_IDS:
 			return false
 		ids[object.id] = true
 		cells[cell] = true
@@ -2179,7 +1805,7 @@ func _valid_objects(objects: Array, config: Dictionary, placements_only := false
 func _valid_point(value: Variant, floor_data: Dictionary) -> bool:
 	if not value is Dictionary or not _nonnegative_integer(value.get("x")) or not _nonnegative_integer(value.get("y")):
 		return false
-	return int(value.x) < Expansion.columns(floor_data) and int(value.y) >= int(floor_data.get("backdrop_rows",0)) and int(value.y) < int(floor_data.rows)
+	return int(value.x) < int(floor_data.columns) and int(value.y) >= int(floor_data.get("backdrop_rows",0)) and int(value.y) < int(floor_data.rows)
 
 func _id_index(value: Variant, prefix: String) -> int:
 	if not value is String or not value.begins_with(prefix):
@@ -2200,16 +1826,13 @@ func _valid_dish(value: Variant, recipes: Dictionary, dish_ids: Dictionary) -> b
 	dish_ids[value.id] = true
 	return true
 
-## Validates the live restaurant after an edit, with chef records rebuilt for
-## the validators of features that have not moved to the store yet.
 ## Checks the live state after an edit. Cash an edit covered is collected
 ## first (furniture never sits on cash), and reported by command().
 func _valid_runtime_state() -> bool:
 	_swept_cash.append_array(_sweep_cash())
 	return _valid_store(_store, _configuration)
 
-## Layout, guests and the session's own values. Chefs are read from the store;
-## layout rows carry only their placement.
+## Layout, guests and the session's own values.
 func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> bool:
 	if not _valid_editor_state(state, config, store):
 		return false
@@ -2227,19 +1850,15 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 	for field in ["sales", "served", "arrivals"]:
 		if not _nonnegative_integer(state.stats.get(field)):
 			return false
-	if not state.get("objects") is Array or not state.get("customers") is Array or not _valid_objects(state.objects, config, true):
+	if not state.get("objects") is Array or not state.get("customers") is Array or not _valid_objects(state.objects, config):
 		return false
 	if int(state.stats.arrivals) < state.customers.size():
 		return false
 	var dish_ids: Dictionary = {}
 	var seats: Dictionary = {}
 	var occupants: Dictionary = {}
-	for id in Chefs.ids(store):
-		if not _valid_dish(Chefs.station(store, id).held_dish, config.recipes, dish_ids): return false
 	for object in state.objects:
 		occupants[_point(object)] = object
-		# Chef stations are checked by the chef feature.
-		if object.kind == "chef": continue
 		if object.kind == "belt":
 			if not object.has("dish") or not _valid_dish(object.dish, config.recipes, dish_ids):
 				return false
@@ -2253,7 +1872,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 	var reservations: Dictionary = {}
 	var entrance_wait_reserved := false
 	for customer in state.customers:
-		if not customer is Dictionary or not Doorway.valid(customer, config.floor) or not GuestRoom.valid_walk(customer, config.get("room")) or _id_index(customer.get("id"), "customer-") == 0 or customer_ids.has(customer.id):
+		if not customer is Dictionary or not GuestRoom.valid_walk(customer, config.room) or _id_index(customer.get("id"), "customer-") == 0 or customer_ids.has(customer.id):
 			return false
 		if _id_index(customer.id, "customer-") >= int(state.next_customer_id):
 			return false
@@ -2298,7 +1917,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 		if not customer.get("path") is Array or int(customer.path_index) > customer.path.size():
 			return false
 		for point in customer.path:
-			if not _valid_point(point, config.floor) or not Expansion.usable(state,config.floor,_point(point),true):
+			if not _valid_point(point, config.floor):
 				return false
 		if entrance_wait:
 			if not _valid_customer_navigation(customer, {}, occupants, config):
@@ -2362,7 +1981,7 @@ func _valid_visit(customer: Dictionary, config: Dictionary) -> bool:
 		return false
 	if not customer.get("departure_reason") in ["", "satisfied", "unfed", "seat_unreachable", "no_seat"]:
 		return false
-	if customer.departure_reason == "no_seat" and (not Doorway.enabled(config.floor) or customer.seat_id != "" or customer.preferred_recipe_id != "" or customer.first_dish_received): return false
+	if customer.departure_reason == "no_seat" and (customer.seat_id != "" or customer.preferred_recipe_id != "" or customer.first_dish_received): return false
 	if (customer.phase == "leaving") != (customer.departure_reason != ""):
 		return false
 	if customer.first_dish_received and customer.preference_phase in ["pending", "active"]:
@@ -2393,7 +2012,7 @@ func _valid_entrance_wait(customer: Dictionary, config: Dictionary) -> bool:
 	if customer.get("seat_id") != "" or customer.get("first_dish_received") != false or customer.get("preferred_recipe_id") != "" or customer.get("preference_phase") != "pending":
 		return false
 	for key in ["x", "y"]:
-		if not _finite_number(customer.get(key)) or absf(float(customer[key]) - float(customer.get("door_lane", config.floor.entrance.x) if key == "x" else config.floor.entrance.y)) > 0.000001:
+		if not _finite_number(customer.get(key)) or absf(float(customer[key]) - float(config.floor.entrance.x if key == "x" else config.floor.entrance.y)) > 0.000001:
 			return false
 	# A guest still walking in off the street (#89) animates its walk while it waits.
 	for key in ["preference_elapsed", "preference_phase_elapsed", "happy_elapsed", "waiting_elapsed", "fullness", "meal_fullness", "meal_elapsed", "render_offset_x", "render_offset_y", "visual_elapsed"]:
@@ -2419,12 +2038,12 @@ func _valid_customer_navigation(customer: Dictionary, seat: Dictionary, occupant
 	if not origin is Dictionary or not _finite_number(origin.get("x")) or not _finite_number(origin.get("y")):
 		return false
 	var previous := Vector2(float(origin.x), float(origin.y))
-	if previous.x < 0.0 or previous.y < 0.0 or previous.x > Expansion.columns(config.floor) - 1 or previous.y > int(config.floor.rows) - 1:
+	if previous.x < 0.0 or previous.y < 0.0 or previous.x > int(config.floor.columns) - 1 or previous.y > int(config.floor.rows) - 1:
 		return false
 	if absf(previous.x - roundf(previous.x)) > 0.000001 and absf(previous.y - roundf(previous.y)) > 0.000001:
 		return false
 	var position := Vector2(float(customer.x), float(customer.y))
-	var goal := Doorway.anchor(customer, config.floor) if customer.phase in ["leaving", "entrance_wait"] else Vector2i(roundi(customer.x), roundi(customer.y)) if customer.phase == "standing" else _point(seat)
+	var goal := _point(config.floor.entrance) if customer.phase in ["leaving", "entrance_wait"] else Vector2i(roundi(customer.x), roundi(customer.y)) if customer.phase == "standing" else _point(seat)
 	var index := int(customer.path_index)
 	if customer.phase == "standing" and customer.navigation_mode == "goal":
 		return customer.path.is_empty() and index == 0 and previous.distance_to(position) <= 0.000001
@@ -2462,229 +2081,62 @@ func _valid_customer_navigation(customer: Dictionary, seat: Dictionary, occupant
 		return false
 	return position.x >= minf(segment_start.x, segment_end.x) - 0.000001 and position.x <= maxf(segment_start.x, segment_end.x) + 0.000001 and position.y >= minf(segment_start.y, segment_end.y) - 0.000001 and position.y <= maxf(segment_start.y, segment_end.y) + 0.000001
 
-func _editor_definition() -> Dictionary:
-	if _editor_content.is_empty():
-		var loaded: Variant = JSON.parse_string(FileAccess.get_file_as_string(EDITOR_PATH))
-		if loaded is Dictionary:
-			_editor_content = loaded
-	return _editor_content
-
 func _initialize_editor_state(state: Dictionary) -> void:
-	# Versioned migration adds owned exhibition supplies once. It does not buy,
-	# debit, refund, advance service, change the layout or reset an existing meal.
-	var definition := _editor_definition()
+	# `mode` only says whether the build palette is out (#90).
 	state.mode = "live"
-	state.editor = {"layer": definition.get("default_layer", "layout"), "tray_open": true, "selected_id": "", "page": 0, "pages": {"people": 0, "layout": 0, "floor": 0}}
-	state.editor.belt_path = []
-	state.inventory = definition.get("inventory", []).duplicate(true)
-	if _configuration.has("room"):
-		# A guest room has no inventory: its palette sells pieces as they are placed (#90).
-		for entry in state.inventory: entry.count = 0
+	state.editor = {"layer": "layout", "tray_open": true, "selected_id": ""}
 	state.next_object_id = 1
 	state.discarded_dishes = 0
-	for object in state.objects:
-		if object.kind == "chef":
-			state.inventory.append({"id": object.id, "kind": "chef", "name": object.get("name", "Chef"), "art_id": object.get("art_id", "chef-lena"), "recipe_id": object.recipe_id, "count": 0, "assigned": true, "facing": object.facing, "stored_object": null})
-
-func _chef_view(views: Dictionary, id: String) -> Dictionary:
-	if not views.has(id): views[id] = Chefs.record(_store, _configuration, id)
-	return views[id]
-
-## Belts leave inventory and Shop in a guest room: its loop is fixed (#89).
-func _room_hides_inventory(identity: String) -> bool:
-	for entry in _editor_definition().get("inventory", []):
-		if entry.id == identity: return entry.kind == "belt"
-	return false
-
-func _shop_offer_inventory(offer_id: String) -> String:
-	for offer in ShopBook.definition().offers:
-		if offer.id == offer_id: return str(offer.inventory_id)
-	return ""
-
-func _shop_snapshot() -> Dictionary:
-	var shop := ShopBook.snapshot(_state)
-	if _configuration.has("room"): shop.offers = shop.offers.filter(func(offer): return not _room_hides_inventory(str(offer.inventory_id)))
-	return shop
-
-func _inventory_snapshot(chef_views := {}) -> Array:
-	var result: Array = []
-	for entry in _state.inventory:
-		if _configuration.has("room") and _room_hides_inventory(str(entry.id)): continue
-		var item: Dictionary = entry.duplicate(true)
-		if entry.kind == "chef": Chefs.present_stock(item, _chef_view(chef_views, entry.id))
-		item.erase("stored_object")
-		result.append(item)
-	return result
-
-func _inventory_item(identity: String) -> Dictionary:
-	for entry in _state.inventory:
-		if entry.id == identity:
-			return entry
-	return {}
 
 func _editor_layer_for(object: Dictionary) -> String:
-	return "people" if object.kind == "chef" else "floor" if object.kind == "floor" else "layout"
-
-func _editor_entries(layer: String, inventory: Array) -> Array:
-	return inventory.filter(func(entry): return _editor_layer_for(entry) == layer)
-
-func _editor_page_count(layer: String, inventory: Array) -> int:
-	var page_size := int(_editor_definition().get("page_sizes", {}).get(layer, 3))
-	return maxi(1, int(ceil(float(_editor_entries(layer, inventory).size()) / maxi(1, page_size))))
+	return "floor" if object.kind == "floor" else "layout"
 
 func _valid_editor_state(state: Dictionary, config: Dictionary, store: Store = null) -> bool:
-	if not state.get("mode") in ["live", "edit"] or not state.get("editor") is Dictionary or not state.get("inventory") is Array:
+	if not state.get("mode") in ["live", "edit"] or not state.get("editor") is Dictionary:
 		return false
 	if not _nonnegative_integer(state.get("next_object_id")) or int(state.next_object_id) < 1 or not _nonnegative_integer(state.get("discarded_dishes")):
 		return false
 	var editor: Dictionary = state.editor
-	if not editor.get("layer") in EDITOR_LAYERS or not editor.get("tray_open") is bool or not editor.get("selected_id") is String or not editor.get("pages") is Dictionary:
+	if not editor.get("layer") in EDITOR_LAYERS or not editor.get("tray_open") is bool or not editor.get("selected_id") is String:
 		return false
 	if editor.has("scrolls"):
 		if not editor.scrolls is Dictionary: return false
 		for layer in editor.scrolls:
 			var offset: Variant = editor.scrolls[layer]
 			if not layer in EDITOR_LAYERS or not (offset is float or offset is int) or not is_finite(float(offset)) or offset<0 or offset>100000: return false
-	if not _nonnegative_integer(editor.get("page")):
-		return false
 	var objects: Variant = state.get("objects")
-	if not objects is Array or not _valid_objects(objects, config, store != null):
-		return false
-	if not BeltRoutes.valid(objects) or not editor.get("belt_path") is Array: return false
+	if not objects is Array or not _valid_objects(objects, config) or not BeltRoutes.valid(objects): return false
 	var placed: Dictionary = {}
 	for object in objects:
-		if not object is Dictionary or not object.get("id") is String:
-			return false
 		placed[object.id] = object
 		if _id_index(object.id, "editor-object-") >= int(state.next_object_id):
 			return false
+		# Every piece but the loop and chutes was bought from the palette (#90).
+		if not _room_fixture(object) and BuildPalette.good_for(object).is_empty(): return false
 	if not editor.selected_id.is_empty() and not placed.has(editor.selected_id):
-		if editor.layer != "people" or not state.get("customers") is Array or not state.customers.any(func(guest): return guest is Dictionary and guest.get("id") == editor.selected_id and _customer_rescuable(guest)):
+		if not state.get("customers") is Array or not state.customers.any(func(guest): return guest is Dictionary and guest.get("id") == editor.selected_id and _customer_rescuable(guest)):
 			return false
-	var path_seen := {}
-	var previous := ""
-	for identity in editor.belt_path:
-		if not identity is String or path_seen.has(identity) or not placed.has(identity) or placed[identity].kind != "belt": return false
-		if not previous.is_empty() and placed[previous].next_id != identity: return false
-		path_seen[identity] = true
-		previous = identity
-	if not previous.is_empty() and (editor.selected_id != previous or state.mode != "edit" or editor.layer != "layout"): return false
-	var inventory_ids := {}
-	var known_chefs := {}
-	for initial in config.objects:
-		if initial.kind == "chef":
-			known_chefs[initial.id] = initial
-	for id in state.get("staff",{}).get("dismissed",{}):known_chefs.erase(id)
-	for id in state.get("staff",{}).get("hired",{}): known_chefs[id] = {}
-	var known_stock := {}
-	for entry in _editor_definition().get("inventory", []):
-		known_stock[entry.id] = entry
-	for entry in state.inventory:
-		if not entry is Dictionary or not entry.get("id") is String or inventory_ids.has(entry.id) or not _nonnegative_integer(entry.get("count")):
-			return false
-		inventory_ids[entry.id] = true
-		if entry.get("kind") == "chef":
-			if not known_chefs.has(entry.id):
-				return false
-			if store != null:
-				# The chef's own records are checked by the chef feature.
-				if not entry.get("assigned") is bool or entry.assigned != placed.has(entry.id) or not Chefs.exists(store, entry.id) or not DIRECTIONS.has(entry.get("facing")): return false
-				if int(entry.count) != (0 if entry.assigned else 1) or (entry.assigned and placed[entry.id].get("kind") != "chef"): return false
-				continue
-			if not entry.get("assigned") is bool or not entry.get("name") is String or not entry.get("art_id") in CHEF_ART_IDS or not entry.get("recipe_id") is String or (entry.recipe_id != "" and not config.recipes.has(entry.recipe_id)) or not DIRECTIONS.has(entry.get("facing")):
-				return false
-			if entry.assigned:
-				if int(entry.count) != 0 or entry.get("stored_object") != null or not placed.has(entry.id) or placed[entry.id].get("kind") != "chef":
-					return false
-			else:
-				if int(entry.count) != 1 or placed.has(entry.id) or not entry.get("stored_object") is Dictionary:
-					return false
-				if entry.stored_object.get("id") != entry.id or entry.stored_object.get("kind") != "chef" or not _valid_objects([entry.stored_object], config):
-					return false
-		elif known_stock.has(entry.id):
-			for key in known_stock[entry.id]:
-				if key != "count" and entry.get(key) != known_stock[entry.id][key]:
-					return false
-		else:
-			return false
-	# Goods are restaurant-wide (#87): in a game of rooms every room's layout
-	# counts, every guest room ever built gave its starting goods, and the fixed
-	# loop and chutes are the room itself, not goods.
-	var counted: Array = objects
-	var starting: Array = config.objects
-	var copies := 1
-	var room_keys := _room_world_keys(store) if store != null else []
-	if not room_keys.is_empty():
-		counted = []
-		for key in room_keys: counted.append_array(Layout.rows(store, ROOM_WORLD_PREFIX + key).filter(func(object): return not _room_fixture(object)))
-		starting = config.objects.filter(func(object): return not _room_fixture(object))
-		copies = int(state.get("grid", {}).get("names", {}).get("guest", 1))
-	for identity in known_stock:
-		if not inventory_ids.has(identity):
-			return false
-		# A game of rooms has no goods ledger: pieces are bought and sold (#90).
-		if config.has("room"): continue
-		var base := 0 if config.has("room") and _room_hides_inventory(identity) else int(known_stock[identity].count)
-		var expected := base + int(state.get("shop",{}).get("purchased",{}).get(identity,0))
-		var owned := 0
-		for initial in starting:
-			if _owned_stock_id(initial) == identity:
-				expected += copies
-		for object in counted:
-			if _owned_stock_id(object) == identity:
-				owned += 1
-		for entry in state.inventory:
-			if entry.id == identity:
-				owned += int(entry.count)
-		if owned != expected:
-			return false
-	for identity in known_chefs:
-		if not inventory_ids.has(identity):
-			return false
-	for object in objects:
-		if object.kind == "chef" and not inventory_ids.has(object.id):
-			return false
-	for layer in EDITOR_LAYERS:
-		if not _nonnegative_integer(editor.pages.get(layer)) or int(editor.pages[layer]) >= _editor_page_count(layer, state.inventory):
-			return false
-	return int(editor.page) == int(editor.pages[editor.layer])
+	return true
 
 func _editor_fail(reason: String) -> Dictionary:
 	return {"ok": false, "reason": reason}
 
-## In a guest room (#90) building never needs a mode: `mode` only says whether
-## the palette is out, and every editor command works while the room runs.
-func _builds_live() -> bool:
-	return _configuration.has("room")
-
-func _live() -> bool:
-	return _state.get("mode", "live") == "live" or _builds_live()
-
+## Building never needs a mode (#90): `mode` only says whether the palette is
+## out, and every editor command works while the room runs.
 func _editor_command(request: Dictionary) -> Dictionary:
-	if _state.mode != "edit" and not _builds_live():
-		return _editor_fail("edit_required")
 	var type: String = str(request.get("type", ""))
 	match type:
 		"editor_layer":
-			if not request.get("layer") in EDITOR_LAYERS or (_configuration.has("room") and request.get("layer") == "people"):
-				return _editor_fail("invalid_layer")
+			if not request.get("layer") in EDITOR_LAYERS: return _editor_fail("invalid_layer")
 			_state.editor.erase("floor_brush")
 			_state.editor.layer = request.layer
-			_state.editor.page = _state.editor.pages[request.layer]
 			_state.editor.tray_open = true
-			_state.editor.belt_path = []
 			if not _customer_by_id(_state.editor.selected_id).is_empty(): _state.editor.selected_id = ""
 			var selected := _object_by_id(_state.editor.selected_id)
 			if not selected.is_empty() and _editor_layer_for(selected) != request.layer: _state.editor.selected_id = ""
 			return {"ok": true}
 		"editor_toggle_tray":
 			_state.editor.tray_open = not _state.editor.tray_open
-			return {"ok": true}
-		"editor_page":
-			if not _nonnegative_integer(request.get("page")) or int(request.page) >= _editor_page_count(_state.editor.layer, _state.inventory):
-				return _editor_fail("invalid_page")
-			_state.editor.page = int(request.page)
-			_state.editor.pages[_state.editor.layer] = int(request.page)
 			return {"ok": true}
 		"editor_scroll":
 			var offset: Variant = request.get("offset")
@@ -2693,43 +2145,22 @@ func _editor_command(request: Dictionary) -> Dictionary:
 			if not _state.editor.has("scrolls"): _state.editor.scrolls = {}
 			_state.editor.scrolls[_state.editor.layer] = float(offset)
 			return {"ok":true}
-		"editor_pickup":
-			var guest := _customer_by_id(str(request.get("id", "")))
-			if guest.is_empty(): return _editor_command({"type":"editor_select", "id":request.get("id")})
-			_state.editor.layer = "people"
-			_state.editor.page = _state.editor.pages.people
-			_state.editor.selected_id = guest.id
-			_state.editor.belt_path = []
-			return {"ok":true}
-		"editor_select":
+		"editor_pickup", "editor_select":
 			var identity: Variant = request.get("id")
 			if identity == null or identity == "":
 				_state.editor.selected_id = ""
-				_state.editor.belt_path = []
 				return {"ok": true}
 			if not identity is String: return _editor_fail("unknown_object")
 			var guest := _customer_by_id(identity)
 			if not guest.is_empty():
-				# A guest room selects any guest with a tap, then carries them (#90).
-				if _state.editor.layer != "people" and not _builds_live(): return _editor_fail("people_required")
+				# A tap selects any guest, who can then be carried (#90).
 				if not _customer_rescuable(guest): return _editor_fail("seated_customer")
 				_state.editor.selected_id = identity
-				_state.editor.belt_path = []
 				return {"ok": true}
 			if _object_by_id(identity).is_empty():
 				return _editor_fail("unknown_object")
 			_state.editor.selected_id = identity
 			_state.editor.layer = _editor_layer_for(_object_by_id(identity))
-			_state.editor.page = _state.editor.pages[_state.editor.layer]
-			_state.editor.belt_path = [identity] if _object_by_id(identity).kind == "belt" else []
-			return {"ok": true}
-		"editor_belt_extend":
-			if _configuration.has("room"): return _editor_fail("fixed_loop")
-			return _extend_belt_path(request)
-		"editor_belt_end":
-			_state.editor.belt_path = []
-			_state.editor.selected_id = ""
-			_state.editor.tray_open = true
 			return {"ok": true}
 		"editor_move", "editor_rotate", "editor_remove", "editor_place":
 			if not _customer_by_id(str(request.get("id", ""))).is_empty(): return _editor_customer_change(request)
@@ -2740,8 +2171,7 @@ func _editor_cell_rejection(request: Dictionary, excluding_id: String = "") -> S
 	if not _valid_point(request, _configuration.floor):
 		return "invalid_position"
 	var cell := _point(request)
-	if not Expansion.usable(_state,_configuration.floor,cell,true): return "uncleared_floor"
-	if not Doorway.enabled(_configuration.floor) and cell == _point(_configuration.floor.entrance):
+	if cell == _point(_configuration.floor.entrance):
 		return "entrance"
 	var other := _object_at(cell)
 	if not other.is_empty() and other.id != excluding_id:
@@ -2754,97 +2184,26 @@ func _editor_cell_rejection(request: Dictionary, excluding_id: String = "") -> S
 			if not _customer_displaceable(customer): return "customer_busy"
 	return ""
 
-func _belt_target(cell: Vector2i) -> Dictionary:
-	var path: Array = _state.editor.belt_path
-	var result := {"x": cell.x, "y": cell.y, "kind": "new", "valid": false, "reason": "invalid_position"}
-	if path.is_empty(): return result
-	var source := _object_by_id(path[-1])
-	if source.is_empty() or abs(cell.x - int(source.x)) + abs(cell.y - int(source.y)) != 1: return result
-	var target := _object_at(cell)
-	if target.get("kind") == "belt":
-		result.id = target.id
-		result.kind = "close" if target.id == path[0] and path.size() >= 4 else "reuse"
-		if path.has(target.id) and result.kind != "close":
-			result.reason = "visited_belt"
-			return result
-		result.valid = true
-		result.reason = ""
-		return result
-	result.reason = _editor_cell_rejection(result)
-	if result.reason.is_empty() and int(_inventory_item("belt-tile").count) <= 0: result.reason = "no_belt_tiles"
-	result.valid = result.reason.is_empty()
-	return result
-
-func _belt_targets() -> Array:
-	var path: Array = _state.editor.belt_path
-	var result: Array = []
-	if path.is_empty(): return result
-	var source := _object_by_id(path[-1])
-	if source.is_empty(): return result
-	for offset in DIRECTIONS.values(): result.append(_belt_target(_point(source) + offset))
-	return result
-
-func _extend_belt_path(request: Dictionary) -> Dictionary:
-	if _state.editor.belt_path.is_empty(): return _editor_fail("no_belt_path")
-	if not _valid_point(request, _configuration.floor): return _editor_fail("invalid_position")
-	var candidate := _belt_target(_point(request))
-	if not candidate.valid: return _editor_fail(candidate.reason)
-	var before := _state.duplicate(true)
-	var path: Array = _state.editor.belt_path.duplicate()
-	var source := _object_by_id(path[-1])
-	var target := _object_at(_point(request))
-	if target.is_empty():
-		var placed := _editor_change({"type": "editor_place", "inventory_id": "belt-tile", "x": request.x, "y": request.y, "facing": BeltRoutes.direction(_point(request) - _point(source))})
-		if not placed.ok: return placed
-		target = _object_by_id(placed.id)
-	BeltRoutes.connect_tiles(_objects(), source, target)
-	path.append(target.id)
-	_state.editor.belt_path = [] if candidate.kind == "close" else path
-	_state.editor.selected_id = target.id
-	# Reusing a neighbor can replace the input of an earlier route. A path
-	# cursor only retains the still-connected suffix; every old tile survives.
-	while _state.editor.belt_path.size() > 1:
-		var ids: Array = _state.editor.belt_path
-		var broken := -1
-		for index in range(ids.size() - 1):
-			if _object_by_id(ids[index]).next_id != ids[index + 1]: broken = index
-		if broken < 0: break
-		_state.editor.belt_path = ids.slice(broken + 1)
-	if not _valid_runtime_state():
-		_state = before
-		_rebuild_access()
-		return _editor_fail("invalid_state")
-	return {"ok": true, "id": target.id, "reused": candidate.kind != "new", "closed": candidate.kind == "close"}
-
+## Places (buys), moves, turns or removes (sells) a piece. The loop and the
+## chutes are part of the room (#89) and never change.
 func _editor_change(request: Dictionary) -> Dictionary:
 	var type: String = str(request.type)
 	var object: Dictionary = {}
 	var stock: Dictionary = {}
 	var price := 0
-	if type == "editor_place" and _builds_live():
-		# A guest room buys a piece as it is placed, from the build palette (#90).
+	if type == "editor_place":
+		# A piece is bought as it is placed, from the build palette (#90).
 		stock = BuildPalette.good(str(request.get("inventory_id", ""))).duplicate(true)
 		var refused := BuildPalette.refusal(stock, int(_state.coins), _objects())
 		if not refused.is_empty(): return _editor_fail(refused)
 		price = int(stock.price)
-	elif type == "editor_place":
-		if not request.get("inventory_id") is String:
-			return _editor_fail("unknown_inventory")
-		stock = _inventory_item(request.inventory_id)
-		if stock.is_empty():
-			return _editor_fail("unknown_inventory")
-		if stock.kind == "floor":
-			return _editor_fail("unsupported_floor")
-		if int(stock.count) <= 0:
-			return _editor_fail("no_stock")
 	else:
 		if not request.get("id") is String:
 			return _editor_fail("unknown_object")
 		object = _object_by_id(request.id)
 		if object.is_empty():
 			return _editor_fail("unknown_object")
-	# A guest room's loop and chutes are fixed (#89).
-	if _configuration.has("room") and (object.get("kind") == "belt" or stock.get("kind") == "belt"):
+	if _room_fixture(object) or stock.get("kind") == "belt":
 		return _editor_fail("fixed_loop")
 	if type in ["editor_move", "editor_place"]:
 		var reason := _editor_cell_rejection(request, str(object.get("id", "")))
@@ -2855,33 +2214,15 @@ func _editor_change(request: Dictionary) -> Dictionary:
 	if type == "editor_rotate" and request.has("clockwise") and not request.clockwise is bool:
 		return _editor_fail("invalid_rotation")
 	var before: Dictionary = _state.duplicate(true)
-	var carried_progress := float(object.get("travel_elapsed", 0.0))
-	var path: Array = _state.editor.belt_path.duplicate()
-	if type != "editor_rotate" and type != "editor_remove": _state.editor.belt_path = []
-	if type == "editor_rotate" and not path.is_empty() and path[-1] != object.id: _state.editor.belt_path = []
-	if object.get("kind") == "belt" and type in ["editor_move", "editor_remove"]:
-		BeltRoutes.detach(_objects(), object)
 	if type == "editor_place":
-		if stock.kind == "chef":
-			object = {"id": stock.id, "kind": "chef", "facing": stock.facing}
-			stock.assigned = true
-		else:
-			while not _object_by_id("editor-object-%s" % _state.next_object_id).is_empty():
-				_state.next_object_id += 1
-			object = {"id": "editor-object-%s" % _state.next_object_id, "kind": stock.kind, "facing": stock.facing, "inventory_id": stock.id}
+		while not _object_by_id("editor-object-%s" % _state.next_object_id).is_empty():
 			_state.next_object_id += 1
-			if stock.kind == "belt":
-				object.dish = null
-				object.travel_elapsed = 0.0
-				object.next_id = ""
-				object.input_facing = request.get("facing", stock.facing)
-			elif stock.kind == "decor":
-				object.art_id = stock.art_id
-		if _builds_live():
-			_state.coins = int(_state.coins) - price
-			# The tip jar's level and tips follow the jar that was bought (#61).
-			if stock.id == Tips.definition().jar.inventory_id: _state.tips.jar.bought = true
-		else: stock.count -= 1
+		object = {"id": "editor-object-%s" % _state.next_object_id, "kind": stock.kind, "facing": stock.facing, "inventory_id": stock.id}
+		_state.next_object_id += 1
+		if stock.kind == "decor": object.art_id = stock.art_id
+		_state.coins = int(_state.coins) - price
+		# The tip jar's level and tips follow the jar that was bought (#61).
+		if stock.id == Tips.definition().jar.inventory_id: _state.tips.jar.bought = true
 		object.x = int(request.x)
 		object.y = int(request.y)
 		if request.has("facing"):
@@ -2892,16 +2233,11 @@ func _editor_change(request: Dictionary) -> Dictionary:
 		object.y = int(request.y)
 	elif type == "editor_rotate":
 		var facings := ["north", "east", "south", "west"]
-		if object.kind == "belt":
-			BeltRoutes.detach(_objects(), object)
 		object.facing = facings[posmod(facings.find(object.facing) + (1 if request.get("clockwise", true) else -1), facings.size())]
-		if object.kind == "belt":
-			object.input_facing = object.facing
-			_state.editor.belt_path = [object.id]
-	elif _builds_live():
-		# Selling refunds everything spent (#90). The loop and chutes never sell.
+	else:
+		# Selling refunds everything spent (#90).
 		var bought := BuildPalette.good_for(object)
-		if bought.is_empty() or _room_fixture(object):
+		if bought.is_empty():
 			_state = before
 			return _editor_fail("unknown_good")
 		price = int(bought.price)
@@ -2911,55 +2247,11 @@ func _editor_change(request: Dictionary) -> Dictionary:
 			price += int(_state.tips.jar.balance)
 			_state.coins = int(_state.coins) + int(_state.tips.jar.balance)
 			_state.tips.jar.balance = 0
+		# References to the piece follow their declared policies (a guest on a
+		# sold stool stands up).
 		_store.delete(_world, str(object.id))
-	else:
-		var inventory_id := _owned_stock_id(object)
-		stock = _inventory_item(inventory_id)
-		if stock.is_empty():
-			_state = before
-			return _editor_fail("unknown_inventory")
-		stock.count += 1
-		if object.kind == "chef":
-			stock.assigned = false
-			stock.facing = object.facing
-		elif object.kind == "belt" and object.dish != null:
-			_state.discarded_dishes += 1
-		# An unassigned chef keeps their staff records; anything else returned
-		# to inventory leaves the restaurant, and references to it follow their
-		# declared policies (a guest on a removed stool stands up).
-		if object.kind == "chef": _store.remove_row(_world, "layout", str(object.id))
-		else: _store.delete(_world, str(object.id))
-	if type == "editor_place" and object.kind == "chef" and _facing_object(object).get("kind") != "belt":
-		# An unassigned chef needs a usable neighboring counter; movement of an
-		# already assigned chef may intentionally leave them temporarily idle.
-		if not request.has("facing"):
-			for facing in DIRECTIONS:
-				object.facing = facing
-				if _facing_object(object).get("kind") == "belt":
-					break
-		if _facing_object(object).get("kind") != "belt":
-			_state = before
-			return _editor_fail("no_belt")
-	# A moved tile retains its owned plate and transfer clock. Its detached
-	# endpoint holds the plate at the new root until a route is connected.
-	if type in ["editor_move", "editor_rotate"] and object.kind == "belt":
-		object.travel_elapsed = carried_progress if type == "editor_move" else 0.0
-		for other in _objects():
-			if other.kind == "belt" and other.next_id == object.id:
-				other.travel_elapsed = 0.0
-	if type in ["editor_move", "editor_rotate"] and object.kind == "chef":
-		Chefs.interrupt_loading(_store, object.id)
 	_state.editor.selected_id = "" if type == "editor_remove" else object.id
-	if type == "editor_place" and object.kind == "belt": _state.editor.belt_path = [object.id]
-	elif type == "editor_remove":
-		if not path.is_empty() and path[-1] == object.id:
-			path.pop_back()
-			_state.editor.belt_path = path
-			_state.editor.selected_id = "" if path.is_empty() else path[-1]
-		else: _state.editor.belt_path = []
-	if type != "editor_remove":
-		_state.editor.layer = _editor_layer_for(object)
-		_state.editor.page = _state.editor.pages[_state.editor.layer]
+	if type != "editor_remove": _state.editor.layer = _editor_layer_for(object)
 	# Routes belong to a visitor's current position, not the tiles they already
 	# crossed. A valid furniture edit may strand a visitor; keep the visit and
 	# its original goal, and let Live find room to wander until access returns.
@@ -3004,7 +2296,7 @@ func _customer_touches(customer: Dictionary, cell: Vector2i) -> bool:
 	return cell == Vector2i(floori(center.x + 0.5), floori(center.y + 0.5)) or cell == Vector2i(floori(rendered.x + 0.5), floori(rendered.y + 0.5)) or Vector2(cell).distance_to(rendered) < 0.65
 
 func _empty_customer_cell(cell: Vector2i, excluding: String = "") -> bool:
-	if not _inside(cell, _configuration.floor) or (not Doorway.enabled(_configuration.floor) and cell == _point(_configuration.floor.entrance)) or not _object_at(cell).is_empty(): return false
+	if not _inside(cell, _configuration.floor) or cell == _point(_configuration.floor.entrance) or not _object_at(cell).is_empty(): return false
 	return not _customers().any(func(guest): return guest.id != excluding and _customer_touches(guest, cell))
 
 func _nearest_customer_cell(customer: Dictionary) -> Dictionary:
@@ -3012,7 +2304,7 @@ func _nearest_customer_cell(customer: Dictionary) -> Dictionary:
 	var distance := INF
 	var origin := Vector2(float(customer.x), float(customer.y))
 	for y in range(int(_configuration.floor.rows)):
-		for x in range(Expansion.columns(_configuration.floor)):
+		for x in range(int(_configuration.floor.columns)):
 			var cell := Vector2i(x, y)
 			var candidate := origin.distance_squared_to(Vector2(cell))
 			if candidate + 0.000001 < distance and _empty_customer_cell(cell, customer.id):
@@ -3021,7 +2313,6 @@ func _nearest_customer_cell(customer: Dictionary) -> Dictionary:
 	return best
 
 func _stand_customer(customer: Dictionary) -> void:
-	customer.erase("door_motion")
 	customer.erase("street_walk")
 	customer.seat_id = ""
 	if customer.phase != "leaving": customer.phase = "standing"
@@ -3088,17 +2379,15 @@ func _resolve_customer_overlaps(object: Dictionary) -> bool:
 	return true
 
 func _editor_customer_change(request: Dictionary) -> Dictionary:
-	if _state.editor.layer != "people" and not _builds_live(): return _editor_fail("people_required")
 	var customer := _customer_by_id(str(request.get("id", "")))
 	if request.type != "editor_move" or not _customer_rescuable(customer): return _editor_fail("seated_customer")
 	if not _valid_point(request, _configuration.floor): return _editor_fail("invalid_position")
 	var cell := _point(request)
-	if not Doorway.enabled(_configuration.floor) and cell == _point(_configuration.floor.entrance): return _editor_fail("entrance")
+	if cell == _point(_configuration.floor.entrance): return _editor_fail("entrance")
 	var object := _object_at(cell)
 	if not object.is_empty() and (object.kind != "seat" or _seat_reserved(object.id, customer.id)): return _editor_fail("occupied")
 	if _customers().any(func(guest): return guest.id != customer.id and _customer_touches(guest, cell)): return _editor_fail("customer_busy")
 	var before := _state.duplicate(true)
-	customer.erase("door_motion")
 	customer.erase("street_walk")
 	customer.x = float(cell.x)
 	customer.y = float(cell.y)
@@ -3167,18 +2456,6 @@ func _step_standing(customer: Dictionary, delta: float) -> void:
 	if customer.visual_phase != "walk": _set_visual(customer, "walk")
 	_walk_with_traffic(customer, delta)
 
-func _owned_stock_id(object: Dictionary) -> String:
-	match object.kind:
-		"chef":
-			return str(object.id)
-		"belt":
-			return "belt-tile"
-		"seat":
-			return "stool-plain"
-		"decor":
-			return str(object.art_id)
-	return ""
-
 # ---------------------------------------------------------------- tips (#61)
 
 ## Seated guests who have had a dish may ask for tea once, between dishes (a
@@ -3219,7 +2496,7 @@ func _decide_tip(customer: Dictionary) -> void:
 	if customer.tip_evaluated or int(customer.bill) <= 0: return
 	customer.tip_evaluated = true
 	# A room holds a limited number of note piles; once full, guests leave no tip (#89).
-	if _configuration.has("room") and _state.tips.cash.size() >= int(_configuration.room.get("tip_piles_max", 6)): return
+	if _state.tips.cash.size() >= int(_configuration.room.get("tip_piles_max", 6)): return
 	if Tips.roll(_state, str(customer.id), "tip") >= Tips.chance(customer): return
 	var value := Tips.amount(int(customer.bill))
 	var seat := _object_by_id(str(customer.seat_id))
@@ -3245,8 +2522,7 @@ func _decide_tip(customer: Dictionary) -> void:
 ## A floor tile that can hold a new pile: inside the open restaurant, not a
 ## doorway, free of furniture, belts and other cash.
 func _cash_cell_open(cell: Vector2i) -> bool:
-	if not Expansion.usable(_state, _configuration.floor, cell, true): return false
-	if cell.y == int(_configuration.floor.entrance.y) and (cell == _point(_configuration.floor.entrance) or (Doorway.enabled(_configuration.floor) and cell.x in [4, 5])): return false
+	if not _inside(cell, _configuration.floor) or cell == _point(_configuration.floor.entrance): return false
 	return _object_at(cell).is_empty() and Tips.pile_at(_state, cell) < 0
 
 ## Collects piles a layout change has covered; returns them for presentation.
@@ -3255,7 +2531,7 @@ func _sweep_cash() -> Array:
 	var kept: Array = []
 	for pile in _state.tips.cash:
 		var cell := Vector2i(int(pile.x), int(pile.y))
-		if _object_at(cell).is_empty() and Expansion.usable(_state, _configuration.floor, cell, true): kept.append(pile)
+		if _object_at(cell).is_empty() and _inside(cell, _configuration.floor): kept.append(pile)
 		else: covered.append(pile)
 	if covered.is_empty(): return []
 	_state.tips.cash = kept
@@ -3267,13 +2543,12 @@ func _valid_cash(state: Dictionary, config: Dictionary) -> bool:
 	for object in state.objects: occupied[_point(object)] = true
 	for pile in state.tips.cash:
 		var cell := Vector2i(int(pile.x), int(pile.y))
-		if occupied.has(cell) or not Expansion.usable(state, config.floor, cell, true): return false
+		if occupied.has(cell) or not _inside(cell, config.floor): return false
 	return true
 
 func _tip_command(request: Dictionary) -> Dictionary:
 	match request.type:
 		"tip_jar_upgrade":
-			if _state.mode != "edit" and not _builds_live(): return {"ok": false, "reason": "edit_required"}
 			if not Tips.jar_owned(_state): return {"ok": false, "reason": "no_tip_jar"}
 			var level := int(_state.tips.jar.level)
 			if request.get("expected_level") != level: return {"ok": false, "reason": "stale_upgrade"}
@@ -3283,7 +2558,6 @@ func _tip_command(request: Dictionary) -> Dictionary:
 			_state.coins = int(_state.coins) - cost
 			_state.tips.jar.level = level + 1
 			return {"ok": true, "level": level + 1, "cost": cost, "capacity": Tips.capacity(level + 1)}
-	if not _live(): return {"ok": false, "reason": "live_required"}
 	match request.type:
 		"tea_pour_open":
 			# Tapping the bubble dismisses it and stops its patience while the sheet is open.
