@@ -422,7 +422,8 @@ func _make_grid_screen() -> void:
 	add_child(pier_button)
 	cash_pill = UiHud.new(); cash_pill.accessibility_name = "Cash"; cash_pill.hide(); add_child(cash_pill)
 	edit_pill = UiHud.new(); edit_pill.accessibility_name = "Edit"; edit_pill.hide(); add_child(edit_pill)
-	edit_pill.pressed.connect(func(): audio.play_cue("click"); _editor_command({"type": "set_mode", "mode": "edit"}))
+	# A guest room has no Edit mode (#90): the pill shows and hides the build palette.
+	edit_pill.pressed.connect(func(): audio.play_cue("click"); _editor_command({"type": "set_mode", "mode": "live" if _room_game() and world.state.get("mode", "live") == "edit" else "edit"}))
 	editing_pill = UiHud.new(); editing_pill.accessibility_name = "Editing restaurant"; editing_pill.hide(); add_child(editing_pill)
 	for pill in [cash_pill, edit_pill, editing_pill]: move_child(pill, pier_button.get_index())
 
@@ -694,7 +695,7 @@ func _layout_kit_hud(area: Rect2, unit: float, top: float) -> void:
 	if not is_equal_approx(_hud_unit, k):
 		_hud_unit = k
 		cash_pill.setup({"icon": "currency/cash", "text": UiMotion.grouped(_shown_coins()), "status": true}, k)
-		edit_pill.setup({"glyph": "edit", "text": "Edit"}, k)
+		edit_pill.setup({"glyph": "edit", "text": "Build" if _room_game() else "Edit"}, k)
 		editing_pill.setup({"glyph": "edit", "text": "Editing", "status": true}, k)
 	# ‹ Pier's slot stays reserved while it hides for Edit, so the pill does not jump.
 	var left := pier_button.position.x + pier_button.size.x + 6.0 * k
@@ -913,7 +914,7 @@ func _refresh() -> void:
 	if transition != null: transition.reduced_motion = world.reduced_motion
 	if grid_screen != null and grid_screen.visible: grid_screen.refresh(world.state)
 	if pier_button != null:
-		pier_button.visible = _room_game() and not grid_screen.visible and not show_gallery and world.state.get("mode", "live") != "edit"
+		pier_button.visible = _room_game() and not grid_screen.visible and not show_gallery
 	world.prune_dish_flights()
 	if recipe_ui != null: recipe_ui.refresh(world.state)
 	odometer.reduced_motion = world.reduced_motion
@@ -933,8 +934,15 @@ func _refresh() -> void:
 	if cash_pill != null:
 		var on_room := kit and not grid_screen.visible
 		cash_pill.visible = on_room
-		edit_pill.visible = on_room and not editing
-		editing_pill.visible = on_room and editing
+		var room_build := _room_game()
+		edit_pill.visible = on_room and (not editing or room_build)
+		editing_pill.visible = on_room and editing and not room_build
+		if room_build:
+			var label := "Hide" if editing else "Build"
+			if edit_pill.accessibility_name != label:
+				edit_pill.accessibility_name = label
+				edit_pill.setup({"glyph": "edit", "text": label}, _hud_unit)
+				edit_pill.position.x = world.hud_area().end.x - 10.0 * _hud_unit - edit_pill.size.x
 		if kit and cash_pill.amount != _shown_coins(): cash_pill.set_amount(_shown_coins())
 	var fresh := bool(world.state.get("shop", {}).get("fresh", false))
 	var hud_unit := world.portrait.size.x / 720.0
@@ -990,6 +998,7 @@ func _refresh() -> void:
 		shop_ui.interaction_blocked = save_blocked or backgrounded
 		shop_ui.refresh(world.state)
 		if shop_ui.visible: editor_ui.hide()
+	if _room_game() and (grid_screen.visible or show_gallery): editor_ui.hide()
 	_sync_clearance_targets()
 	_refresh_floor_ui()
 	world.queue_redraw()
@@ -1122,6 +1131,9 @@ func _belt_target_at(at: Vector2, object: Dictionary) -> Dictionary:
 	return ground_target
 
 func _pickup_allowed() -> bool:
+	# A palette good is picked up while it can be bought (#90).
+	if gesture_item.has("tile_price"): return true
+	if gesture_item.has("price"): return not gesture_item.get("short", false) and not gesture_item.get("placed", false)
 	return not gesture_item.is_empty() and gesture_item.get("available",true) and (int(gesture_item.get("count",0))>0 or gesture_item.get("assigned",false))
 
 func _begin_inventory_pickup() -> void:
@@ -1166,7 +1178,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	gesture_grab_offset = Vector2.ZERO
 	gesture_kind = "pan"
 	gesture_started_in_tray = false
-	if session.snapshot().get("mode", "live") == "live":
+	var room_build := _room_game()
+	if room_build and not _painting_floor():
+		# Cash, the jar and tea requests take taps first in a guest room too.
+		tap_tip = world.tip_target_at(_world_position(local))
+		if not tap_tip.is_empty():
+			tap_object = ""
+			get_viewport().set_input_as_handled()
+			return
+	if session.snapshot().get("mode", "live") == "live" and not room_build:
 		if not armed_item.is_empty() and armed_item.get("kind")=="chef":
 			gesture_kind="inventory";gesture_item=armed_item.duplicate(true);gesture_object=str(armed_item.id) if armed_item.get("assigned",false) else ""
 		else:
@@ -1174,11 +1194,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			tap_tip = world.tip_target_at(_world_position(local))
 			var hit := _object_at(local)
 			tap_object = "" if not tap_tip.is_empty() else str(hit.id) if hit.get("kind") in ["chef","trash","landmark"] else ""
-	if session.snapshot().get("mode", "live") == "edit":
+	if session.snapshot().get("mode", "live") == "edit" or room_build:
 		var path_active: bool = not session.snapshot().editor.get("belt_path", []).is_empty()
 		if _painting_floor():
 			gesture_kind="floor_paint";tap_object="";_paint_floor_segment(local,local);get_viewport().set_input_as_handled();return
-		if armed_item.is_empty(): _arm_long_press(local)
+		# A guest room has no long press: tap a guest or piece first, then drag it (#90).
+		if armed_item.is_empty() and not room_build: _arm_long_press(local)
 		var hit := _object_at(local)
 		if armed_item.is_empty() and hit.get("kind") in ["trash","landmark"]:
 			tap_object = str(hit.id);get_viewport().set_input_as_handled();return
@@ -1262,8 +1283,11 @@ func _input(event: InputEvent) -> void:
 			elif gesture_kind == "pan" and not gesture_dragged and not tap_object.is_empty():
 				if not Expansion.patch(tap_object).is_empty(): _open_clearance(tap_object)
 				elif tap_object.begins_with("landmark-"): _open_landmark("Workshop" if tap_object.ends_with("workshop") else "Submarine")
-				elif session.snapshot().mode == "live": _open_recipes(tap_object)
-				else: _editor_command({"type": "editor_select", "id": tap_object})
+				elif session.snapshot().mode == "live" and not _room_game(): _open_recipes(tap_object)
+				else: _editor_command({"type": "editor_select", "id": _room_tap_target(tap_object)})
+			elif gesture_kind == "object" and not gesture_dragged and _room_game():
+				var next := _room_tap_target(gesture_object)
+				if next != gesture_object: _editor_command({"type": "editor_select", "id": next})
 			elif gesture_kind == "object" and gesture_dragged:
 				if _floor_drop(local):
 					var coordinate := _placement_cell_at(local)
@@ -1292,6 +1316,16 @@ func _input(event: InputEvent) -> void:
 		save_now()
 		_refresh()
 		get_viewport().set_input_as_handled()
+
+## A second tap on a selected seated guest selects their stool, so the stool
+## can be turned, moved or sold under them (#90).
+func _room_tap_target(identity: String) -> String:
+	if not _room_game(): return identity
+	var editor: Dictionary = session.snapshot().editor
+	if identity != str(editor.get("selected_id", "")): return identity
+	for guest in session.snapshot().customers:
+		if guest.id == identity and str(guest.get("seat_id", "")) != "" and guest.phase in ["waiting", "eating"]: return str(guest.seat_id)
+	return identity
 
 func _floor_drop(at: Vector2) -> bool:
 	if not world.hud_area().has_point(at) or at.y <= world.hud_area().position.y + 145 * editor_ui.unit:
@@ -1946,7 +1980,8 @@ func _painting_floor() -> bool:
 
 func _floor_select(id: String) -> void:
 	if save_blocked: return
-	var restore_focus:bool=get_viewport().gui_get_focus_owner() in editor_ui.cards
+	var focused:=get_viewport().gui_get_focus_owner()
+	var restore_focus:bool=focused is Button and focused in editor_ui.cards
 	_cancel_gesture()
 	var result := dispatch({"type":"floor_select","style_id":id})
 	if result.get("ok",false):

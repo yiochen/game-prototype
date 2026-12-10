@@ -64,13 +64,13 @@ func open_room_independence() -> void:
 	check(world(shown, keys[0]) == world(hidden, keys[0]) and world(shown, keys[1]) == world(hidden, keys[1]), "and every guest, plate and seat matches")
 	# Only the open room's events reach the screen; the others are kept for #88's bubbles.
 	check(int(shown.snapshot().rooms[keys[1]].events) > 0 and int(shown.snapshot().rooms[keys[0]].events) == 0, "the other room keeps its own events; the open room's go to the screen")
-	# Edit pauses only the room being edited.
+	# #90: a guest room has no Edit pause; the palette is out while it runs.
 	var before := totals(shown)
 	var open_world := world(shown, keys[0])
-	check(shown.command({"type": "set_mode", "mode": "edit"}).ok, "Edit opens in the open room")
+	check(shown.command({"type": "set_mode", "mode": "edit"}).ok, "the palette opens in the open room")
 	run_for(shown, 60.0)
 	var after := totals(shown)
-	check(world(shown, keys[0]) == open_world and after[keys[0]] == before[keys[0]], "the edited room is paused")
+	check(world(shown, keys[0]) != open_world, "the room keeps running with the palette out")
 	check(after[keys[1]] > before[keys[1]], "other rooms keep earning while one is edited (%d > %d)" % [after[keys[1]], before[keys[1]]])
 
 func build_demolish_enter() -> void:
@@ -123,7 +123,7 @@ func save_round_trip() -> void:
 	run_for(session, 90.0)
 	session.command({"type": "room_enter", "room": session.room_keys()[2]})
 	var data: Dictionary = JSON.parse_string(JSON.stringify(session.save_data()))
-	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 8, "the save version is 8")
+	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 9, "the save version is 9")
 	var copy := Session.new()
 	check(copy.restore(data), "a three-room game saves and loads")
 	check(copy.room_keys() == session.room_keys() and copy.open_room() == session.open_room(), "rooms and the open room survive")

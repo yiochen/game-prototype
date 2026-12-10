@@ -5,7 +5,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 8
+const SAVE_VERSION := 9
 const Doorway = preload("res://scripts/doorway.gd")
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const StaffBook = preload("res://scripts/staff_book.gd")
@@ -25,6 +25,7 @@ const Tea = preload("res://scripts/features/tea.gd")
 const Away = preload("res://scripts/features/away.gd")
 const Grid = preload("res://scripts/grid/grid.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
+const BuildPalette = preload("res://scripts/features/build_palette.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
@@ -204,7 +205,7 @@ func _transact(request: Dictionary, type: String) -> Dictionary:
 
 ## Slices a command may change, so a failed command restores them.
 static func _slices_written(type: String) -> Array:
-	if type.begins_with("floor_"): return ["floor_styles", "editor"]
+	if type.begins_with("floor_"): return ["floor_styles", "editor", "room"]
 	# Steering and advancing run every frame and never fail after a change.
 	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "floor_styles", "recipe_book", "shop", "away"]
 	if type in AWAY_COMMANDS: return ["away"]
@@ -255,6 +256,7 @@ static func _extract_slices(state: Dictionary, store: Store) -> void:
 	store.set_slice("core", state)
 
 func _command(request: Dictionary) -> Dictionary:
+	if str(request.get("type", "")).begins_with("floor_") and _builds_live() and request.type != "floor_refresh": return _room_floor(request)
 	if str(request.get("type", "")).begins_with("floor_"): return FloorBook.command(_configuration,_state,request)
 	if str(request.get("type", "")).begins_with("expedition_"):
 		var outcome := ExpeditionBook.command(_configuration,_state,request,_store)
@@ -281,6 +283,7 @@ func _command(request: Dictionary) -> Dictionary:
 		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
 		return {"ok": true, "changed": true}
 	if request.get("type") == "shop_purchase":
+		if _builds_live(): return {"ok": false, "reason": "no_shop"}
 		if _configuration.has("room") and _room_hides_inventory(str(_shop_offer_inventory(str(request.get("offer_id", ""))))): return {"ok": false, "reason": "fixed_loop"}
 		return ShopBook.command(_state, request)
 	if request.get("type") == "shop_seen": return ShopBook.seen(_state)
@@ -361,9 +364,9 @@ func _command(request: Dictionary) -> Dictionary:
 ## of falling further behind.
 func advance(elapsed: float, max_steps := 0) -> Array:
 	var events: Array = []
-	# Time away (an expedition, a closed app) freezes service. Edit pauses the
-	# room being edited: the whole restaurant in a legacy game, only the open
-	# room in a game of rooms.
+	# Time away (an expedition, a closed app) freezes service. Edit pauses a
+	# legacy restaurant; a game of rooms has no Edit mode (#90): its rooms keep
+	# running while you build.
 	if not is_finite(elapsed) or elapsed <= 0.0 or _state.is_empty() or Away.is_open(_state): return events
 	if _rooms.is_empty() and _state.get("mode", "live") == "edit": return events
 	var step := float(_configuration.service.step_seconds)
@@ -387,10 +390,8 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 		# room's results depend on which one is on screen. Rooms share nothing a
 		# step reads (sales only add to the shared cash), so each room runs its
 		# steps together: the same results as interleaving them, bound once.
-		var editing: bool = _state.get("mode", "live") == "edit"
 		var open := open_room()
 		for key in _room_keys:
-			if editing and key == open: continue
 			_bind_room(key)
 			var context: Dictionary = _rooms[key]
 			var local: Array = []
@@ -482,6 +483,10 @@ func snapshot() -> Dictionary:
 		"rooms": _rooms_view() if not _rooms.is_empty() else {},
 		"open_room": open_room(),
 	}
+	if _builds_live():
+		# A guest room shows its own painted floor and its build palette (#90).
+		result.floor_styles.painted = _state.room.get("painted", {}).duplicate(true)
+		result.palette = BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", "")))
 	var floor_offer := FloorBook.offer(_state)
 	if not floor_offer.is_empty(): result.shop.offers.push_front(floor_offer)
 	var jar_offer := Tips.upgrade_offer(_state)
@@ -731,7 +736,7 @@ func _valid_store(store: Store, config: Dictionary, state: Dictionary = {}, worl
 	if not view.get("recipe_book") is Dictionary or not view.get("editor") is Dictionary: return false
 	if not Chefs.valid(store, config) or not Chefs.matches(view, store) or not Chefs.valid_recipes(store, config, view.recipe_book) or not ExpeditionBook.shield_valid(store): return false
 	if not FloorBook.valid(config, view) or not view.editor.get("floor_brush", "") is String: return false
-	if view.editor.get("floor_brush", "") != "" and not view.editor.floor_brush in view.floor_styles.owned: return false
+	if view.editor.get("floor_brush", "") != "" and not view.editor.floor_brush in view.floor_styles.owned and not (config.has("room") and not BuildPalette.floor_style(view.editor.floor_brush).is_empty()): return false
 	if not ShopBook.valid(view) or not Expansion.valid(config, view) or not ExpeditionBook.valid(view): return false
 	if not Tips.valid(view) or not _valid_cash(view, config) or not WorkshopBook.valid(view) or not Away.valid(view) or not Grid.valid(view) or not GuestRoom.valid(view): return false
 	if not StaffBook.valid(config, view, store) or not RecipeBook.valid(config, view): return false
@@ -1093,6 +1098,48 @@ func _room_inlets() -> Dictionary:
 		_inlets_cache = {"for": _configuration.room, "all": GuestRoom.inlets(_configuration.room),
 			"market": GuestRoom.market_inlet(_configuration.room), "piped": GuestRoom.piped_inlet(_configuration.room)}
 	return _inlets_cache
+
+## Floor paint in a guest room (#90): every pattern is in the palette, and a
+## stroke pays each pattern's price for every tile it changes. A room keeps its
+## own painted tiles (`room.painted`). Belt tiles are skipped. A stroke that
+## runs out of cash stops there: the tiles before it stay painted.
+func _room_floor(request: Dictionary) -> Dictionary:
+	match request.get("type"):
+		"floor_select":
+			var id: Variant = request.get("style_id", "")
+			if not id is String or (id != "" and BuildPalette.floor_style(id).is_empty()): return {"ok": false, "reason": "unknown_style"}
+			if _state.editor.layer != "floor": return {"ok": false, "reason": "floor_required"}
+			if id == "": _state.editor.erase("floor_brush")
+			else: _state.editor.floor_brush = id
+			_state.editor.selected_id = ""
+			_state.editor.belt_path = []
+			return {"ok": true}
+		"floor_paint":
+			var brush := str(_state.editor.get("floor_brush", ""))
+			var style := BuildPalette.floor_style(brush)
+			if _state.editor.layer != "floor" or style.is_empty(): return {"ok": false, "reason": "brush_required"}
+			var cells: Variant = request.get("cells")
+			if not cells is Array or cells.size() > 4096: return {"ok": false, "reason": "invalid_cells"}
+			for at in cells:
+				if not at is Dictionary or not _valid_point(at, _configuration.floor) or int(at.y) < int(_configuration.floor.get("backdrop_rows", 0)): return {"ok": false, "reason": "invalid_cells"}
+			var painted: Dictionary = _state.room.get("painted", {})
+			var price := int(style.tile_price)
+			var spent := 0
+			var short := 0
+			for at in cells:
+				var cell := Vector2i(int(at.x), int(at.y))
+				var key := "%s,%s" % [cell.x, cell.y]
+				if painted.get(key, "cream") == brush or _room_fixture(_object_at(cell)): continue
+				if int(_state.coins) < price:
+					short = price - int(_state.coins)
+					break
+				_state.coins = int(_state.coins) - price
+				spent += price
+				if brush == "cream": painted.erase(key)
+				else: painted[key] = brush
+			_state.room.painted = painted
+			return {"ok": true, "changed": spent > 0 or brush == "cream", "spent": spent, "short": short}
+	return {"ok": false, "reason": "unknown_command"}
 
 ## The fixed loop and chutes of a guest room: part of the room, not goods.
 static func _room_fixture(object: Dictionary) -> bool:
@@ -1835,7 +1882,7 @@ func _try_reachable_exit(customer: Dictionary) -> bool:
 	# A blocked seat does not trap a visitor who can still reach the door.
 	# Decide only in Live: furniture edits may change routes while every visit
 	# phase, animation and clock remains frozen for the player's review.
-	if customer.phase != "walking" or _state.mode != "live":
+	if customer.phase != "walking" or not _live():
 		return false
 	if customer.meal_dish != null: return false
 	var route := _exit_route(customer)
@@ -2431,8 +2478,8 @@ func _initialize_editor_state(state: Dictionary) -> void:
 	state.editor.belt_path = []
 	state.inventory = definition.get("inventory", []).duplicate(true)
 	if _configuration.has("room"):
-		for entry in state.inventory:
-			if _room_hides_inventory(str(entry.id)): entry.count = 0
+		# A guest room has no inventory: its palette sells pieces as they are placed (#90).
+		for entry in state.inventory: entry.count = 0
 	state.next_object_id = 1
 	state.discarded_dishes = 0
 	for object in state.objects:
@@ -2575,6 +2622,8 @@ func _valid_editor_state(state: Dictionary, config: Dictionary, store: Store = n
 	for identity in known_stock:
 		if not inventory_ids.has(identity):
 			return false
+		# A game of rooms has no goods ledger: pieces are bought and sold (#90).
+		if config.has("room"): continue
 		var base := 0 if config.has("room") and _room_hides_inventory(identity) else int(known_stock[identity].count)
 		var expected := base + int(state.get("shop",{}).get("purchased",{}).get(identity,0))
 		var owned := 0
@@ -2603,8 +2652,16 @@ func _valid_editor_state(state: Dictionary, config: Dictionary, store: Store = n
 func _editor_fail(reason: String) -> Dictionary:
 	return {"ok": false, "reason": reason}
 
+## In a guest room (#90) building never needs a mode: `mode` only says whether
+## the palette is out, and every editor command works while the room runs.
+func _builds_live() -> bool:
+	return _configuration.has("room")
+
+func _live() -> bool:
+	return _state.get("mode", "live") == "live" or _builds_live()
+
 func _editor_command(request: Dictionary) -> Dictionary:
-	if _state.mode != "edit":
+	if _state.mode != "edit" and not _builds_live():
 		return _editor_fail("edit_required")
 	var type: String = str(request.get("type", ""))
 	match type:
@@ -2653,7 +2710,8 @@ func _editor_command(request: Dictionary) -> Dictionary:
 			if not identity is String: return _editor_fail("unknown_object")
 			var guest := _customer_by_id(identity)
 			if not guest.is_empty():
-				if _state.editor.layer != "people": return _editor_fail("people_required")
+				# A guest room selects any guest with a tap, then carries them (#90).
+				if _state.editor.layer != "people" and not _builds_live(): return _editor_fail("people_required")
 				if not _customer_rescuable(guest): return _editor_fail("seated_customer")
 				_state.editor.selected_id = identity
 				_state.editor.belt_path = []
@@ -2762,7 +2820,14 @@ func _editor_change(request: Dictionary) -> Dictionary:
 	var type: String = str(request.type)
 	var object: Dictionary = {}
 	var stock: Dictionary = {}
-	if type == "editor_place":
+	var price := 0
+	if type == "editor_place" and _builds_live():
+		# A guest room buys a piece as it is placed, from the build palette (#90).
+		stock = BuildPalette.good(str(request.get("inventory_id", ""))).duplicate(true)
+		var refused := BuildPalette.refusal(stock, int(_state.coins), _objects())
+		if not refused.is_empty(): return _editor_fail(refused)
+		price = int(stock.price)
+	elif type == "editor_place":
 		if not request.get("inventory_id") is String:
 			return _editor_fail("unknown_inventory")
 		stock = _inventory_item(request.inventory_id)
@@ -2812,7 +2877,11 @@ func _editor_change(request: Dictionary) -> Dictionary:
 				object.input_facing = request.get("facing", stock.facing)
 			elif stock.kind == "decor":
 				object.art_id = stock.art_id
-		stock.count -= 1
+		if _builds_live():
+			_state.coins = int(_state.coins) - price
+			# The tip jar's level and tips follow the jar that was bought (#61).
+			if stock.id == Tips.definition().jar.inventory_id: _state.tips.jar.bought = true
+		else: stock.count -= 1
 		object.x = int(request.x)
 		object.y = int(request.y)
 		if request.has("facing"):
@@ -2829,6 +2898,20 @@ func _editor_change(request: Dictionary) -> Dictionary:
 		if object.kind == "belt":
 			object.input_facing = object.facing
 			_state.editor.belt_path = [object.id]
+	elif _builds_live():
+		# Selling refunds everything spent (#90). The loop and chutes never sell.
+		var bought := BuildPalette.good_for(object)
+		if bought.is_empty() or _room_fixture(object):
+			_state = before
+			return _editor_fail("unknown_good")
+		price = int(bought.price)
+		_state.coins = int(_state.coins) + price
+		# A sold jar pays out what it held.
+		if bought.id == Tips.definition().jar.inventory_id:
+			price += int(_state.tips.jar.balance)
+			_state.coins = int(_state.coins) + int(_state.tips.jar.balance)
+			_state.tips.jar.balance = 0
+		_store.delete(_world, str(object.id))
 	else:
 		var inventory_id := _owned_stock_id(object)
 		stock = _inventory_item(inventory_id)
@@ -2895,7 +2978,9 @@ func _editor_change(request: Dictionary) -> Dictionary:
 		_state = before
 		_rebuild_access()
 		return _editor_fail("invalid_state")
-	return {"ok": true, "id": object.id}
+	var done := {"ok": true, "id": object.id}
+	if price > 0: done.cash = price if type == "editor_remove" else -price
+	return done
 
 func _initialize_customer_layout(customer: Dictionary) -> void:
 	customer.layout_pending = false
@@ -3003,7 +3088,7 @@ func _resolve_customer_overlaps(object: Dictionary) -> bool:
 	return true
 
 func _editor_customer_change(request: Dictionary) -> Dictionary:
-	if _state.editor.layer != "people": return _editor_fail("people_required")
+	if _state.editor.layer != "people" and not _builds_live(): return _editor_fail("people_required")
 	var customer := _customer_by_id(str(request.get("id", "")))
 	if request.type != "editor_move" or not _customer_rescuable(customer): return _editor_fail("seated_customer")
 	if not _valid_point(request, _configuration.floor): return _editor_fail("invalid_position")
@@ -3188,7 +3273,7 @@ func _valid_cash(state: Dictionary, config: Dictionary) -> bool:
 func _tip_command(request: Dictionary) -> Dictionary:
 	match request.type:
 		"tip_jar_upgrade":
-			if _state.mode != "edit": return {"ok": false, "reason": "edit_required"}
+			if _state.mode != "edit" and not _builds_live(): return {"ok": false, "reason": "edit_required"}
 			if not Tips.jar_owned(_state): return {"ok": false, "reason": "no_tip_jar"}
 			var level := int(_state.tips.jar.level)
 			if request.get("expected_level") != level: return {"ok": false, "reason": "stale_upgrade"}
@@ -3198,7 +3283,7 @@ func _tip_command(request: Dictionary) -> Dictionary:
 			_state.coins = int(_state.coins) - cost
 			_state.tips.jar.level = level + 1
 			return {"ok": true, "level": level + 1, "cost": cost, "capacity": Tips.capacity(level + 1)}
-	if _state.mode != "live": return {"ok": false, "reason": "live_required"}
+	if not _live(): return {"ok": false, "reason": "live_required"}
 	match request.type:
 		"tea_pour_open":
 			# Tapping the bubble dismisses it and stops its patience while the sheet is open.

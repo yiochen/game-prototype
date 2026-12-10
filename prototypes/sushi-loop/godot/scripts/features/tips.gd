@@ -72,6 +72,8 @@ static var _rolls := {}
 # ---------------------------------------------------------------- jar
 
 static func jar_owned(state: Dictionary) -> bool:
+	# A guest room buys its jar from the build palette (#90) and keeps that in its own tips.
+	if state.get("tips", {}).get("jar", {}).get("bought", false): return true
 	return int(state.get("shop", {}).get("purchased", {}).get(definition().jar.inventory_id, 0)) > 0
 
 static func jar_object(objects: Array) -> Dictionary:

@@ -594,8 +594,10 @@ func object_at(point: Vector2, pickup := false) -> Dictionary:
 		if identity in ["landmark-submarine","landmark-workshop"]: return {"id":identity,"kind":"landmark","destination":"Workshop" if identity.ends_with("workshop") else "Submarine"}
 		for guest in state.get("customers", []):
 			if guest.id != identity: continue
-			if state.get("mode") != "edit": return {}
-			if pickup or state.editor.layer == "people":
+			if state.get("mode") != "edit" and not _is_room(): return {}
+			# A guest room picks any guest with a tap (#90); a second tap on a
+			# seated guest moves to their stool (game.gd).
+			if pickup or state.editor.layer == "people" or _is_room():
 				var selected: Dictionary = guest.duplicate(true)
 				selected.kind = "customer"
 				return selected
@@ -605,8 +607,12 @@ func object_at(point: Vector2, pickup := false) -> Dictionary:
 		return {}
 	return {}
 
+## A guest room builds without Edit mode (#90): selections and ghosts always draw.
+func _building() -> bool:
+	return state.get("mode", "live") == "edit" or _is_room()
+
 func _editor_ground() -> void:
-	if state.get("mode", "live") != "edit" or editor_preview.has("lifted_id"): return
+	if not _building() or editor_preview.has("lifted_id"): return
 	for target: Dictionary in state.get("editor", {}).get("belt_targets", []):
 		if target.x < 0 or target.y < 0 or target.x >= Expansion.columns(state.floor) or target.y >= state.floor.rows: continue
 		var bounds := Rect2(cell_base(float(target.x), float(target.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell).grow(-3 * _native_screen_pixel_scale)
@@ -632,7 +638,7 @@ func _editor_ground() -> void:
 			draw_polyline(PackedVector2Array([point + across, point, point + down]), Color(Color("233d58"), editor_selection_alpha), thickness, true)
 
 func _customer_selection_overlay() -> void:
-	if state.get("mode") != "edit": return
+	if not _building(): return
 	for guest in state.get("customers", []):
 		if guest.id != state.get("editor", {}).get("selected_id", ""): continue
 		# Raised furniture may cover the floor marker behind a standing guest.
@@ -649,7 +655,7 @@ func _customer_selection_overlay() -> void:
 
 func _belt_target_overlay() -> void:
 	# Keep grid targets legible over the raised fronts of the real furniture.
-	if state.get("mode", "live") != "edit" or editor_preview.has("lifted_id") or state.get("editor", {}).get("belt_path", []).is_empty(): return
+	if not _building() or editor_preview.has("lifted_id") or state.get("editor", {}).get("belt_path", []).is_empty(): return
 	for target: Dictionary in state.editor.get("belt_targets", []):
 		if target.x < 0 or target.y < 0 or target.x >= Expansion.columns(state.floor) or target.y >= state.floor.rows: continue
 		var bounds := Rect2(cell_base(float(target.x), float(target.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell).grow(-3 * _native_screen_pixel_scale)
@@ -666,7 +672,7 @@ func _belt_target_overlay() -> void:
 			draw_polyline(PackedVector2Array([point + across, point, point + down]), INK, 2 * _native_screen_pixel_scale, true)
 
 func _editor_ghost() -> void:
-	if state.get("mode", "live") != "edit" or editor_preview.is_empty(): return
+	if not _building() or editor_preview.is_empty(): return
 	var base := cell_base(float(editor_preview.x), float(editor_preview.y))
 	var color := Color("66b87a") if editor_preview.get("valid", false) else Color("ce6254")
 	var footprint := Rect2(base - Vector2.ONE * cell * 0.5, Vector2.ONE * cell)
@@ -1005,7 +1011,7 @@ func customer_clip(customer: Dictionary) -> String:
 
 func customer_feedback(customer: Dictionary) -> Dictionary:
 	if customer.get("doorway", false): return {}
-	if customer.get("layout_pending", false) and state.get("mode") == "edit": return {}
+	if customer.get("layout_pending", false) and state.get("mode") == "edit" and not _is_room(): return {}
 	if customer.get("phase") == "standing" and customer.get("navigation_mode") != "wander":
 		return {"object": "bubble-puzzled", "clip": "idle" if reduced_motion or float(customer.get("standing_elapsed", 0)) >= 1.0 else "appear", "seconds": 0.0 if reduced_motion else float(customer.get("standing_elapsed", 0)), "timer": -1.0}
 	if customer.get("phase") == "entrance_wait":

@@ -81,11 +81,12 @@ func run() -> void:
 	check(app.edit_pill.visible and not app.edit.visible and app.edit_pill.size.y >= 44.0, "Edit is the shared HUD pill, 44 px tall")
 	# Edit has no People tab.
 	await tap(app.edit_pill)
-	check(app.session.snapshot().mode == "edit" and app.editing_pill.visible and not app.edit_pill.visible, "a touch on Edit enters Edit with the Editing cue")
+	# #90: a room has no Edit mode; the pill opens the build palette and becomes Hide.
+	check(app.session.snapshot().mode == "edit" and not app.editing_pill.visible and app.edit_pill.visible, "a touch on Build opens the palette")
 	app._layout()
 	await frames(5)
 	check(not app.editor_ui.layers["people"].visible, "Edit shows no People tab in a room")
-	check(app.session.snapshot().inventory.all(func(e): return e.kind != "belt"), "Edit offers no belts")
+	check(app.session.snapshot().palette.goods.all(func(e): return e.kind != "belt"), "the palette offers no belts")
 	# A save that will not open offers a fresh start; two touches erase it.
 	app._refresh()
 	var folder := "user://fresh-start-test"

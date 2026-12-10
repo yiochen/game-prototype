@@ -8,6 +8,7 @@ const FloorPattern = preload("res://scripts/floor_pattern.gd")
 const WoodSkin = preload("res://scripts/wood_skin.gd")
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
 const GameButton = preload("res://scripts/game_button.gd")
+const UiChip = preload("res://scripts/ui/ui_chip.gd")
 const WOOD_INK := Color("592c10")
 const TAB_CREAM := Color("fff1d3")
 signal recipes_requested(chef_id: String)
@@ -28,6 +29,11 @@ var path_targets: Array[Button] = []
 var customer_targets: Array[Button] = []
 var pickup_active := false
 var keyboard_navigation := false
+## A guest room (#90): this dock is its build palette. It stays in the tree so
+## a selected piece keeps Turn and Sell while the palette is hidden.
+var room_game := false
+var palette_open := false
+var _palette_signature := ""
 
 class NewChefDot extends Control:
 	func _draw() -> void:
@@ -43,6 +49,20 @@ func set_state(value: Dictionary, portrait: Rect2) -> void:
 	for button in layers.values(): button.show()
 	# A guest room has no chefs (#89), so no People tab.
 	if not value.get("room", {}).is_empty(): layers["people"].hide()
+	room_game = value.has("palette")
+	if not room_game: return
+	# No Edit mode in a guest room (#90): "edit" only means the palette is out.
+	palette_open = value.get("mode", "live") == "edit"
+	visible = true
+	for control in [live, shop]: control.hide()
+	category_rail.visible = palette_open
+	tray.visible = palette_open
+	if backdrop != null: backdrop.visible = palette_open
+	var signature := JSON.stringify([palette_open, value.get("editor", {}).get("layer"), value.palette, active_item])
+	if signature != _palette_signature:
+		_palette_signature = signature
+		_rebuild_cards()
+	refresh_layout()
 
 class PhotoFrame extends Control:
 	const PhotoArt = preload("res://scripts/recipe_art.gd")
@@ -191,6 +211,7 @@ func _layout_context() -> void:
 		context_bubble.accessibility_name = "Selected object actions"
 		rotate.accessibility_name = "Rotate selected object"
 		remove.accessibility_name = "Return selected object to inventory"
+		if room_game: _room_context()
 		return
 	context_bubble.show()
 	rotate.show()
@@ -302,6 +323,7 @@ func _layout_button_visual(button: Button, bounds: Rect2, font_size: float, icon
 		caption.position.y += 2*unit
 
 func inventory_items() -> Array:
+	if state.has("palette"): return state.palette.floors if state.get("editor",{}).get("layer")=="floor" else state.palette.goods
 	if state.get("editor",{}).get("layer")=="floor": return state.get("floor_styles",{}).get("entries",[])
 	return super.inventory_items()
 
@@ -317,6 +339,7 @@ func _rebuild_cards() -> void:
 		card.set_meta("entry",item)
 		card.button_pressed = active_item == str(item.id)
 		card.disabled = not item.get("available",true) or (int(item.get("count",0))<=0 and not item.get("assigned",false))
+		if item.has("price") or item.has("tile_price"): card.disabled = item.get("placed",false) or (item.get("short",false) and layer != "floor")
 		card.accessibility_description = "Unlimited painting. Swipe sideways to browse; tap to select a brush." if layer == "floor" else "Assigned. Inspect or drag upward to move." if item.get("assigned",false) else "%s available. Swipe sideways to browse; drag upward or select then tap a free floor tile." % int(item.get("count",0))
 		if layer == "people":
 			var photo := PhotoFrame.new()
@@ -346,6 +369,12 @@ func _rebuild_cards() -> void:
 		card.add_child(badge)
 		var stock := _label(str(int(item.get("count",0))) if layer == "layout" else "Placed" if item.get("assigned",false) else "Current" if layer == "floor" else "Ready")
 		card.add_child(stock)
+		if item.has("price") or item.has("tile_price"):
+			# The palette's price tag is the kit chip: red while short, "Placed" for a one-off.
+			var tag := UiChip.new()
+			card.add_child(tag)
+			card.set_meta("price_chip",tag)
+			card.accessibility_description = "%s. Drag onto the floor to buy and place it." % _price_text(item) if layer == "layout" else "%s a tile. Tap to paint with it." % _price_text(item)
 		card.set_meta("preview",preview)
 		card.set_meta("name_label",caption)
 		card.set_meta("stock_badge",badge)
@@ -481,8 +510,45 @@ func _layout_goods(layer: String) -> void:
 		if wood_font != null: stock.add_theme_font_override("font",wood_font)
 		UISkin.layout_caption(stock,Rect2(badge.position,badge.size) if layer == "layout" else Rect2(0,185*unit,width*unit,24*unit),maxi(1,int((24 if layer == "layout" else 19)*unit)))
 		stock.modulate.a = 0.7 if card.disabled and layer == "layout" else 1.0
+		if card.has_meta("price_chip"):
+			var item: Dictionary = card.get_meta("entry")
+			var tag: UiChip = card.get_meta("price_chip")
+			badge.hide(); stock.hide()
+			var k := unit*720.0/390.0
+			var placed: bool = item.get("placed",false)
+			tag.setup({"text": "Placed", "tone": "ok"} if placed else {"text": _price_text(item), "icon": "currency/cash", "tone": "short" if item.get("short",false) else ""}, k)
+			tag.position = Vector2((width*unit-tag.size.x)*0.5, (150 if layer == "floor" else 104)*unit)
+			tag.modulate.a = 1.0
 		card.focus_neighbor_left = cards[maxi(0,i-1)].get_path()
 		card.focus_neighbor_right = cards[mini(cards.size()-1,i+1)].get_path()
+
+## A selected piece shows Turn and Sell with its refund (#90); a guest shows neither.
+func _room_context() -> void:
+	var selected := str(state.get("editor", {}).get("selected_id", ""))
+	var piece := {}
+	for object in state.get("objects", []):
+		if str(object.id) == selected: piece = object
+	if piece.is_empty():
+		context_bubble.hide()
+		return
+	var refund := 0
+	for good in state.palette.goods:
+		if good.art_id == str(piece.get("art_id", "")) or (good.kind == "seat" and piece.kind == "seat") or good.id == str(piece.get("inventory_id", "")): refund = int(good.price)
+	rotate.text = "Turn"
+	remove.text = "Sell %s" % refund
+	rotate.accessibility_name = "Turn the selected piece"
+	remove.accessibility_name = "Sell the selected piece for %s coins" % refund
+	remove.accessibility_description = "Sells it back for everything it cost."
+	for button in [rotate, remove]: _refresh_button_visual(button)
+
+func _price_text(item: Dictionary) -> String:
+	var price := int(item.get("tile_price", item.get("price", 0)))
+	if item.has("tile_price"): return "Free" if price == 0 else "%s/tile" % price
+	return str(price)
+
+func occlusion_top() -> float:
+	if room_game and not palette_open: return area.end.y
+	return super.occlusion_top()
 
 func refresh_layout() -> void:
 	if not is_node_ready() or area.size.x<=0: return
@@ -534,6 +600,10 @@ func refresh_layout() -> void:
 		backdrop.size = Vector2(area.size.x,(header_height+goods_height+safe_height)*unit)
 		backdrop.queue_redraw()
 	_layout_context()
+	if room_game:
+		# A hidden palette leaves only the selection's Turn and Sell.
+		for control in [category_rail, tray, rail, backdrop]:
+			if control != null: control.visible = palette_open
 
 func _layout_people_actions(layer: String) -> void:
 	if applicants == null: return
@@ -564,6 +634,7 @@ func _layout_people_actions(layer: String) -> void:
 
 func _update_inventory_backing() -> void:
 	if inventory_backing == null or category_rail == null: return
+	inventory_backing.visible = not room_game or palette_open
 	inventory_backing.color = Color.TRANSPARENT
 	inventory_backing.position = category_rail.position
 	inventory_backing.size = Vector2(area.size.x,area.end.y-category_rail.position.y)

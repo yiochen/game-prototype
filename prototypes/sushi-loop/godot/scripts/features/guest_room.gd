@@ -26,7 +26,8 @@ static func content() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(PATH))
 
 static func initial() -> Dictionary:
-	return {"market_elapsed": 0.0, "piped": false, "piped_elapsed": 0.0, "drops": 0, "since_drop": null}
+	# `painted`: this room's floor tiles, "x,y" to a pattern id (#90).
+	return {"market_elapsed": 0.0, "piped": false, "piped_elapsed": 0.0, "drops": 0, "since_drop": null, "painted": {}}
 
 # ---------------------------------------------------------------- slots
 
@@ -182,7 +183,13 @@ static func valid(state: Dictionary) -> bool:
 	var drops: Variant = data.get("drops")
 	if not (drops is float or drops is int) or float(drops) < 0.0 or float(drops) != floorf(float(drops)): return false
 	var since: Variant = data.get("since_drop")
-	return since == null or ((since is float or since is int) and float(since) >= 0.0)
+	if not (since == null or ((since is float or since is int) and float(since) >= 0.0)): return false
+	var painted: Variant = data.get("painted")
+	if not painted is Dictionary: return false
+	for key in painted:
+		var parts: PackedStringArray = str(key).split(",")
+		if not key is String or parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() or not painted[key] is String: return false
+	return true
 
 static func normalize(state: Dictionary) -> void:
 	var data: Variant = state.get("room")
