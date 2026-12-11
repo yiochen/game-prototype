@@ -6,12 +6,8 @@ const MANIFEST := "res://assets/catalog/manifest.json"
 const DIRECTORY := "res://assets/catalog/"
 const MEAL_MANIFEST := "res://assets/recipe-variants/manifest.json"
 const MEAL_DIRECTORY := "res://assets/recipe-variants/"
-const CHEF_MANIFEST := "res://assets/chef-variants/manifest.json"
-const CHEF_DIRECTORY := "res://assets/chef-variants/"
 const FEEDBACK_MANIFEST := "res://assets/feedback-variants/manifest.json"
 const FEEDBACK_DIRECTORY := "res://assets/feedback-variants/"
-const EXPANSION_MANIFEST := "res://assets/expansion/manifest.json"
-const EXPANSION_DIRECTORY := "res://assets/expansion/"
 ## #61 cash piles, tip jar and tip feedback, baked by tools/bake_tip_art.gd.
 const TIPS_MANIFEST := "res://assets/tips/manifest.json"
 const TIPS_DIRECTORY := "res://assets/tips/"
@@ -60,7 +56,7 @@ func reload() -> void:
 	_registrations.clear()
 	_clips.clear()
 	texture_scale = 1.0
-	for directory in [DIRECTORY, MEAL_DIRECTORY, CHEF_DIRECTORY, FEEDBACK_DIRECTORY, EXPANSION_DIRECTORY, TIPS_DIRECTORY, ROOM_DIRECTORY]:
+	for directory in [DIRECTORY, MEAL_DIRECTORY, FEEDBACK_DIRECTORY, TIPS_DIRECTORY, ROOM_DIRECTORY]:
 		_load_pack(directory)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
 	if data is Dictionary:
@@ -70,13 +66,7 @@ func reload() -> void:
 	# Recipe-specific native clips extend the approved objects; base captures
 	# and registration remain untouched and separately hash-verifiable.
 	_merge_variants(MEAL_MANIFEST, MEAL_DIRECTORY)
-	_merge_variants(CHEF_MANIFEST, CHEF_DIRECTORY)
 	_merge_variants(FEEDBACK_MANIFEST, FEEDBACK_DIRECTORY)
-	var expansion: Variant = JSON.parse_string(FileAccess.get_file_as_string(EXPANSION_MANIFEST))
-	if expansion is Dictionary:
-		for identity in expansion.get("objects",{}):
-			if not objects.has(identity): objects[identity] = expansion.objects[identity].duplicate(true)
-	_merge_variants(EXPANSION_MANIFEST,EXPANSION_DIRECTORY)
 	var tips: Variant = JSON.parse_string(FileAccess.get_file_as_string(TIPS_MANIFEST))
 	if tips is Dictionary:
 		for identity in tips.get("objects", {}):

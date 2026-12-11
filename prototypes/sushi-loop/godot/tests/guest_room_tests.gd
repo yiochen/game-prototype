@@ -20,7 +20,7 @@ func estimate(game: GameSession, seconds: float) -> int:
 	return Away.credit_for(float(job.rate), seconds)
 
 func room_session(config := {}) -> Session:
-	return Session.new_room_session(7, config)
+	return Session.new_session(7, config)
 
 func run() -> void:
 	room_data()
@@ -61,7 +61,7 @@ func layout() -> void:
 	check(loop.all(func(o): return not str(o.next_id).is_empty()), "the loop is closed")
 	var w_end := session._object_by_id("hatch-W2-0")
 	check(not w_end.is_empty() and str(w_end.next_id).is_empty(), "a chute's last tile merges rather than links")
-	var north := Session.new_room_session(7, {"room": {"hatches": ["N3in", "W3in"]}})
+	var north := Session.new_session(7, {"room": {"hatches": ["N3in", "W3in"]}})
 	check(north._object_by_id("hatch-N3-0").next_id == "hatch-N3-1", "a two-tile chute links along itself")
 	for seat in session._objects().filter(func(o): return o.kind == "seat"):
 		check(not session._access_paths.get(seat.id, []).is_empty(), "%s is reachable from the door" % seat.id)
@@ -179,9 +179,9 @@ func commands_and_locks() -> void:
 	check(session.command({"type": "room_cheat_pipe"}).ok and not session._state.room.piped, "Pipe plates in turns the pipe off")
 	var snap := session.snapshot()
 	check(snap.room.inlets.size() == 2 and snap.room.door.wall == "S", "the snapshot carries the room's door and inlets")
-	check(snap.shop.offers.all(func(o): return o.get("inventory_id") != "belt-tile"), "Shop sells no belts in a room")
-	check(snap.inventory.all(func(e): return e.kind != "belt"), "inventory holds no belts in a room")
-	check(not session.command({"type": "staff_place", "inventory_id": "chef-1", "x": 3, "y": 4}).ok, "chefs cannot be placed in a room")
+	check(not snap.has("shop") and not snap.has("inventory") and not snap.has("staff"), "there is no Shop, inventory or staff")
+	check(snap.palette.goods.all(func(g): return g.kind != "belt"), "the palette sells no belts")
+	check(not session.command({"type": "staff_place", "inventory_id": "chef-1", "x": 3, "y": 4}).ok, "there are no chefs to place")
 	check(session.command({"type": "set_mode", "mode": "edit"}).ok, "Edit opens")
 	var moved := session.command({"type": "editor_move", "id": "loop-0", "x": 0, "y": 3})
 	check(not moved.ok and moved.reason == "fixed_loop", "the loop cannot be moved: %s" % moved)
@@ -243,7 +243,7 @@ func street_walk() -> void:
 		waits += busy._customers().filter(func(c): return c.get("street_walk", {}).get("held", false)).size()
 	check(clashes == 0, "guests outside the door never overlap in 5 minutes: %d frames" % clashes)
 	check(waits > 0, "guests do wait their turn at the door")
-	var west := Session.new_room_session(7, {"room": {"door": "W5"}})
+	var west := Session.new_session(7, {"room": {"door": "W5"}})
 	check(GuestRoom.outward(west._configuration.room) == Vector2.LEFT, "a west door walks guests out to the west")
 	check(not GuestRoom.street_walks({"door": "N3"}), "a north door has no street walk")
 

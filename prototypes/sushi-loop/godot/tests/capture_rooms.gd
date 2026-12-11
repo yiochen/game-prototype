@@ -32,7 +32,7 @@ func run() -> void:
 	app.save_blocked = false
 	if app.recovery != null: app.recovery.queue_free(); app.recovery = null
 	if app.performance_overlay != null: app.performance_overlay.hide()
-	app.session = Session.new_room_session(87)
+	app.session = Session.new_session(87)
 	Rooms.build(app.session, 3, true)
 	for i in 1440: app.session.advance(0.25)
 	app.session.command({"type": "room_cheat_fill_notes", "room": "1,3"})

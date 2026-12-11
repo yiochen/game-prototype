@@ -23,14 +23,15 @@ func _run() -> void:
 	var world = World.new()
 	root.add_child(world)
 	world.size = Vector2(720, 1280)
-	world.state = Session.new_session(41).snapshot()
+	var room = Session.new_session(41)
+	room.command({"type": "room_enter", "room": "2,3"})
+	world.state = room.snapshot()
 	world.state.customers = []
 	world.state.mode = "edit"
 	world.update_layout()
 	_test_mask_frames_and_cache()
 	_test_extrusion_and_rotation(world)
 	_test_painter_order_and_blockers(world)
-	_test_attachments(world)
 	_test_camera_and_clips(world)
 	world.queue_free()
 	await _frames()
@@ -172,18 +173,13 @@ func _test_mask_frames_and_cache() -> void:
 	_expect(art.alpha_masks.is_empty(), "Catalog reload cannot retain stale hit masks")
 
 func _test_extrusion_and_rotation(world) -> void:
-	var chef := _object(Session.new_session(41).snapshot(), "chef-1").duplicate(true)
-	chef.merge({"x": 3, "y": 5, "facing": "south", "visual_phase": "idle"}, true)
-	_fixture(world, [chef])
 	var base: Vector2 = world.cell_base(3, 5)
-	var head := _point(world, "chef-1", "chef-lena", base.y - world.cell * 0.5)
-	_expect(head.is_finite() and world.object_at(head).get("id") == "chef-1", "An opaque chef hat above its ground tile selects the chef under the visible pixels")
-	_expect(head.is_finite() and floori((head.y - world.floor_origin.y) / world.cell) < 5, "The chef probe really lies in a different screen tile from its ground anchor")
-	probes.chef_hat = str(head)
 	var plant := {"id": "plant", "kind": "decor", "art_id": "plant-angular", "x": 3, "y": 5, "facing": "east"}
 	_fixture(world, [plant])
 	var leaf := _point(world, "plant", "plant-angular", base.y - world.cell * 0.5)
 	_expect(leaf.is_finite() and world.object_at(leaf).get("id") == "plant", "A leaf above a plant's ground cell selects its actual owner")
+	_expect(leaf.is_finite() and floori((leaf.y - world.floor_origin.y) / world.cell) < 5, "The leaf probe really lies in a different screen tile from its ground anchor")
+	probes.plant_leaf = str(leaf)
 	var east := _record(world, "plant", "plant-angular")
 	world.state.objects[0].facing = "west"
 	var west := _record(world, "plant", "plant-angular")
@@ -209,14 +205,13 @@ func _test_extrusion_and_rotation(world) -> void:
 
 func _test_painter_order_and_blockers(world) -> void:
 	var seat := {"id": "back-seat", "kind": "seat", "x": 3, "y": 5, "facing": "south"}
-	var chef := _object(Session.new_session(41).snapshot(), "chef-1").duplicate(true)
-	chef.merge({"x": 3, "y": 6, "facing": "south", "visual_phase": "idle"}, true)
-	_fixture(world, [chef, seat]) # Intentionally reverse state order.
+	var barrel := {"id": "front-barrel", "kind": "decor", "art_id": "barrel-wood", "x": 3, "y": 6, "facing": "south"}
+	_fixture(world, [barrel, seat]) # Intentionally reverse state order.
 	var back := _record(world, "back-seat", "stool-wood")
-	var front := _record(world, "chef-1", "chef-lena")
+	var front := _record(world, "front-barrel", "barrel-wood")
 	var opaque := _overlap(world, back, front, true)
 	var clear := _overlap(world, back, front, false)
-	_expect(opaque.is_finite() and world.object_at(opaque).get("id") == "chef-1", "Painter-depth order selects the front chef over an opaque overlapping stool regardless of state order")
+	_expect(opaque.is_finite() and world.object_at(opaque).get("id") == "front-barrel", "Painter-depth order selects the front barrel over an opaque overlapping stool regardless of state order")
 	_expect(clear.is_finite() and world.object_at(clear).get("id") == "back-seat", "Transparent pixels of a front sprite fall through to the visible owned object behind it")
 	probes.overlap_front = str(opaque)
 	probes.overlap_transparent = str(clear)
@@ -225,32 +220,9 @@ func _test_painter_order_and_blockers(world) -> void:
 	back = _record(world, "back-seat", "stool-wood")
 	front = _record(world, "visitor", "customer-rosa")
 	opaque = _overlap(world, back, front, true)
-	_expect(opaque.is_finite() and world.object_at(opaque).is_empty(), "An opaque noneditable customer's body blocks the stool hidden behind it")
+	_expect(opaque.is_finite() and world.object_at(opaque).get("id") == "visitor", "An opaque guest's body picks the guest (#90), not the stool hidden behind it")
 	probes.guest_blocker = str(opaque)
 	_expect(not world.sprite_hits().any(func(record):return str(record.art_id).begins_with("wall-")), "The approved edge-to-edge room has no perimeter wall intercepting scene selection")
-
-func _test_attachments(world) -> void:
-	var chef := _object(Session.new_session(41).snapshot(), "chef-1").duplicate(true)
-	chef.merge({"x": 3, "y": 5, "facing": "north", "visual_phase": "idle"}, true)
-	_fixture(world, [chef])
-	for art_id in ["chef-blackboard", "dish-salmon"]:
-		var point := _point(world, "chef-1", art_id)
-		_expect(point.is_finite() and world.object_at(point).get("id") == "chef-1", "The chef's %s attachment selects its owning chef" % art_id)
-		probes[art_id] = str(point)
-	var belt := {"id": "belt", "kind": "belt", "x": 3, "y": 5, "facing": "east", "travel_progress": 0.0, "dish": {"recipe_id": "salmon_nigiri"}}
-	var next := {"id": "next-belt", "kind": "belt", "x": 4, "y": 5, "facing": "east", "travel_progress": 0.0, "dish": null}
-	_fixture(world, [belt, next])
-	var before := _record(world, "belt", "dish-salmon")
-	var dish := _point(world, "belt", "dish-salmon")
-	_expect(dish.is_finite() and world.object_at(dish).get("id") == "belt", "A plate resting on the belt selects the owning conveyor")
-	world.state.objects[0].travel_progress = 0.75
-	world.state.elapsed = 0.45
-	var after := _record(world, "belt", "dish-salmon")
-	var moving := _point(world, "belt", "dish-salmon")
-	_expect(after.rect.position.is_equal_approx(before.rect.position + Vector2.RIGHT * world.cell * 0.75) and moving.is_finite() and world.object_at(moving).get("id") == "belt", "A plate between neighboring modules follows its moving registered position while retaining its original belt owner")
-	probes.moving_dish = str(moving)
-	var belt_frame := _record(world, "belt", "belt-start-e")
-	_expect(belt_frame.frame > 0, "Animated conveyor hit records track the current rendered belt frame")
 
 func _test_camera_and_clips(world) -> void:
 	var plant := {"id": "plant", "kind": "decor", "art_id": "plant-angular", "x": 3, "y": 5, "facing": "east"}
@@ -264,32 +236,29 @@ func _test_camera_and_clips(world) -> void:
 	var narrow := _point(world, "plant")
 	_expect(narrow.is_finite() and world.object_at(narrow).get("id") == "plant", "Landscape resizing rebuilds the sprite's registered hit rectangle at the new tile pitch")
 	_expect(world.object_at(Vector2(world.portrait.position.x - 1, narrow.y)).is_empty() and world.object_at(Vector2(world.portrait.end.x + 1, narrow.y)).is_empty() and world.object_at(Vector2(-1, narrow.y)).is_empty(), "Letterbox and Control bounds cannot select extruded off-portrait sprite pixels")
-	world.show_gallery = true
-	_expect(world.object_at(narrow).is_empty() and world.sprite_hits().is_empty(), "Gallery display disables restaurant ownership picking")
-	world.show_gallery = false
 
 func _test_app_gestures() -> void:
 	var app = APP.instantiate()
 	app.simulation_enabled = false
 	root.add_child(app)
 	await _frames()
-	app.session = Session.new_session(41)
+	app.session = Session.new_session(41, {"starting_coins": 5000})
+	app.session.command({"type": "room_enter", "room": "2,3"})
+	app.grid_screen.hide(); app.world.visible = true
 	app._editor_command({"type": "set_mode", "mode": "edit"})
-	var moved: Dictionary = app._editor_command({"type": "editor_move", "id": "chef-1", "x": 1, "y": 3})
-	_expect(moved.get("ok", false), "The head-drag regression uses a legal public editor move, not synthetic controller state")
+	var placed: Dictionary = app._editor_command({"type": "editor_place", "inventory_id": "plant-angular", "x": 2, "y": 4})
+	_expect(placed.get("ok", false), "The leaf-drag regression buys a plant through the public palette: %s" % placed)
+	var plant_id := ""
+	for object in app.session.snapshot().objects:
+		if object.get("inventory_id") == "plant-angular" and int(object.x) == 2 and int(object.y) == 4: plant_id = str(object.id)
 	app._editor_command({"type": "editor_select", "id": null})
 	app._refresh()
 	app._layout()
 	await _frames()
-	# Keep the hat visible above its below-object tools in tall and short windows.
-	var camera_y: float = maxf(0.0, (app.world.floor_origin.y + 3.5 * app.world.cell - 360.0) / app.world.cell)
-	app.session.command({"type": "set_camera", "x": 0.0, "y": camera_y})
-	app._refresh()
-	await _frames()
-	var ground: Vector2 = app.world.cell_base(1, 3)
-	var head := _point(app.world, "chef-1", "chef-lena", ground.y - app.world.cell * 0.5, app)
-	_expect(head.is_finite() and app._object_at(head).get("id") == "chef-1", "The actual app controller delegates a visible raised hat to renderer picking")
-	if not head.is_finite():
+	var ground: Vector2 = app.world.cell_base(2, 4)
+	var leaf := _point(app.world, plant_id, "plant-angular", ground.y - app.world.cell * 0.5, app)
+	_expect(leaf.is_finite() and app._object_at(leaf).get("id") == plant_id, "The actual app controller delegates a visible raised leaf to renderer picking")
+	if not leaf.is_finite():
 		app.queue_free()
 		await _frames()
 		return
@@ -297,49 +266,39 @@ func _test_app_gestures() -> void:
 	var saved_scale: Vector2 = app.world.scale
 	app.world.position += Vector2(7, 11)
 	app.world.scale = Vector2(0.85, 0.9)
-	var transformed: Vector2 = app.get_global_transform().affine_inverse() * app.world.get_global_transform() * head
-	_expect(app._object_at(transformed).get("id") == "chef-1", "Root-to-world conversion honors the actual translated and scaled CanvasItem transform")
+	var transformed: Vector2 = app.get_global_transform().affine_inverse() * app.world.get_global_transform() * leaf
+	_expect(app._object_at(transformed).get("id") == plant_id, "Root-to-world conversion honors the actual translated and scaled CanvasItem transform")
 	app.world.position = saved_position
 	app.world.scale = saved_scale
-	await _touch(app, head, true)
-	await _drag(app, head, head - Vector2(app.world.cell, 0))
-	await _touch(app, head - Vector2(app.world.cell, 0), false)
-	_expect(int(_object(app.session.snapshot(), "chef-1").x) == 1 and str(app.session.snapshot().editor.selected_id).is_empty() and float(app.session.snapshot().camera.x) > 0, "The first drag on a visible unselected hat still pans without selecting or moving the chef")
-	app.session.command({"type": "set_camera", "x": 0.0, "y": camera_y})
-	app._refresh()
-	await _frames()
-	head = _point(app.world, "chef-1", "chef-lena", ground.y - app.world.cell * 0.5, app)
-	await _capture(app, "01-hat-before-selection")
-	await _touch(app, head, true)
-	await _touch(app, head, false)
-	await _capture(app, "02-hat-selected")
-	_expect(app.session.snapshot().editor.selected_id == "chef-1", "A short tap on the same visible hat selects the actual chef")
-	# Selection places context controls from the current camera. Pick exposed
-	# hat ink again so this gesture does not hit a newly visible native control.
-	head = _point(app.world, "chef-1", "chef-lena", ground.y - app.world.cell * 0.5, app)
-	var finish: Vector2 = head + Vector2(app.world.cell, 0)
-	await _touch(app, head, true)
-	_expect(app.gesture_kind == "object" and app.gesture_grab_offset.y < -0.5, "Beginning a selected head drag captures its above-ground grab offset in tile units")
-	await _drag(app, head, finish)
-	await _capture(app, "03-hat-drag-preview")
-	_expect(app.world.editor_preview.get("x") == 2 and app.world.editor_preview.get("y") == 3 and app.world.editor_preview.get("valid", false), "The head-drag preview moves the ground root by one tile without snapping it to the pointer's upper tile")
+	await _capture(app, "01-leaf-before-selection")
+	await _touch(app, leaf, true)
+	await _touch(app, leaf, false)
+	await _capture(app, "02-leaf-selected")
+	_expect(app.session.snapshot().editor.selected_id == plant_id, "A short tap on the visible leaf selects the actual plant")
+	leaf = _point(app.world, plant_id, "plant-angular", ground.y - app.world.cell * 0.5, app)
+	var finish: Vector2 = leaf + Vector2(app.world.cell, 0)
+	await _touch(app, leaf, true)
+	_expect(app.gesture_kind == "object" and app.gesture_grab_offset.y < -0.5, "Beginning a selected leaf drag captures its above-ground grab offset in tile units")
+	await _drag(app, leaf, finish)
+	await _capture(app, "03-leaf-drag-preview")
+	_expect(app.world.editor_preview.get("x") == 3 and app.world.editor_preview.get("y") == 4 and app.world.editor_preview.get("valid", false), "The leaf-drag preview moves the ground root by one tile without snapping it to the pointer's upper tile")
 	await _touch(app, finish, false)
-	await _capture(app, "04-hat-moved-one-tile")
-	var chef := _object(app.session.snapshot(), "chef-1")
-	_expect(int(chef.x) == 2 and int(chef.y) == 3 and app.session.snapshot().editor.selected_id == "chef-1" and app.gesture_grab_offset.is_zero_approx(), "Releasing the head drag commits exactly one ground tile and clears the gesture offset")
+	await _capture(app, "04-leaf-moved-one-tile")
+	var plant := _object(app.session.snapshot(), plant_id)
+	_expect(int(plant.x) == 3 and int(plant.y) == 4 and app.session.snapshot().editor.selected_id == plant_id and app.gesture_grab_offset.is_zero_approx(), "Releasing the leaf drag commits exactly one ground tile and clears the gesture offset")
 	var snapshot: Dictionary = app.session.save_data()
 	var beige: Vector2 = app.editor_ui.inventory_backing.get_global_rect().end - Vector2(3, 80) * app.editor_ui.unit
 	await _touch(app, beige, true)
 	await _drag(app, beige, beige + Vector2(app.world.cell, 0))
 	await _touch(app, beige + Vector2(app.world.cell, 0), false)
-	_expect(app.session.save_data() == snapshot and app.pointer == -1 and app.armed_item.is_empty(), "The cream inventory backdrop retains native input ownership and cannot pick or drag sprites behind it")
-	var empty: Vector2 = app.world.cell_base(5, 3)
+	_expect(app.session.save_data() == snapshot and app.pointer == -1 and app.armed_item.is_empty(), "The cream palette backdrop retains native input ownership and cannot pick or drag sprites behind it")
+	var empty: Vector2 = app.world.cell_base(6, 3)
 	_expect(app.world.object_at(empty).is_empty(), "The deselection probe lands on an actually empty rendered floor pixel")
 	await _touch(app, empty, true)
 	await _touch(app, empty, false)
 	_expect(str(app.session.snapshot().editor.selected_id).is_empty(), "An empty floor tap deselects rather than selecting an object's invisible ground rectangle")
-	probes.native_hat_source = str(head)
-	probes.native_hat_destination = str(finish)
+	probes.native_leaf_source = str(leaf)
+	probes.native_leaf_destination = str(finish)
 	probes.native_canvas_size = str(app.size)
 	app.queue_free()
 	await _frames()

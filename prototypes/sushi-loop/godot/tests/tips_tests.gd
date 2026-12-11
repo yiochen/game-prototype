@@ -4,6 +4,7 @@ extends SceneTree
 ## plus the session's tip decision for exact routing cases.
 const Session = preload("res://scripts/session.gd")
 const Tips = preload("res://scripts/features/tips.gd")
+const BuildPalette = preload("res://scripts/features/build_palette.gd")
 var count := 0
 var failures: Array[String] = []
 
@@ -30,12 +31,18 @@ func decide(s, customer: Dictionary) -> Dictionary:
 	s._pending_events.clear()
 	return events[0] if not events.is_empty() else {}
 
-func buy_and_place_jar(s, x: int, y: int) -> bool:
-	s.command({"type": "set_mode", "mode": "edit"})
-	var bought: bool = s.command({"type": "shop_purchase", "offer_id": "tip-jar", "expected_sequence": s.snapshot().shop.purchase_sequence}).get("ok", false)
-	var placed: bool = s.command({"type": "editor_place", "inventory_id": "tip-jar", "x": x, "y": y}).get("ok", false)
-	s.command({"type": "set_mode", "mode": "live"})
-	return bought and placed
+## Buys a good from the palette onto the first free floor tile (#90).
+func place_good(s, id: String) -> Dictionary:
+	var scene: Dictionary = s.snapshot()
+	for y in range(int(scene.floor.rows) - 1, -1, -1):
+		for x in range(int(scene.floor.columns)):
+			var result: Dictionary = s.command({"type": "editor_place", "inventory_id": id, "x": x, "y": y})
+			if result.get("ok", false): return result
+	return {}
+
+func buy_and_place_jar(s) -> bool:
+	var coins: int = s.snapshot().coins
+	return not place_good(s, "tip-jar").is_empty() and s.snapshot().coins == coins - int(BuildPalette.good("tip-jar").price) and s.snapshot().tips.jar.placed
 
 func fill_around(s, center: Vector2i) -> void:
 	for cell in Tips.around(center):
@@ -77,7 +84,7 @@ func run() -> void:
 	fill_around(s, center)
 	var piles: int = s.snapshot().tips.cash.size()
 	check(decide(s, guest(s, seat, 48, {"request_eaten": true})).get("destination") == "lost" and s.snapshot().tips.cash.size() == piles, "no tile and no jar: the tip is not kept")
-	check(buy_and_place_jar(s, 0, 12), "the tip jar is bought and placed")
+	check(buy_and_place_jar(s), "the tip jar is bought and placed from the palette")
 	coins = s.snapshot().coins
 	var deposit := decide(s, guest(s, seat, 48, {"request_eaten": true}))
 	check(deposit.get("destination") == "jar" and deposit.accepted == 5 and s.snapshot().tips.jar.balance == 5, "no tile: the whole tip goes to the placed jar")
@@ -110,23 +117,21 @@ func run() -> void:
 			if spot.x < 0 and s._cash_cell_open(Vector2i(x, y)): spot = Vector2i(x, y)
 	s._state.tips.cash.append({"x": spot.x, "y": spot.y, "amount": 7})
 	coins = s.snapshot().coins
-	s.command({"type": "set_mode", "mode": "edit"})
 	var placed: Dictionary = s.command({"type": "editor_place", "inventory_id": "plant-angular", "x": spot.x, "y": spot.y})
-	check(placed.ok and placed.get("cash_collected", []).size() == 1 and s.snapshot().coins == coins + 7, "placing furniture on cash collects it first")
+	check(placed.ok and placed.get("cash_collected", []).size() == 1 and s.snapshot().coins == coins + 7 - int(BuildPalette.good("plant-angular").price), "placing furniture on cash collects it first")
 	check(s.snapshot().tips.cash.all(func(p): return Vector2i(int(p.x), int(p.y)) != spot), "no pile remains under furniture")
 
-	# Moving and storing the jar keeps its money and level.
+	# Upgrades raise capacity; selling the jar pays its price and its balance (#90).
 	s._state.tips.jar.balance = 40
 	check(s.command({"type": "tip_jar_upgrade", "expected_level": 0}).ok and s.snapshot().tips.jar.level == 1 and s.snapshot().tips.jar.capacity == Tips.capacity(1), "an upgrade raises capacity")
 	check(not s.command({"type": "tip_jar_upgrade", "expected_level": 0}).ok, "a replayed upgrade is rejected")
 	var jar_id: String = s.snapshot().tips.jar.id
-	check(s.command({"type": "editor_remove", "id": jar_id}).ok and not s.snapshot().tips.jar.placed and s.snapshot().tips.jar.balance == 40, "storing the jar keeps its balance")
-	s.command({"type": "set_mode", "mode": "live"})
+	coins = s.snapshot().coins
+	check(s.command({"type": "editor_remove", "id": jar_id}).ok and not s.snapshot().tips.jar.placed and s.snapshot().tips.jar.balance == 0 and s.snapshot().coins == coins + 40 + int(BuildPalette.good("tip-jar").price), "selling the jar pays its price and its balance")
 	fill_around(s, center)
-	check(decide(s, guest(s, seat, 48, {"request_eaten": true})).get("destination") == "lost" and s.snapshot().tips.jar.balance == 40, "an unplaced jar receives nothing")
-	s.command({"type": "set_mode", "mode": "edit"})
-	check(s.command({"type": "editor_place", "inventory_id": "tip-jar", "x": 0, "y": 12}).ok and s.snapshot().tips.jar.balance == 40 and s.snapshot().tips.jar.level == 1, "placing it again keeps balance and level")
-	s.command({"type": "set_mode", "mode": "live"})
+	check(decide(s, guest(s, seat, 48, {"request_eaten": true})).get("destination") == "lost", "a sold jar receives nothing")
+	check(buy_and_place_jar(s), "the jar can be bought again")
+	s._state.tips.jar.balance = 40
 
 	# Tea.
 	check(not s.command({"type": "tea_pour_open", "customer_id": "nobody"}).ok, "tea needs a request")
@@ -138,19 +143,6 @@ func run() -> void:
 		var before: int = copy.snapshot().coins
 		var again: Dictionary = copy.command({"type": "collect_jar"})
 		check(again.ok and copy.snapshot().coins == before + 40, "reopened jar money is collected once")
-
-	# A save from before tips loads with an empty slice and the jar in stock.
-	var old: Dictionary = Session.new_session(9).save_data()
-	old.engine.slices.erase("tips")
-	old.engine.slices.shop.version = 1
-	old.engine.slices.shop.data.stock.erase("tip-jar")
-	old.engine.slices.shop.data.purchased.erase("tip-jar")
-	old.engine.slices.inventory.version = 1
-	old.engine.slices.inventory.data = old.engine.slices.inventory.data.filter(func(e): return e.id != "tip-jar")
-	var upgraded = Session.new()
-	check(upgraded.restore(JSON.parse_string(JSON.stringify(old))), "a save from before tips still opens")
-	if upgraded.get("_state").has("tips"):
-		check(upgraded.snapshot().tips.cash.is_empty() and upgraded.snapshot().shop.offers.any(func(o): return o.id == "tip-jar" and o.remaining == 1), "it gains an empty jar slice and the jar offer")
 
 	# Corrupt tip state is rejected.
 	var flat: Dictionary = Session.flat_view(s.save_data())

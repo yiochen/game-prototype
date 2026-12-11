@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151b3c">
+<title>Sushi Loop · #90 Build palette preview</title>
+<link rel="stylesheet" href="../ui-kit/ui-kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="review-bar" role="toolbar" aria-label="Review options">
+  <b>#90 Build palette</b>
+  <button type="button" id="rich">Cash $2,000</button>
+  <button type="button" id="poor">Cash $60</button>
+  <button type="button" id="guest">Guest arrives</button>
+  <button type="button" id="reset">Reset room</button>
+  <span class="hint">The room keeps running. Build opens the palette: drag a piece up to buy it. Tap a piece to turn or sell it; drag a selected piece to move it. Drag a guest to carry them.</span>
+</div>
+<main class="stage">
+  <div class="phone ui" id="phone">
+    <canvas id="view" width="390" height="844" aria-label="Guest room"></canvas>
+    <div class="hud" id="hud">
+      <button class="ui-hud" id="pier" aria-label="Back to the pier"><span class="ui-glyph g-back"></span>Pier</button>
+      <div class="ui-hud cash" role="status" aria-live="polite"><img id="cashIcon" alt=""><span id="cash">0</span></div>
+      <button class="ui-hud" id="build" aria-controls="palette" aria-expanded="false"><span class="ui-glyph g-edit"></span><span id="buildLabel">Build</span></button>
+    </div>
+    <p class="instruction" id="instruction" hidden></p>
+    <div class="actions" id="actions" hidden>
+      <button class="ui-btn secondary" id="turn">Turn</button>
+      <button class="ui-btn maple" id="sell">Sell&nbsp;<img alt="">0</button>
+    </div>
+    <button class="ui-close brush-x" id="brushX" aria-label="Put the brush down" hidden>✕</button>
+    <section class="ui-sheet palette" id="palette" aria-label="Build palette" hidden>
+      <div class="tabs" role="tablist">
+        <button class="ui-btn maple selected" role="tab" data-tab="layout" aria-selected="true"><span class="ui-glyph g-layout"></span>Layout</button>
+        <button class="ui-btn maple" role="tab" data-tab="floor" aria-selected="false"><span class="ui-glyph g-floor"></span>Floor</button>
+      </div>
+      <div class="ui-catalog band" id="band"></div>
+    </section>
+    <img class="lift" id="lift" alt="" hidden>
+    <div class="ghost-tag" id="ghostTag" hidden></div>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

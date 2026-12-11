@@ -1,4 +1,4 @@
-"""Release gate for the approved ImageGen headshots and separate dish layers."""
+"""Release gate for the approved ImageGen plate and food layers."""
 from pathlib import Path
 import hashlib
 import json
@@ -15,10 +15,9 @@ def verify_recipe_ui(project, source_project=None):
     manifest = json.loads((project / 'assets/ui/recipes/manifest.json').read_text())
     if manifest['version'] != 1 or manifest['dynamic_text_baked'] is not False:
         raise ValueError('Recipe UI requires separate native labels and the registered artwork family')
-    expected = {f'assets/ui/chef-headshots/{name}.png' for name in ['lena','omar','ama','mateo','noor','dalia','ellis','rowan','photo-outer','photo-inner','assigned-stamp']}
-    expected.update({'assets/ui/recipes/plates.png','assets/ui/recipes/food.png'})
+    expected = {'assets/ui/recipes/plates.png','assets/ui/recipes/food.png'}
     if set(manifest['artwork']) != expected:
-        raise ValueError('Incomplete headshot, photo or independent plate/food family')
+        raise ValueError('Incomplete independent plate/food family')
     for name, entry in manifest['artwork'].items():
         original = (prototype / entry['source']).resolve()
         if not original.is_relative_to(prototype) or sha(original) != entry['sha256'] or sha(project/name) != entry['sha256']:

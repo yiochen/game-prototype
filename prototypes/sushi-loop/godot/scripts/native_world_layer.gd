@@ -25,7 +25,7 @@ func initialize(view: Control) -> void:
 
 func sync() -> void:
 	# A full-screen Workshop or dive covers the room: nothing of it renders behind them.
-	if source_view.show_gallery or not source_view.is_visible_in_tree() or source_view.covered or source_view.portrait.size.x <= 0.0:
+	if not source_view.is_visible_in_tree() or source_view.covered or source_view.portrait.size.x <= 0.0:
 		surface.hide()
 		native_pipeline.set_active(false)
 		if native_view._ground_shadows != null:
@@ -44,7 +44,6 @@ func sync() -> void:
 	native_view.size = source_view.portrait.size * native_factor
 	native_view.safe_top = source_view.safe_top * native_factor
 	native_view.dish_flights = source_view.dish_flights
-	native_view.recipe_shakes = source_view.recipe_shakes
 	native_view.state = source_view.state
 	native_view.floor_visuals_active = source_view.floor_visuals_active
 	native_view.time = source_view.time
@@ -54,10 +53,6 @@ func sync() -> void:
 	native_view.ground_shadows_enabled = source_view.ground_shadows_enabled
 	native_view.editor_preview = source_view.editor_preview
 	native_view.editor_selection_alpha = source_view.editor_selection_alpha
-	native_view.clearance_selected = source_view.clearance_selected
-	native_view.clearance_removals = source_view.clearance_removals
-	native_view.dock_reveal_started = source_view.dock_reveal_started
-	native_view.show_gallery = false
 	# Transform the authoritative layout once. Re-running its aspect-ratio min()
 	# at float native dimensions can turn a256px cell into255.99998px.
 	native_view.portrait = Rect2(Vector2.ZERO, native_view.size)

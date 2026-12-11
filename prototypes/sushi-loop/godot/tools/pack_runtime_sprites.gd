@@ -11,9 +11,9 @@ const SCALE := 0.875
 ## Transparent gutter keeps bilinear sampling from bleeding between frames.
 const GUTTER := 2
 const MAX_WIDTH := 4096
-const DIRECTORIES := ["res://assets/catalog/", "res://assets/recipe-variants/", "res://assets/chef-variants/", "res://assets/feedback-variants/", "res://assets/expansion/", "res://assets/tips/", "res://assets/room/"]
-## EntranceCurtain samples this atlas by absolute authored coordinates.
-const UNPACKED := ["backdrop-entrance"]
+const DIRECTORIES := ["res://assets/catalog/", "res://assets/recipe-variants/", "res://assets/feedback-variants/", "res://assets/tips/", "res://assets/room/"]
+## Objects sampled by absolute authored coordinates stay unpacked (none now).
+const UNPACKED: Array[String] = []
 
 func _init() -> void:
 	var before := 0

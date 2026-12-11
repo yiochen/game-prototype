@@ -29,9 +29,6 @@ func run() -> void:
 	root.add_child(app)
 	await process_frame
 	app.session = Session.new_session(19, {"starting_coins": 9180})
-	for identity in ["armchair-west","dock-access","trash-8-5","trash-9-4","trash-10-6","trash-10-8","trash-10-9"]:
-		app.session.command({"type":"clear_trash","id":identity})
-	app.session.command({"type":"reveal_dock"})
 	app.session.command({"type":"set_camera","x":4,"y":0})
 	app.session._state.expedition.salvage = 420
 	app.performance_overlay.visible = false

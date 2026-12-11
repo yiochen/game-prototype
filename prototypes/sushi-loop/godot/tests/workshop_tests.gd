@@ -161,11 +161,6 @@ func run() -> void:
 	data = GameSession.flat_view(equipped({"hull": 2}).save_data())
 	data.state.workshop.levels.erase("hull")
 	check(not Session.new().restore(data), "a missing track is rejected")
-	# Saves from before #28 (no workshop slice) open with every level at 1.
-	data = GameSession.flat_view(Session.new_session(7).save_data())
-	data.state.erase("workshop")
-	var older = Session.new()
-	check(older.restore(data) and older.snapshot().workshop.tracks.all(func(t): return t.level == 1), "a pre-Workshop save opens at level 1")
 
 	print("Workshop tests: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if failures.size() else 0)

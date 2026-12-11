@@ -43,7 +43,7 @@ func run() -> void:
 	root.add_child(app)
 	await process_frame
 	if app.performance_overlay != null: app.performance_overlay.hide()
-	app.session = Session.new_room_session(88)
+	app.session = Session.new_session(88)
 	app._refresh(); app._layout()
 	send({"type": "cheat_cash", "amount": 1000000})
 	for dish in Grid.CHEAT_DISHES: send({"type": "grid_cheat_make", "dish": dish})

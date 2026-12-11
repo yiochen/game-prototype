@@ -35,7 +35,7 @@ func run() -> void:
 	renderer_report.store_string(JSON.stringify({"platform": OS.get_name(), "renderer": renderer, "driver": driver, "android_driver": ProjectSettings.get_setting("rendering/rendering_device/driver.android"), "opengl_fallback": ProjectSettings.get_setting("rendering/rendering_device/fallback_to_opengl3")}, "\t"))
 	renderer_report.close()
 	print("GPU verification: %s / %s on %s" % [renderer, driver, OS.get_name()])
-	await check_native_blackboard()
+	await check_native_stool()
 	var dimensions := OS.get_environment("SUSHI_LOOP_TEST_SIZE").split("x")
 	root.size = Vector2i(int(dimensions[0]), int(dimensions[1]))
 	app = load("res://main.tscn").instantiate()
@@ -93,17 +93,17 @@ func run() -> void:
 	await create_timer(0.1).timeout
 	quit(0)
 
-func check_native_blackboard() -> void:
+func check_native_stool() -> void:
 	# Real GPU regression: no shadow can originate left of the board's physical
 	# footprint under a top-right light. The former flattened sprite broke this.
 	var lighting := GroundShadows.new()
 	root.add_child(lighting)
 	lighting.begin(Vector2(640, 640), 128.0)
-	lighting.add_caster("chef-blackboard", Vector2(320, 320), 128.0, "S")
+	lighting.add_caster("stool-wood", Vector2(320, 320), 128.0, "S")
 	lighting.finish()
 	await frames()
 	var mask: Image = lighting.texture().get_image()
-	lighting.lighting_viewport.get_texture().get_image().save_png(destination.path_join("07-blackboard-native-shadow-map.png"))
+	lighting.lighting_viewport.get_texture().get_image().save_png(destination.path_join("07-stool-native-shadow-map.png"))
 	var left_limit := floori((320.0 - 0.44 * 128.0) * GroundShadows.RESOLUTION)
 	var left_artifact := 0
 	var shadow_pixels := 0
@@ -113,24 +113,24 @@ func check_native_blackboard() -> void:
 				shadow_pixels += 1
 				if x < left_limit: left_artifact += 1
 	if shadow_pixels < 20 or left_artifact > 0:
-		printerr("FAIL: native blackboard shadow pixels=%s, pixels left of physical footprint=%s" % [shadow_pixels, left_artifact])
+		printerr("FAIL: native stool shadow pixels=%s, pixels left of physical footprint=%s" % [shadow_pixels, left_artifact])
 		quit(1)
 		return
 	var cached: Dictionary = lighting.diagnostics()
 	for _index in range(6):
 		lighting.begin(Vector2(640, 640), 128.0)
-		lighting.add_caster("chef-blackboard", Vector2(320, 320), 128.0, "S")
+		lighting.add_caster("stool-wood", Vector2(320, 320), 128.0, "S")
 		lighting.finish()
 		await frames()
 	assert(lighting.diagnostics().batch_uploads == cached.batch_uploads, "Unchanged geometry must not reupload instance buffers")
-	assert(lighting.diagnostics().proxy_shapes_built == 1, "Repeated draws must reuse the same blackboard shape")
+	assert(lighting.diagnostics().proxy_shapes_built == 1, "Repeated draws must reuse the same stool shape")
 	# Changing the actual light, without moving any geometry, must move shadows.
 	lighting.light.look_at_from_position(Vector3.ZERO, Vector3(-0.55, -1, -0.35))
 	await frames()
 	assert(mask.get_data() != lighting.texture().get_image().get_data(), "Native shadow output must respond to the DirectionalLight3D direction")
 	# A shadow crossing the back edge of the floor must not paint the wall.
 	lighting.begin(Vector2(640, 640), 128.0, 350.0)
-	lighting.add_caster("chef-blackboard", Vector2(320, 320), 128.0, "S")
+	lighting.add_caster("stool-wood", Vector2(320, 320), 128.0, "S")
 	lighting.finish()
 	await frames()
 	var clipped: Image = lighting.texture().get_image()
@@ -144,6 +144,6 @@ func check_native_blackboard() -> void:
 	for y in range(cleared.get_height()):
 		for x in range(cleared.get_width()):
 			assert(cleared.get_pixel(x, y).a < 0.01, "Removing an object must clear its shadow")
-	print("PASS: native DirectionalLight3D blackboard shadows, %s pixels, no left extrusion, responds to light direction" % shadow_pixels)
+	print("PASS: native DirectionalLight3D stool shadows, %s pixels, no left extrusion, responds to light direction" % shadow_pixels)
 	lighting.queue_free()
 	await process_frame

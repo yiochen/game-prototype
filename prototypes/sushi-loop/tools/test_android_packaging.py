@@ -114,27 +114,18 @@ class RuntimeBoundaryTests(unittest.TestCase):
         recipe_verification = patch.object(build.recipe_contract, "verify_recipe_variants", return_value={"objects": 1, "atlases": 1})
         self.recipe_verifier = recipe_verification.start()
         self.addCleanup(recipe_verification.stop)
-        self.write("assets/chef-variants/manifest.json", '{"fixture": "chef verifier is independently tested"}')
-        self.write("assets/chef-variants/sprites/test/hold-S.png", b"native chef fixture")
-        chef_verification = patch.object(build.chef_contract, "verify_chef_variants", return_value={"objects": 1, "atlases": 1})
-        self.chef_verifier = chef_verification.start()
-        self.addCleanup(chef_verification.stop)
         self.write("assets/feedback-variants/manifest.json", '{"fixture": "feedback verifier is independently tested"}')
         self.write("assets/feedback-variants/sprites/test/smile-S.png", b"2D feedback fixture")
         feedback_verification = patch.object(build.feedback_contract, "verify_feedback_variants", return_value={"objects": 1, "atlases": 1})
         self.feedback_verifier = feedback_verification.start()
         self.addCleanup(feedback_verification.stop)
-        # Later art families (#17-#19) carry their own independently tested
-        # verifiers; stub manifests keep these cases on the packaging boundary.
-        self.write("assets/expansion/manifest.json", '{"fixture": "expansion verifier is independently tested"}')
+        # Later art families carry their own independently tested verifiers;
+        # stub manifests keep these cases on the packaging boundary.
         self.write("assets/tips/manifest.json", '{"fixture": "tip art is audited by doodle_art_tests.gd"}')
-        for family in ("recipes", "staff", "exhibition"):
-            self.write(f"assets/ui/{family}/manifest.json", '{"fixture": "UI family verifier is independently tested"}')
+        self.write("assets/room/manifest.json", '{"fixture": "room art is audited by guest_room_native_tests.gd"}')
+        self.write("assets/ui/recipes/manifest.json", '{"fixture": "UI family verifier is independently tested"}')
         for contract, verifier, result in [
-                (build.expansion_contract, "verify_expansion", {"objects": 1, "atlases": 0}),
-                (build.recipe_ui_contract, "verify_recipe_ui", {"runtime_images": []}),
-                (build.staff_ui_contract, "verify_staff_ui", {"runtime_images": []}),
-                (build.exhibition_ui_contract, "verify_exhibition_ui", {"runtime_images": []})]:
+                (build.recipe_ui_contract, "verify_recipe_ui", {"runtime_images": []})]:
             verification = patch.object(contract, verifier, return_value=result)
             verification.start()
             self.addCleanup(verification.stop)
@@ -142,6 +133,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
         # Exercise the actual coordinated B atlas, complete ImageGen sheets,
         # accepted composition and references; no UI verifier mocks hide drift.
         shutil.copytree(build.PROJECT / "assets/ui/editor", self.project / "assets/ui/editor")
+        shutil.copytree(build.PROJECT / "assets/ui/awards", self.project / "assets/ui/awards")
         shutil.copytree(build.PROJECT / "assets/ui/wood-editor", self.project / "assets/ui/wood-editor")
         wood_source = build.PROJECT.parent / "assets/ui/editor/html-export-v1"
         shutil.copytree(wood_source, self.root / "assets/ui/editor/html-export-v1")
@@ -224,7 +216,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
         self.assertEqual(catalog["atlas_count"], 1)
         self.assertEqual(selected["assets/audio/click.wav"], build.sha(audio))
         self.assertEqual((self.root / "staged/assets/catalog/sprites/test/static-S.png").read_bytes(), b"approved sprite bytes")
-        self.assertEqual(len(selected), 54)
+        self.assertEqual(len(selected), 53)
         # The expedition loads its own manifest and pieces at runtime.
         self.assertIn("assets/expedition/pieces.json", selected)
         self.assertIn("assets/expedition/pieces/kelp/idle-S.png", selected)
@@ -241,7 +233,6 @@ class RuntimeBoundaryTests(unittest.TestCase):
         self.assertIn("assets/recipe-variants/manifest.json", selected)
         self.assertIn("assets/recipe-variants/sprites/test/eat-S.png", selected)
         self.recipe_verifier.assert_any_call(self.root / "staged", source_project=self.project)
-        self.chef_verifier.assert_any_call(self.root / "staged", source_project=self.project)
         self.feedback_verifier.assert_any_call(self.root / "staged", source_project=self.project)
         self.assertFalse((self.root / "staged/.local").exists())
         self.assertFalse((self.root / "staged/assets/production").exists())
@@ -306,12 +297,6 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def test_stale_native_recipe_variant_evidence_blocks_staging(self):
         self.recipe_verifier.side_effect = ValueError("Stale native meal variant evidence")
         with self.assertRaisesRegex(ValueError, "Stale native meal"):
-            build.stage_runtime(self.project, self.root / "staged")
-        self.assertFalse((self.root / "staged/project.godot").exists())
-
-    def test_stale_native_chef_variant_evidence_blocks_staging(self):
-        self.chef_verifier.side_effect = ValueError("Stale native chef variant evidence")
-        with self.assertRaisesRegex(ValueError, "Stale native chef"):
             build.stage_runtime(self.project, self.root / "staged")
         self.assertFalse((self.root / "staged/project.godot").exists())
 
@@ -850,15 +835,12 @@ class ApkBoundaryTests(unittest.TestCase):
             for name, data in {"lib/arm64-v8a/libgodot_android.so": b"arm", "lib/x86_64/libgodot_android.so": b"x64",
                                "assets/assets/catalog/manifest.json": b'{}',
                                "assets/assets/recipe-variants/manifest.json": b'{}',
-                               "assets/assets/chef-variants/manifest.json": b'{}',
                                "assets/assets/feedback-variants/manifest.json": b'{}',
                                "assets/assets/ui/editor-goods/manifest.json": b'{}',
                                "assets/assets/ui/editor/manifest.json": b'{}',
                                "assets/assets/ui/wood-editor/manifest.json": b'{}',
-                               "assets/assets/expansion/manifest.json": b'{}',
                                "assets/assets/tips/manifest.json": b'{}',
                                "assets/assets/ui/recipes/manifest.json": b'{}',
-                               "assets/assets/ui/exhibition/manifest.json": b'{}',
                                **{f"assets/{Path(tree).parent.as_posix()}/runtime_pack.json": b'{}' for tree in build.PACKED_SPRITE_TREES},
                                **(extra or {})}.items():
                 archive.writestr(name, data)

@@ -19,8 +19,7 @@ func _run() -> void:
 	root.add_child(world)
 	world.update_layout()
 	var art = world.art
-	_expect(art.objects.size() == 67 and art.cell_size == 128.0, "The starter loads the approved 42-object subset, six clearance objects, seven #61 tip objects, the #62 tea request and eleven #89 room pieces at one 128px logical pitch")
-	var expansion: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/expansion/manifest.json"))
+	_expect(art.objects.size() == 42 and art.cell_size == 128.0, "The game loads the approved 23-object subset, seven #61 tip objects, the #62 tea request and eleven #89 room pieces at one 128px logical pitch: %d" % art.objects.size())
 	var verified_atlases := 0
 	var verified_frames := 0
 	for identity in art.objects:
@@ -30,7 +29,7 @@ func _run() -> void:
 			for direction in action.directions:
 				art.begin_frame()
 				var entry: Dictionary = action.directions[direction]
-				var expected_hash: String = str(entry.get("sha256",expansion.sources.get(entry.image,{}).get("sha256","")))
+				var expected_hash: String = str(entry.get("sha256", ""))
 				_expect(not expected_hash.is_empty() and FileAccess.get_sha256(str(entry.get("_directory", art.DIRECTORY)) + str(entry.image)) == expected_hash, "%s/%s/%s ships the exact approved PNG bytes" % [identity, clip, direction])
 				var first: Dictionary = art.frame_data(identity, clip, direction)
 				var image: Image = first.texture.get_image()
@@ -62,16 +61,13 @@ func _run() -> void:
 				_expect(after.frame == (count - 1 if action.get("loop", true) == false else 0), "%s/%s honors the authored one-shot or loop boundary" % [identity, clip])
 				verified_atlases += 1
 				art.end_frame()
-	_expect(verified_atlases == 416 and verified_frames == 4275, "The audit exercises every selected atlas and directional frame, including static clearance art, native cover one-shot and completed pose")
-	_expect(art.objects["coin-pop"].clips.pop.frames == 12 and art.objects["coin-pop"].clips.pop.loop == false, "Local sale feedback uses the approved twelve-frame native coin-pop one-shot")
+	_expect(verified_atlases == 242 and verified_frames == 2583, "The audit exercises every selected atlas and directional frame: %d atlases, %d frames" % [verified_atlases, verified_frames])
 	_expect(world.customer_clip({"phase": "waiting", "visual_phase": "seated-wait", "meal_dish": null}) == "seated-wait-empty", "Waiting customers have no meal sprite before consumption")
 	_expect(world.customer_clip({"phase": "eating", "visual_phase": "eat", "meal_dish": {"recipe_id": "salmon_nigiri"}}) == "eat-salmon", "The actual consumed salmon dish chooses the native salmon eating clip")
 	_expect(world.customer_clip({"phase": "leaving", "visual_phase": "stand-up", "meal_dish": null}) == "stand-up", "Meal variants retain the authored empty-handed stand-up transition")
 	_test_visit_presentation(world)
 	_test_connections(world)
 	_test_rotatable_catalog(art)
-	_expect(art.objects["backdrop-entrance"].footprint == [4.0, 3.0], "The entrance preserves the approved four-by-three-tile backdrop plane")
-	_expect(art.objects["chef-blackboard"].facingPolicy == "single-player-facing" and art.objects["chef-blackboard"].clips.idle.directions.keys() == ["S"], "The blank front-band board has only its player-facing direction")
 	_expect(world.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, "The shared renderer requests smooth mipmapped sampling at phone scale")
 	var resident := 0
 	for path in art.sources: resident += int(art.source_bytes[path])
@@ -117,9 +113,6 @@ func _test_visit_presentation(world) -> void:
 	_expect(world.customer_clip(restless) == "restless", "An unfed restless guest uses its native empty-handed fidget action")
 	restless.visual_phase = "stand-up"
 	_expect(world.customer_clip(restless) == "stand-up", "Restlessness does not replace the authored leaving transition")
-	_expect(world.chef_clip({"art_id": "chef-omar", "recipe_id": "cucumber_maki", "visual_phase": "hold", "active": true}) == "hold-cucumber", "Omar holds the correct approved cucumber plate")
-	_expect(world.chef_clip({"art_id": "chef-omar", "recipe_id": "cucumber_maki", "visual_phase": "load", "active": true}) == "load-cucumber", "Omar's one-shot loading animation keeps cucumber food identity")
-	_expect(world.chef_clip({"visual_phase": "work", "active": false}) == "idle" and world.activity_tint({"active": false}) != Color.WHITE, "Disconnected service uses a quiet idle treatment instead of an error badge")
 	_expect(world.art.objects["bubble-happy"].clips.has("happy-smile-appear") and world.art.objects["bubble-happy"].clips.has("happy-smile-idle") and not world.art.objects["customer-rosa"].clips.has("happy"), "Smiling feedback extends the balloon without shipping unused native happy body actions")
 	var passing := {"render_offset_x": 0.18, "render_offset_y": -0.12}
 	_expect(world.customer_pose_offset(passing, 128).is_equal_approx(Vector2(0.18, -0.12) * 128), "Passing offsets are separate from the logical tile root and scale")
@@ -128,7 +121,6 @@ func _test_visit_presentation(world) -> void:
 	happy.happy_elapsed = 0.3
 	_expect(world.customer_pose_offset(happy, 128).is_zero_approx(), "Reduced motion removes the brief bounce while preserving visit state")
 	world.reduced_motion = false
-	_expect(world.gallery_customers().size() == 7 and world.gallery_customers()[4].restless and world.gallery_customers()[5].phase == "entrance_wait" and world.gallery_customers()[6].navigation_mode == "wander", "The shared native gallery covers the original five visit moments plus puzzled admission and scared trapped guests")
 	var doorstep := {"phase": "entrance_wait", "entrance_wait_elapsed": 0.4, "entrance_wait_total": 4.0}
 	_expect(world.customer_clip(doorstep) == "stand" and world.customer_feedback(doorstep).object == "bubble-puzzled" and world.customer_feedback(doorstep).clip == "appear", "A new refused visitor stands with the approved puzzled bubble opening above their head")
 	doorstep.entrance_wait_elapsed = 1.4

@@ -426,7 +426,7 @@ func _fill_award(caught: Dictionary) -> void:
 	award.from.text = "From the %s" % str(Book.species(str(caught.get("id", ""))).name)
 	award.chips[0].value.text = str(int(recipe.get("price", 0)))
 	award.chips[1].value.text = "%s sec" % String.num(float(recipe.get("preparation_seconds", 0.0)), 1)
-	award.art.accessibility_name = "%s on a %s plate with a %s rim. %s plates need a chef at level %d or above." % [award.name.text, tier.to_lower(), str(catalog.rim_patterns[tier_at]), tier, int(catalog.required_levels[tier_at])]
+	award.art.accessibility_name = "%s on a %s plate with a %s rim." % [award.name.text, tier.to_lower(), str(catalog.rim_patterns[tier_at])]
 	cards.award.panel.accessibility_name = "New recipe! %s" % award.name.text
 
 func _open_award(value: Dictionary) -> void:

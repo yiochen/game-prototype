@@ -32,11 +32,6 @@ func busy_session() -> Variant:
 	for step in range(1200): session.advance(0.05)
 	return session
 
-func chef_id(session) -> String:
-	for item in session.snapshot().objects:
-		if item.kind == "chef": return str(item.id)
-	return ""
-
 func run() -> void:
 	var report := {"engine": Engine.get_version_info().string, "cases": {}}
 	var base = busy_session()
@@ -58,11 +53,6 @@ func run() -> void:
 	report.cases["store_save"] = time(func(): disk.save_session(live.save_data()), 40)
 	disk.clear_session()
 	report.cases["load_restore"] = time(func(): Session.new().restore(JSON.parse_string(text)), 60)
-	var id := chef_id(base)
-	report.cases["command_level_up"] = time(func(session):
-		session.command({"type": "level_up_chef", "chef_id": id, "expected_level": session.snapshot().objects.filter(func(c): return c.id == id)[0].level}),
-		60, func():
-			var copy = Session.new(); copy.restore(saved); return copy)
 	report.cases["command_editor_rotate"] = time(func(session):
 		session.command({"type": "editor_rotate", "id": "seat-1"}),
 		60, func():

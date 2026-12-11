@@ -141,16 +141,10 @@ func _box(shapes: Dictionary, dimensions: Vector3, center: Vector3) -> void:
 	shapes.box.append(Transform3D(Basis.from_scale(dimensions), center))
 
 func _proxy_shapes(identity: String) -> Dictionary:
-	var family := "belt" if identity.begins_with("belt-") else "person" if identity.begins_with("customer-") or (identity.begins_with("chef-") and identity != "chef-blackboard") else identity
+	var family := "belt" if identity.begins_with("belt-") else "person" if identity.begins_with("customer-") else identity
 	if _shapes.has(family): return _shapes[family]
 	var shapes := {"box": [], "body": []}
-	if identity == "chef-blackboard":
-		# Native Blender board occupies the front band, not the cell center.
-		_box(shapes, Vector3(0.80, 0.67, 0.125), Vector3(0, 0.61, 0.40))
-		for x in [-0.33, 0.33]:
-			_box(shapes, Vector3(0.085, 0.98, 0.11), Vector3(x, 0.49, 0.355))
-			_box(shapes, Vector3(0.13, 0.07, 0.21), Vector3(x, 0.035, 0.36))
-	elif identity.begins_with("belt-") or identity == "stool-wood":
+	if identity.begins_with("belt-") or identity == "stool-wood":
 		var belt := identity.begins_with("belt-")
 		var height := 0.76 if belt else 0.62
 		var width := 1.0 if belt else 0.68
@@ -168,7 +162,7 @@ func _proxy_shapes(identity: String) -> Dictionary:
 
 func add_caster(identity: String, ground: Vector2, pitch: float, direction: String) -> void:
 	count += 1
-	var angle: float = {"S": 0.0, "E": -PI * 0.5, "N": PI, "W": PI * 0.5}.get(direction, 0.0) if identity != "chef-blackboard" else 0.0
+	var angle: float = {"S": 0.0, "E": -PI * 0.5, "N": PI, "W": PI * 0.5}.get(direction, 0.0)
 	var transform := Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * pitch / cell), Vector3(ground.x / cell, 0, ground.y / cell))
 	var shapes := _proxy_shapes(identity)
 	for shape in shapes.box: _box_transforms.append(transform * shape)

@@ -64,8 +64,6 @@ func tap(control: Control) -> void:
 
 func revealed_session(seed_value: int):
 	var s = Session.new_session(seed_value, {"starting_coins": 10000})
-	for identity in ["armchair-west", "dock-access", "trash-8-5", "trash-9-4", "trash-10-6", "trash-10-8", "trash-10-9"]: s.command({"type": "clear_trash", "id": identity})
-	s.command({"type": "reveal_dock"})
 	return s
 
 ## Lateral target: stay clear of rock ahead and lean toward uncollected gold,

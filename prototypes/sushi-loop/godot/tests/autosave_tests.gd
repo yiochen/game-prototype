@@ -96,9 +96,9 @@ func run() -> void:
 	for i in range(5):store.poll_autosave();await process_frame
 	check(store.load_session().is_empty() and not FileAccess.file_exists(directory.path_join("session.json")),"a completed older write cannot resurrect a reset restaurant")
 	var app = load("res://main.tscn").instantiate()
-	app.show_editor_gallery = true;app.simulation_enabled = false
+	app.simulation_enabled = false
 	root.add_child(app);await process_frame;app.set_process(false)
-	app.show_editor_gallery = false;app.session = Session.new_session(43)
+	app.session = Session.new_session(43)
 	app.store = Store.new(directory.path_join("app"));app.store.load_session(gate.validate);app.store.before_write = gate.hold
 	gate.block_next = true;app.simulation_enabled = true
 	# Ordinary frames: a frame runs at most 6 steps since #87.
