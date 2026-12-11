@@ -860,7 +860,7 @@ func _draw_recipe(identity: String, bounds: Rect2, tint := Color.WHITE) -> void:
 
 func _actor_recipe(actor: Dictionary, base: Vector2, pitch: float, recipe: String, loading: bool, identity := "") -> void:
 	if _collect_ground_shadows: return
-	if identity.is_empty(): identity = str(actor.get("art_id", "chef-lena"))
+	if identity.is_empty(): identity = str(actor.get("art_id", "customer-rosa"))
 	var facing := str(actor.get("facing", "south"))
 	var direction := str(FACING.get(facing, "S"))
 	var hands := (art.socket(identity,"hand_left",direction)+art.socket(identity,"hand_right",direction))*0.5

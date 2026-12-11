@@ -63,7 +63,7 @@ class ArtBudgetTests(unittest.TestCase):
 
     def test_webp_headers_report_their_size(self):
         extended = b"RIFF\x00\x00\x00\x00WEBPVP8X" + b"\x0a\x00\x00\x00" + b"\x10\x00\x00\x00" + (1535).to_bytes(3, "little") + (1023).to_bytes(3, "little")
-        path = self.project / "assets/ui/exhibition/underwater.webp"
+        path = self.project / "assets/ui/sample/underwater.webp"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(extended)
         self.assertEqual(build.image_size(path), (1536, 1024))

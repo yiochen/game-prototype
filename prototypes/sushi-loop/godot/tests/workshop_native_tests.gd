@@ -75,6 +75,7 @@ func run() -> void:
 	app._refresh(); await frames()
 	check(app.workshop_ui.rows.values().all(func(r): return r.buy.disabled), "every Upgrade is disabled without enough salvage")
 	app.session._state.expedition.salvage = 5000
+	app._refresh()
 	app.workshop_ui.select_group("equipment"); await frames()
 	for i in range(3): app.workshop_ui._request("collector"); await frames()
 	check(track("collector").max and not app.workshop_ui.rows.collector.buy.visible and app.workshop_ui.rows.collector.marks.maxed, "a capped track keeps its card with MAX and no cost")

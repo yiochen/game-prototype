@@ -21,15 +21,11 @@ PROJECT = Path(__file__).resolve().parents[1] / "godot"
 sys.path.insert(0, str(PROJECT / "tools"))
 import catalog_contract
 import verify_recipe_variants as recipe_contract
-import verify_chef_variants as chef_contract
 import verify_feedback_variants as feedback_contract
 import verify_editor_ui as editor_ui_contract
 import verify_editor_goods as editor_goods_contract
 import verify_wood_ui as wood_ui_contract
 import verify_recipe_ui as recipe_ui_contract
-import verify_staff_ui as staff_ui_contract
-import verify_expansion as expansion_contract
-import verify_exhibition_ui as exhibition_ui_contract
 
 ROOT_FILES = ("project.godot", "main.tscn", "branding.json", "export_presets.cfg")
 RUNTIME_TREES = {
@@ -37,9 +33,7 @@ RUNTIME_TREES = {
     "content": {".json"},
     "assets/catalog/sprites": {".png"},
     "assets/recipe-variants/sprites": {".png"},
-    "assets/chef-variants/sprites": {".png"},
     "assets/feedback-variants/sprites": {".png"},
-    "assets/expansion/sprites": {".png"},
     "assets/tips/sprites": {".png"},
     "assets/room/sprites": {".png"},
     "assets/expedition": {".png", ".json", ".glb", ".svg"},
@@ -74,17 +68,13 @@ def runtime_sources(source: Path) -> dict[str, Path]:
     paths = [source / name for name in ROOT_FILES]
     paths.append(source / "assets/catalog/manifest.json")
     paths.append(source / "assets/recipe-variants/manifest.json")
-    paths.append(source / "assets/chef-variants/manifest.json")
     paths.append(source / "assets/feedback-variants/manifest.json")
-    paths.append(source / "assets/expansion/manifest.json")
     paths.append(source / "assets/tips/manifest.json")
     paths.append(source / "assets/room/manifest.json")
     paths.append(source / "assets/ui/editor/manifest.json")
     paths.append(source / "assets/ui/wood-editor/manifest.json")
     paths.append(source / "assets/ui/recipes/manifest.json")
-    paths.append(source / "assets/ui/staff/manifest.json")
     paths.append(source / "assets/ui/editor-goods/manifest.json")
-    paths.append(source / "assets/ui/exhibition/manifest.json")
     paths.append(source / "assets/ui/awards/manifest.json")
     for directory, suffixes in RUNTIME_TREES.items():
         paths.extend(path for path in (source / directory).rglob("*")
@@ -118,13 +108,7 @@ def validate_catalog(source: Path, files: dict[str, Path]) -> dict:
     if {Path(name).relative_to("assets/catalog").as_posix() for name in atlases} != references:
         raise ValueError("The staged atlas selection differs from the verified catalog references.")
     meals = recipe_contract.verify_recipe_variants(source)
-    chefs = chef_contract.verify_chef_variants(source)
     feedback = feedback_contract.verify_feedback_variants(source)
-    expansion = expansion_contract.verify_expansion(source)
-    exhibition_ui = exhibition_ui_contract.verify_exhibition_ui(source)
-    expected_exhibition = set(exhibition_ui['runtime_images']) | {'assets/ui/exhibition/manifest.json'}
-    if {name for name in files if name.startswith('assets/ui/exhibition/')} != expected_exhibition:
-        raise ValueError('Unexpected or missing exhibition runtime artwork')
     awards = json.loads((source / "assets/ui/awards/manifest.json").read_text())
     expected_awards = {f"assets/ui/awards/{name}" for name in awards["artwork"]} | {"assets/ui/awards/manifest.json"}
     if {name for name in files if name.startswith("assets/ui/awards/")} != expected_awards:
@@ -133,10 +117,6 @@ def validate_catalog(source: Path, files: dict[str, Path]) -> dict:
         if sha(source / "assets/ui/awards" / name) != entry["sha256"]:
             raise ValueError(f"Recipe award artwork changed without updating its manifest: {name}")
     editor_ui = editor_ui_contract.verify_editor_ui(source)
-    staff_ui = staff_ui_contract.verify_staff_ui(source)
-    expected_staff = set(staff_ui['runtime_images']) | {'assets/ui/staff/manifest.json'}
-    if {name for name in files if name.startswith('assets/ui/staff/')} != expected_staff:
-        raise ValueError('Unexpected or missing staff runtime artwork')
     expected_ui_files = {"assets/ui/editor/manifest.json"} | {
         f"assets/ui/editor/{name}" for name in editor_ui["runtime_images"]}
     if {name for name in files if name.startswith("assets/ui/editor/")} != expected_ui_files:
@@ -152,11 +132,9 @@ def validate_catalog(source: Path, files: dict[str, Path]) -> dict:
         raise ValueError("The staged wood UI differs from the verified HTML export.")
     recipe_ui = recipe_ui_contract.verify_recipe_ui(source)
     expected_recipe_ui = set(recipe_ui["runtime_images"]) | {"assets/ui/recipes/manifest.json"}
-    if {name for name in files if name.startswith(("assets/ui/recipes/", "assets/ui/chef-headshots/"))} != expected_recipe_ui:
+    if {name for name in files if name.startswith("assets/ui/recipes/")} != expected_recipe_ui:
         raise ValueError("The staged recipe UI differs from its verified ImageGen family.")
     return {
-        "staff_ui": staff_ui,
-        "staff_ui_manifest_sha256": sha(source / "assets/ui/staff/manifest.json"),
         "recipe_ui": recipe_ui,
         "recipe_ui_manifest_sha256": sha(source / "assets/ui/recipes/manifest.json"),
         "wood_ui": wood_ui,
@@ -168,13 +146,7 @@ def validate_catalog(source: Path, files: dict[str, Path]) -> dict:
         "runtime_manifest_sha256": sha(source / "assets/catalog/manifest.json"),
         "recipe_variants": meals,
         "recipe_manifest_sha256": sha(source / "assets/recipe-variants/manifest.json"),
-        "chef_variants": chefs,
-        "chef_manifest_sha256": sha(source / "assets/chef-variants/manifest.json"),
         "feedback_variants": feedback,
-        "expansion": expansion,
-        "expansion_manifest_sha256": sha(source / "assets/expansion/manifest.json"),
-        "exhibition_ui": exhibition_ui,
-        "exhibition_ui_manifest_sha256": sha(source / "assets/ui/exhibition/manifest.json"),
         "feedback_manifest_sha256": sha(source / "assets/feedback-variants/manifest.json"),
         "editor_ui": editor_ui,
         "editor_ui_manifest_sha256": sha(source / "assets/ui/editor/manifest.json"),
@@ -197,12 +169,8 @@ def stage_runtime(source: Path, project: Path) -> tuple[dict[str, str], dict]:
     catalog_contract.verify_catalog(source.parent / "assets/production", project / "assets/catalog")
     wood_ui_contract.verify_wood_ui(project, source_project=source)
     recipe_ui_contract.verify_recipe_ui(project, source_project=source)
-    staff_ui_contract.verify_staff_ui(project, source_project=source)
     recipe_contract.verify_recipe_variants(project, source_project=source)
-    chef_contract.verify_chef_variants(project, source_project=source)
     feedback_contract.verify_feedback_variants(project, source_project=source)
-    expansion_contract.verify_expansion(project, source_project=source)
-    exhibition_ui_contract.verify_exhibition_ui(project, source_project=source)
     editor_ui_contract.verify_editor_ui(project, source_project=source)
     editor_goods_contract.verify_editor_goods(project, source_project=source)
     verify_script_paths(project)
@@ -234,8 +202,8 @@ def verify_script_paths(project: Path) -> None:
 
 # ArtBook sprite atlases: the packer rewrites these to trimmed phone-resolution
 # frames, drawn 1:1 into the native world layer, so they need no mipmaps.
-PACKED_SPRITE_TREES = ("assets/catalog/sprites", "assets/recipe-variants/sprites", "assets/chef-variants/sprites",
-                       "assets/feedback-variants/sprites", "assets/expansion/sprites",
+PACKED_SPRITE_TREES = ("assets/catalog/sprites", "assets/recipe-variants/sprites",
+                       "assets/feedback-variants/sprites",
                        "assets/tips/sprites", "assets/room/sprites")
 SPRITE_PACKER = "tools/pack_runtime_sprites.gd"
 LOSSY_QUALITY = 0.9
@@ -512,18 +480,10 @@ def audit_apk(apk_path: Path, branding: dict, mode: str, build_tools: Path,
         if recipe_manifest_path not in names:
             raise ValueError("The verified native meal-variant manifest is missing from the APK.")
         recipe_manifest_hash = hashlib.sha256(apk.read(recipe_manifest_path)).hexdigest()
-        chef_manifest_path = "assets/assets/chef-variants/manifest.json"
-        if chef_manifest_path not in names:
-            raise ValueError("The verified native chef-variant manifest is missing from the APK.")
-        chef_manifest_hash = hashlib.sha256(apk.read(chef_manifest_path)).hexdigest()
         feedback_manifest_path = "assets/assets/feedback-variants/manifest.json"
         if feedback_manifest_path not in names:
             raise ValueError("The verified 2D feedback-variant manifest is missing from the APK.")
         feedback_manifest_hash = hashlib.sha256(apk.read(feedback_manifest_path)).hexdigest()
-        expansion_manifest_path = "assets/assets/expansion/manifest.json"
-        if expansion_manifest_path not in names:
-            raise ValueError("The verified clearance sprite manifest is missing from the APK.")
-        expansion_manifest_hash = hashlib.sha256(apk.read(expansion_manifest_path)).hexdigest()
         editor_ui_manifest_path = "assets/assets/ui/editor/manifest.json"
         if editor_ui_manifest_path not in names:
             raise ValueError("The verified ImageGen editor UI manifest is missing from the APK.")
@@ -534,7 +494,6 @@ def audit_apk(apk_path: Path, branding: dict, mode: str, build_tools: Path,
         editor_goods_manifest_hash = hashlib.sha256(apk.read(editor_goods_manifest_path)).hexdigest()
         wood_manifest_hash = hashlib.sha256(apk.read("assets/assets/ui/wood-editor/manifest.json")).hexdigest()
         recipe_ui_manifest_hash = hashlib.sha256(apk.read("assets/assets/ui/recipes/manifest.json")).hexdigest()
-        exhibition_manifest_hash = hashlib.sha256(apk.read("assets/assets/ui/exhibition/manifest.json")).hexdigest()
         needle = password.encode()
         for name in names:
             parts = set(Path(name).parts)
@@ -550,10 +509,7 @@ def audit_apk(apk_path: Path, branding: dict, mode: str, build_tools: Path,
     return {
         "signer_sha256": signer, **metadata, "runtime_manifest_sha256": manifest_hash,
         "recipe_manifest_sha256": recipe_manifest_hash,
-        "chef_manifest_sha256": chef_manifest_hash,
         "feedback_manifest_sha256": feedback_manifest_hash,
-        "expansion_manifest_sha256": expansion_manifest_hash,
-        "exhibition_ui_manifest_sha256": exhibition_manifest_hash,
         "editor_ui_manifest_sha256": editor_ui_manifest_hash,
         "wood_ui_manifest_sha256": wood_manifest_hash,
         "recipe_ui_manifest_sha256": recipe_ui_manifest_hash,
@@ -643,8 +599,6 @@ def main() -> int:
         raise ValueError("The APK catalog differs from the staged approved catalog.")
     if verification["recipe_manifest_sha256"] != catalog["recipe_manifest_sha256"]:
         raise ValueError("The APK native meal variants differ from the verified staged variants.")
-    if verification["chef_manifest_sha256"] != catalog["chef_manifest_sha256"]:
-        raise ValueError("The APK native chef variants differ from the verified staged variants.")
     if verification["feedback_manifest_sha256"] != catalog["feedback_manifest_sha256"]:
         raise ValueError("The APK 2D feedback variants differ from the verified staged variants.")
     if verification["editor_ui_manifest_sha256"] != catalog["editor_ui_manifest_sha256"]:
@@ -654,11 +608,7 @@ def main() -> int:
     if verification["wood_ui_manifest_sha256"] != catalog["wood_ui_manifest_sha256"]:
         raise ValueError("The APK wood UI differs from the verified HTML export.")
     if verification["recipe_ui_manifest_sha256"] != catalog["recipe_ui_manifest_sha256"]:
-        raise ValueError("The APK headshot/recipe UI differs from its verified artwork family.")
-    if verification["expansion_manifest_sha256"] != catalog["expansion_manifest_sha256"]:
-        raise ValueError("The APK clearance artwork differs from the verified native frames.")
-    if verification["exhibition_ui_manifest_sha256"] != catalog["exhibition_ui_manifest_sha256"]:
-        raise ValueError("The APK exhibition artwork differs from the approved illustration.")
+        raise ValueError("The APK recipe UI differs from its verified artwork family.")
     digest = sha(output)
     metadata = branding | {
         "mode": args.mode, "engine": engine, "apk_sha256": digest, "bytes": output.stat().st_size,

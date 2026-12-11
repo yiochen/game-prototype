@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy approved chef/customer variant bytes to an explicitly chosen directory."""
+"""Copy approved customer variant bytes to an explicitly chosen directory."""
 import argparse
 import json
 from pathlib import Path

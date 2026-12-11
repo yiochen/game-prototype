@@ -5,7 +5,6 @@ from refinement_contract import contained, read, verified_packet
 from verify_editor_ui import _crop, _decode_png, require, sha
 
 CONTRACTS = {
-    'chef': (['chef-omar'], ['hold-cucumber', 'load-cucumber'], 'dish-cucumber'),
     'recipe': (['customer-rosa', 'customer-ellis', 'customer-samir', 'customer-june'],
                ['eat-salmon', 'seated-wait-empty'], 'dish-salmon'),
 }

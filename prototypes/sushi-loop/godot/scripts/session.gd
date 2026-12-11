@@ -1666,7 +1666,7 @@ func _walk_path(start: Vector2i, goal: Vector2i, goal_object_id: String = "", ce
 	return Navigation.find_path(start, goals, _walkable(), cells)
 
 func _walkable() -> Dictionary:
-	var key := [_store.get_instance_id(), _store.revision("slice:expansion"), _configuration.floor.hash()]
+	var key := [_store.get_instance_id(), _configuration.floor.hash()]
 	if key != _walkable_key:
 		_walkable_cells = {}
 		for y in range(int(_configuration.floor.rows)):

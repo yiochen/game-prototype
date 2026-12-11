@@ -12,13 +12,7 @@ from pathlib import Path
 DIRECTIONS = ['N', 'E', 'S', 'W']
 SELECTION = {
     'floor-cream': (['static'], ['S']),
-    'floor-blue-wave': (['static'], ['S']),
-    'backdrop-entrance': (['static'], ['S']),
     'backdrop-wall': (['static'], ['S']),
-    'wall-middle': (['static'], ['S', 'E']),
-    'wall-inner-corner': (['static'], ['S']),
-    'wall-outer-corner': (['static'], ['S']),
-    'wall-end': (['static'], ['S']),
     'plant-angular': (['idle'], DIRECTIONS),
     'barrel-wood': (['static'], DIRECTIONS),
     'crate-wood': (['static'], DIRECTIONS),
@@ -31,11 +25,6 @@ SELECTION = {
     # #13 needs both turn chiralities; native facings cover all eight turns.
     'belt-corner-n-e': (['running'], DIRECTIONS),
     'belt-corner-e-n': (['running'], DIRECTIONS),
-    'chef-lena': (['idle', 'work', 'hold', 'load'], DIRECTIONS),
-    'chef-omar': (['idle', 'work', 'hold', 'load'], DIRECTIONS),
-    **{identity: (['idle','work','hold','load'], DIRECTIONS) for identity in ['chef-ama','chef-mateo','chef-noor','chef-dalia','chef-ellis','chef-rowan']},
-    'chef-blackboard': (['idle'], ['S']),
-    'coin-pop': (['pop'], ['S']),
     'bubble-preference': (['appear', 'idle', 'fade', 'cucumber-appear', 'cucumber-idle', 'cucumber-fade'], ['S']),
     'bubble-happy': (['happy-transition', 'idle', 'fade'], ['S']),
     'bubble-puzzled': (['appear', 'idle', 'fade'], ['S']),
@@ -43,7 +32,6 @@ SELECTION = {
     **{identity: (['stand', 'walk', 'seated-wait', 'eat', 'sit-down', 'stand-up', 'restless'], DIRECTIONS)
        for identity in ['customer-rosa', 'customer-ellis', 'customer-samir', 'customer-june']},
     **{identity: (['static'], ['S']) for identity in ['dish-salmon', 'dish-cucumber', 'dish-eel']},
-    **{identity: (['idle'], ['S']) for identity in ['garbage-sofa', 'garbage-car', 'garbage-shelving']},
 }
 
 

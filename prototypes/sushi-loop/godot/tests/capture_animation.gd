@@ -52,9 +52,6 @@ func _run() -> void:
 	var art = ArtBook.new()
 	art.reload()
 	var clips: Array = [
-		["chef-lena", "work", "N", 0],
-		["chef-lena", "hold", "N", 0],
-		["chef-lena", "load", "N", 0],
 		["customer-rosa", "walk", "S", 0],
 		["customer-rosa", "sit-down", "S", 0],
 		["customer-rosa", "seated-wait-empty", "S", 0],

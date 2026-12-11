@@ -41,7 +41,7 @@ def main():
  # Existing character/feedback derivatives bind to the current catalog only
  # while their complete approved base object records remain identical.
  by_id={obj['id']:obj for obj in library['objects']}
- for family in ['recipe-variants','chef-variants','feedback-variants']:
+ for family in ['recipe-variants','feedback-variants']:
   path=ROOT/'godot/assets'/family/'manifest.json'
   variants=json.loads(path.read_text())
   for identity,expected in variants['baseObjectSha256'].items():
