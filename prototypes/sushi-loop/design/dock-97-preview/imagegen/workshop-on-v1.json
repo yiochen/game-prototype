@@ -1,0 +1,28 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Image 1 is the edit target: an open-air boatyard workshop on a timber deck, transparent background. Keep EVERYTHING identical: the camera, framing, pixel position and size of every object, the deck, piles, stairs, gantry, hoist and yellow plate, tool chest, anvil, crates, propeller, hose, rail and lamp posts, the colours and the rendering style.\nChange only the lights: LIGHTS ON. Every round bulb on the string along the red gantry beam and both lanterns on the front lamp posts are switched on, glowing warm yellow-white (#FFE6A0) with bright cores. The pegboard and bench catch a faint warm light. The grey tarps are removed from the tool chest and the crate (the workshop is open for work).\nKeep the background fully transparent: no sea, no sky, no ground, no shadow plane, no text.\n",
+  "refs": [
+    "workshop-off-v1.png"
+  ],
+  "out": "workshop-on-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 9.3,
+  "usage": {
+    "input_tokens": 1222,
+    "input_tokens_details": {
+      "image_tokens": 1024,
+      "text_tokens": 198
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 2671
+  },
+  "revised_prompt": null
+}

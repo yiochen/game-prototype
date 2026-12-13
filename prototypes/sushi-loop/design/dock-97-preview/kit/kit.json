@@ -1,29 +1,39 @@
 {
-  "pxPerUnit": 128,
-  "plot": 3.0,
-  "street": 1.0,
-  "heightRatio": 0.7,
-  "pieces": {
-    "shore-dock": {
-      "frameSize": [
-        448,
-        704
-      ],
-      "root": [
-        224,
-        224
-      ]
-    },
-    "shore-workshop": {
-      "frameSize": [
-        448,
-        704
-      ],
-      "root": [
-        224,
-        224
-      ]
-    }
+ "pxPerUnit": 128,
+ "plot": 3.0,
+ "street": 1.0,
+ "heightRatio": 0.7,
+ "pieces": {
+  "workshop-off": {
+   "frameSize": [
+    640,
+    704
+   ],
+   "root": [
+    352,
+    224
+   ]
   },
-  "source": "blender/grid_kit.py"
+  "workshop-on": {
+   "frameSize": [
+    640,
+    704
+   ],
+   "root": [
+    352,
+    224
+   ]
+  },
+  "sub": {
+   "frameSize": [
+    192,
+    224
+   ],
+   "root": [
+    96,
+    128
+   ]
+  }
+ },
+ "source": "blender/shore_kit.py (block-out; the preview draws the ImageGen art in ../art/)"
 }

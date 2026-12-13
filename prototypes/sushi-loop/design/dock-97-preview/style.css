@@ -172,10 +172,51 @@ img.icon{object-fit:contain}
 
 /* ---------------------------------------------------------------- #97 the shore */
 .select-ring.shore{border-radius:12px}
-.charge-tag{position:absolute;transform:translateX(-50%);display:flex;align-items:center;gap:4px;height:26px;padding:0 10px 0 8px;border-radius:13px;background:#fff1d5;border:2px solid #ecd2a6;box-shadow:0 2px 0 #b98450;color:#4a2510;font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+.charge-tag{position:absolute;transform:translateX(-50%);display:flex;align-items:center;gap:4px;height:26px;padding:0 10px 0 8px;border-radius:13px;background:#fff1d5;border:2px solid #ecd2a6;box-shadow:0 2px 0 #b98450;color:#4a2510;font-weight:900;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none;z-index:1}
 .charge-tag .ui-glyph{width:16px;height:16px}
+
+/* the Workshop: lights off, then on (bulb by bulb), then the work loop */
+.sprite.art.lit.switching{animation:lights-on 1.1s steps(1,end) both}
+@keyframes lights-on{0%{opacity:0}18%{opacity:.7}26%{opacity:.1}40%{opacity:1}48%{opacity:.4}60%,100%{opacity:1}}
+.ws-fx{position:absolute;inset:0;pointer-events:none}
+.ws-fx .glow{position:absolute;width:var(--r);height:var(--r);margin:calc(var(--r) / -2) 0 0 calc(var(--r) / -2);border-radius:50%;background:radial-gradient(#fff2b8 0,#ffd77a99 28%,#ffd77a00 70%);mix-blend-mode:screen;animation:glow-pop .35s var(--d) cubic-bezier(.3,1.6,.5,1) both,flicker 3.2s calc(var(--d) + 1.2s) ease-in-out infinite}
+.ws-fx .glow.lantern{animation:glow-pop .35s var(--d) cubic-bezier(.3,1.6,.5,1) both,flicker 4.4s calc(var(--d) + 1s) ease-in-out infinite}
+@keyframes glow-pop{from{transform:scale(0);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes flicker{0%,100%{opacity:1}45%{opacity:.82}50%{opacity:.95}53%{opacity:.75}}
+.ws-fx .sparks{position:absolute;width:0;height:0}
+.ws-fx .sparks i{position:absolute;width:3px;height:3px;margin:-1.5px;border-radius:50%;background:#fff6c2;box-shadow:0 0 4px 1px #ffcf4d;opacity:0}
+.ws-fx .sparks.weld::before{content:'';position:absolute;width:14px;height:14px;margin:-7px;border-radius:50%;background:radial-gradient(#ffffff,#9fe8ff88 40%,#9fe8ff00 70%);opacity:0;animation:arc 1.8s 1.4s infinite}
+.ws-fx .sparks.weld i{animation:spark 1.8s 1.4s infinite ease-out}
+.ws-fx .sparks.anvil i{animation:spark 2.4s 2s infinite ease-out}
+.ws-fx .sparks i:nth-child(1){--x:-12px;--y:-10px}.ws-fx .sparks i:nth-child(2){--x:10px;--y:-13px}.ws-fx .sparks i:nth-child(3){--x:-16px;--y:2px}
+.ws-fx .sparks i:nth-child(4){--x:15px;--y:3px}.ws-fx .sparks i:nth-child(5){--x:-3px;--y:-16px}.ws-fx .sparks i:nth-child(6){--x:6px;--y:12px}.ws-fx .sparks i:nth-child(7){--x:-8px;--y:11px}
+.ws-fx .sparks i:nth-child(odd){animation-delay:calc(var(--sd, 1.4s) + .08s)}
+@keyframes spark{0%,4%{opacity:0;transform:translate(0,0)}6%{opacity:1}24%{opacity:0;transform:translate(var(--x),calc(var(--y) + 6px))}100%{opacity:0}}
+@keyframes arc{0%,3%{opacity:0}5%,9%{opacity:1}7%{opacity:.5}14%,100%{opacity:0}}
+
+/* the submarine: submerged and dim until the unlock, then it surfaces and bobs */
+.sprite.art.sub{transition:none}
+.sprite.art.sub.submerged{opacity:.32;filter:brightness(.55) saturate(.45) hue-rotate(-25deg) blur(1.2px);translate:0 calc(var(--k) * .3)}
+.sprite.art.sub.emerging{animation:emerge 1.5s 1.1s cubic-bezier(.3,1.25,.5,1) both}
+.sprite.art.sub.afloat{animation:float 3.2s ease-in-out infinite alternate}
+@keyframes emerge{from{opacity:.32;filter:brightness(.55) saturate(.45) hue-rotate(-25deg) blur(1.2px);translate:0 calc(var(--k) * .3)}
+  55%{opacity:1;filter:none;translate:0 calc(var(--k) * -.12)}to{opacity:1;filter:none;translate:0 0}}
+.sub-water{position:absolute;width:0;height:0;pointer-events:none}
+.sub-water i{position:absolute;left:calc(var(--k) * -.8);top:calc(var(--k) * -.25);width:calc(var(--k) * 1.6);height:calc(var(--k) * .5);border-radius:50%;border:1.6px solid #e9fbff;opacity:0}
+.sub-water.afloat i{animation:ripple 2.6s ease-out infinite}
+.sub-water.afloat i:nth-child(2){animation-delay:-1.3s}
+.sub-water.emerging i{animation:splash 1.1s 1.5s ease-out both}
+.sub-water.emerging i:nth-child(2){animation-delay:1.7s}.sub-water.emerging i:nth-child(3){animation-delay:1.9s}
+@keyframes splash{from{transform:scale(.3);opacity:1}to{transform:scale(1.7);opacity:0}}
+.sub-water.submerged i{width:5px;height:5px;left:calc(var(--k) * var(--bx, 0));top:0;border-width:1.2px;animation:bubble 2.8s ease-in infinite}
+.sub-water.submerged i:nth-child(1){--bx:-.2}.sub-water.submerged i:nth-child(2){--bx:.15;animation-delay:-.9s}.sub-water.submerged i:nth-child(3){--bx:.02;animation-delay:-1.9s}
+@keyframes bubble{0%{transform:translateY(4px) scale(.6);opacity:0}20%{opacity:.8}80%{transform:translateY(-14px) scale(1);opacity:.6}100%{transform:translateY(-16px) scale(1.4);opacity:0}}
+body.reduced .ws-fx *,body.reduced .ws-fx *::before,body.reduced .sub-water i,body.reduced .sprite.art{animation:none!important}
+body.reduced .ws-fx .sparks{display:none}
+
 .sheet .thumb.pic.shore{background:linear-gradient(#45b8dc,#2275bb)}
-.sheet .thumb.pic.shore img{object-fit:cover;object-position:50% 72%;transform:scale(1.25)}
+.sheet .thumb.pic.shore img{object-fit:cover;object-position:50% 55%;transform:scale(1.15)}
+.sheet .thumb.pic.shore.sub img{object-fit:contain;transform:scale(1.3)}
 .sheet .sheet-note{margin:8px 2px 0;color:#6b4325;font-weight:700;font-size:13px}
 .sheet .modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .sheet .mode{background:#fff8e6;border-radius:12px;padding:8px 10px;color:#4a2510;box-shadow:inset 0 1px 3px #57311630}
@@ -191,3 +232,4 @@ img.icon{object-fit:contain}
 .room-view .dive-card .row{display:flex;gap:8px;margin-top:12px}
 .room-view .dive-card .ui-chips{margin-top:8px}
 .room-view .dive-card .ui-chip img{width:20px;height:20px}
+.ws-fx .sparks.anvil{--sd:2s}

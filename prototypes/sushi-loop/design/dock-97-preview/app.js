@@ -1,5 +1,7 @@
-// #97 dock on the shore: the #88 grid home with the dock and the Workshop moved off the plot
-// grid onto the sea shore in front of the pier (blender/shore_kit.py -> kit/). All 20 plots are
+// #97 the Workshop on the shore: the #88 grid home with the dock gone from the plot grid. An
+// open-air Workshop stands in the sea under the rightmost column, stairs down to the submarine
+// floating beside it (ImageGen art in art/, from the Blender block-out blender/shore_kit.py).
+// One unlock opens both: the lights come on and the submarine surfaces. All 20 plots are
 // buildable. The quick trip (grid) and the dive (iris) share one submarine charge.
 // Rules here are a stand-in: the game's are scripts/grid/grid.gd and the expedition book.
 import { sceneTransition } from '../workshop-preview/transition.js';
@@ -22,17 +24,37 @@ const OPEN_PRICES = [120, 220, 380, 600, 900, 1300];
 const VARIETY = [0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7];
 const BUILD = { guest: 150, kitchen: 250 };
 const PIPE_PER_PLOT = 60;
-// The shore: the dock and the Workshop stand in the sea in front of the pier, off the plot grid.
+// The shore: the Workshop and the submarine, in the sea in front of the pier, off the plot grid.
 // x is the piece's centre in grid units from the pier's left edge; w its width; h how far it reaches out.
-const SHORE = { dock: { x: 12.4, w: 3.2, h: 2.9, name: 'Dock' }, workshop: { x: 16.5, w: 3.0, h: 2.9, name: 'Workshop' } };
+// x: the piece's root in grid units from the pier's left edge (the Workshop under column 5's
+// centre, its back edge on the pier front); y: below the pier front; box: its tap area in units.
+const SHORE = {
+  workshop: { x: 18.5, y: 0, name: 'Workshop', box: [-3.2, -.75, 5.25, 5.0] },
+  sub: { x: 14.2, y: 3.35, name: 'Submarine', box: [-.85, -1.15, 1.7, 1.45] },
+};
 const isShore = key => key in SHORE;
+// ImageGen art (512 px): px per grid unit and the root (Workshop: middle of the deck's back edge;
+// submarine: its waterline centre). Feature points are in art px, for the working animation.
+const ART_FILES = import.meta.glob('./art/*.png', { eager: true, query: '?url', import: 'default' });
+const ART = {
+  // the Workshop is drawn at 1.25x the plot scale: its deck spans the column and its streets
+  'workshop-off': { px: 79, root: [287.5, 102.5] }, 'workshop-on': { px: 79, root: [287.5, 102.5] },
+  sub: { px: 230, root: [256, 358] },
+};
+const WS_FX = {
+  bulbs: [[189, 146], [220, 150], [251, 147], [275, 141], [327, 147], [354, 147], [380, 142]],
+  lanterns: [[144, 326], [430, 326]],
+  weld: [307, 207],      // under the hanging hull plate
+  anvil: [200, 280],     // the anvil's face
+};
+const UNLOCK_PRICE = 100;
 // One submarine charge, shared by the quick trip and the dive. Preview recharge time (seconds).
 const CHARGE_SECONDS = 20;
 const TRIP_SALVAGE = 12, DIVE = { cash: 180, salvage: 34 };
 
 const SCENARIOS = {
   mid: () => ({
-    cash: 12400, salvage: 86, variety: 3, opened: 4, claims: 2, rep: .52, mastery: .64, charge: 0, upgrades: 2,
+    cash: 12400, salvage: 86, variety: 3, opened: 4, claims: 2, rep: .52, mastery: .64, charge: 0, upgrades: 2, workshop: 'open',
     plots: {
       '2,3': { state: 'room', kind: 'guest', notes: 24, piles: 4, rate: 18 },
       '1,3': { state: 'room', kind: 'kitchen', rush: true, rate: 12 },
@@ -44,7 +66,7 @@ const SCENARIOS = {
     pipes: [['1,3', '1,2'], ['2,2', '2,3'], ['1,2', '2,3']],
   }),
   new: () => ({
-    cash: 120, salvage: 0, variety: 0, opened: 0, claims: 0, rep: .04, mastery: 0, charge: 0, upgrades: 0,
+    cash: 120, salvage: 0, variety: 0, opened: 0, claims: 0, rep: .04, mastery: 0, charge: 0, upgrades: 0, workshop: 'locked',
     plots: {
       '2,3': { state: 'room', kind: 'guest', notes: 6, piles: 1, rate: 4 },
     },
@@ -93,11 +115,29 @@ function layout() {
 const plotLeft = c => L.pierX + (STREET + c * (PLOT + STREET)) * L.k;
 const plotTop = r => L.pierY + (STREET + r * (PLOT + STREET)) * L.k;
 const shoreX = key => L.pierX + SHORE[key].x * L.k;
+const shoreY = key => L.seaY + SHORE[key].y * L.k;
+const shoreBox = key => { const [x, y, w, h] = SHORE[key].box; return { x: shoreX(key) + x * L.k, y: shoreY(key) + y * L.k, w: w * L.k, h: h * L.k }; };
 const centre = key => {
-  if (isShore(key)) return { x: shoreX(key), y: L.seaY + SHORE[key].h / 2 * L.k };
+  if (isShore(key)) { const b = shoreBox(key); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
   const [c, r] = key.split(',').map(Number); return { x: plotLeft(c) + 1.5 * L.k, y: plotTop(r) + 1.5 * L.k };
 };
 const charged = () => S.charge <= 0;
+const unlocked = () => S.workshop === 'open';
+// art drawn at its root; returns the image and the art-px -> screen mapping
+function artImg(name, cx, cy, cls = '', extra = '') {
+  const a = ART[name], s = L.k / a.px;
+  return `<img class="sprite art ${cls}" src="${ART_FILES[`./art/${name}.png`]}" alt="" style="left:${cx - a.root[0] * s}px;top:${cy - a.root[1] * s}px;width:${512 * s}px;height:${512 * s}px;${extra}">`;
+}
+// the Workshop at work: bulbs and lanterns glow, welding sparks under the plate, a hammer on the anvil
+function workshopFx(cx, cy, cls) {
+  const a = ART['workshop-on'], s = L.k / a.px, at = ([x, y]) => `left:${cx + (x - a.root[0]) * s}px;top:${cy + (y - a.root[1]) * s}px`;
+  let h = `<div class="ws-fx ${cls}" aria-hidden="true">`;
+  WS_FX.bulbs.forEach((b, i) => { h += `<i class="glow bulb" style="${at(b)};--d:${i * .09}s;--r:${L.k * .5}px"></i>`; });
+  WS_FX.lanterns.forEach((b, i) => { h += `<i class="glow lantern" style="${at(b)};--d:${.65 + i * .1}s;--r:${L.k * 1.1}px"></i>`; });
+  h += `<span class="sparks weld" style="${at(WS_FX.weld)}">${'<i></i>'.repeat(7)}</span>`;
+  h += `<span class="sparks anvil" style="${at(WS_FX.anvil)}">${'<i></i>'.repeat(5)}</span>`;
+  return h + '</div>';
+}
 const chargeText = () => { const s = Math.ceil(S.charge); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const keyOf = (c, r) => `${c},${r}`;
 const cr = key => key.split(',').map(Number);
@@ -119,7 +159,7 @@ const isOpen = key => plotOf(key).state !== 'locked';
 const neighbours = key => { const [c, r] = cr(key); return [[c+1,r],[c-1,r],[c,r+1],[c,r-1]].filter(([a,b]) => a>=0&&b>=0&&a<COLS&&b<ROWS).map(([a,b]) => keyOf(a,b)); };
 
 // building heights (kit units) for the tap target and the bubble anchor
-const HEIGHT = { guest: 2.3, kitchen: 2.9, dock: 1.8, workshop: 1.9, locked: 1.1, empty: .6, trash: .8 };
+const HEIGHT = { guest: 2.3, kitchen: 2.9, locked: 1.1, empty: .6, trash: .8 };
 // roof line above the plot centre, in grid units (kit bounding boxes; the kitchen's excludes its steam)
 const ROOF = { guest: 2.3, kitchen: 1.9, dock: 2.1, workshop: 2.0 };
 
@@ -223,7 +263,7 @@ function seaHtml() {
 // ---------------------------------------------------------------- render
 function bubblesFor(key) {
   const p = plotOf(key), out = [];
-  if (key === 'dock' && charged()) out.push({ id: 'trip', html: BUBBLE.trip, label: 'Quick trip ready' });
+  if (key === 'sub' && unlocked() && charged()) out.push({ id: 'trip', html: BUBBLE.trip, label: 'Quick trip ready' });
   if (p.state !== 'room') return out;
   if (p.kind === 'guest' && p.notes > 0) out.push({ id: 'notes', html: BUBBLE.notes, label: `Collect $${p.notes} in notes` });
   if (p.kind === 'kitchen' && p.rush) out.push({ id: 'rush', html: BUBBLE.rush, label: 'Rush ready' });
@@ -260,13 +300,15 @@ function render() {
     for (const i of [0, 2, 3, 5]) if ((i + r) % 2 === 0 || i === 0 || i === 5) h += lampAt(i, r + 1);
   }
   h += spriteImg('life-ring', L.pierX + 7.5 * k, L.seaY - .1 * k) + spriteImg('life-ring', L.pierX + 19.5 * k, L.seaY - .1 * k);
-  // the shore: the dock and the Workshop out on the water, their back edge on the pier front
-  for (const key in SHORE) {
-    const s = SHORE[key], x = shoreX(key);
-    if (key === selected) h += `<div class="select-ring shore" style="left:${x - s.w / 2 * k - 3}px;top:${L.seaY - 3}px;width:${s.w * k + 6}px;height:${s.h * k + 6}px"></div>`;
-    h += spriteImg('shore-' + key, x, L.seaY - .02 * k, 'shore-sprite');
-  }
-  if (!charged()) h += `<div class="charge-tag" role="status" aria-label="Submarine charging, ${chargeText()} left" style="left:${shoreX('dock')}px;top:${L.seaY + SHORE.dock.h * k + 4}px">${ICON.anchor}<span id="charge">${chargeText()}</span></div>`;
+  // the shore: the Workshop on piles under column 5, the submarine floating by its stairs
+  for (const key in SHORE) if (key === selected) { const b = shoreBox(key); h += `<div class="select-ring shore" style="left:${b.x - 3}px;top:${b.y - 3}px;width:${b.w + 6}px;height:${b.h + 6}px"></div>`; }
+  const wx = shoreX('workshop'), wy = shoreY('workshop'), phase = S.workshop;   // locked | opening | open
+  const subState = phase === 'locked' ? 'submerged' : phase === 'opening' ? 'emerging' : 'afloat';
+  h += `<div class="sub-water ${subState}" style="left:${shoreX('sub')}px;top:${shoreY('sub')}px;--k:${k}px"><i></i><i></i><i></i></div>`;
+  h += artImg('sub', shoreX('sub'), shoreY('sub'), `sub ${subState}`, `--k:${k}px`);
+  h += artImg('workshop-off', wx, wy, 'workshop');
+  if (phase !== 'locked') h += artImg('workshop-on', wx, wy, `workshop lit${phase === 'opening' ? ' switching' : ''}`) + workshopFx(wx, wy, phase);
+  if (unlocked() && !charged()) h += `<div class="charge-tag" role="status" aria-label="Submarine charging, ${chargeText()} left" style="left:${shoreX('sub')}px;top:${shoreY('sub') + .55 * k}px">${ICON.anchor}<span id="charge">${chargeText()}</span></div>`;
 
   // tap targets: the plot plus its building above it
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -275,17 +317,18 @@ function render() {
     h += `<button class="plot-hit" data-plot="${key}" aria-label="${plotLabel(key)}" aria-pressed="${selected === key}" style="left:${plotLeft(c)}px;top:${plotTop(r) - lift}px;width:${PLOT * k}px;height:${PLOT * k + lift}px"></button>`;
   }
   for (const key in SHORE) {
-    const s = SHORE[key], lift = HEIGHT[key] * .7 * k;
-    h += `<button class="plot-hit" data-plot="${key}" aria-label="${plotLabel(key)}" aria-pressed="${selected === key}" style="left:${shoreX(key) - s.w / 2 * k}px;top:${L.seaY - lift}px;width:${s.w * k}px;height:${s.h * k + lift}px"></button>`;
+    if (key === 'sub' && !unlocked()) continue;          // a submerged submarine can't be tapped
+    const b = shoreBox(key), w = Math.max(48, b.w), hh = Math.max(48, b.h);
+    h += `<button class="plot-hit" data-plot="${key}" aria-label="${plotLabel(key)}" aria-pressed="${selected === key}" style="left:${b.x + b.w / 2 - w / 2}px;top:${b.y + b.h / 2 - hh / 2}px;width:${w}px;height:${hh}px"></button>`;
   }
   // bubbles: each its own 44 px target above the building
-  for (const key of [...Object.keys(S.plots), 'dock']) {
+  for (const key of [...Object.keys(S.plots), 'sub']) {
     const list = bubblesFor(key); if (!list.length) continue;
     const p = plotOf(key), { x, y } = centre(key);
-    const roof = isShore(key) ? L.seaY + 1.2 * k : y - (ROOF[p.kind] ?? 2) * k;   // top of the building; the dock's caret points at the submarine
+    const roof = isShore(key) ? shoreY(key) - .5 * k : y - (ROOF[p.kind] ?? 2) * k;   // top of the building (the submarine's periscope)
     const top = roof - 47;                               // the caret's tip lands on the roof (face 6–38 px + 12 px caret)
     list.forEach((b, i) => {
-      const bx = x - 22 + (i - (list.length - 1) / 2) * 40;
+      const bx = x - 22 + (key === 'sub' ? -Math.max(50, 1.4 * k) : 0) + (i - (list.length - 1) / 2) * 40;   // the submarine's bubble floats to its left, clear of its target
       h += `<button class="bubble ui-bubble${b.warn ? ' alert' : ''}" data-bubble="${b.id}" data-plot="${key}" aria-label="${b.label}" style="left:${bx}px;top:${top}px"><span class="face">${b.html}</span></button>`;
     });
   }
@@ -353,17 +396,23 @@ const thumb = name => `<div class="thumb pic" aria-hidden="true"><img src="${UI[
 function gbtn(cls, inner, act, o = {}) {
   return `<button class="ui-btn ${cls}" data-act="${act}"${o.disabled ? ' aria-disabled="true"' : ''}${o.label ? ` aria-label="${o.label}"` : ''}>${inner}</button>`;
 }
-const shoreThumb = key => `<div class="thumb pic shore" aria-hidden="true"><img src="${kitUrl('shore-' + key)}" alt=""></div>`;
+const shoreThumb = name => `<div class="thumb pic shore ${name}" aria-hidden="true"><img src="${ART_FILES[`./art/${name}.png`]}" alt=""></div>`;
 function shoreSheet(key) {
+  if (key === 'workshop' && !unlocked()) {
+    return `<div class="head">${shoreThumb('workshop-off')}<div class="ui-chips">
+        <span class="ui-chip">${ICON.anchor}Submarine below</span></div></div>
+      <p class="sheet-note">Fix up the Workshop to light it and raise the submarine.</p>
+      <div class="row">${gbtn('primary', `Unlock · ${img(CASH)}${UNLOCK_PRICE}`, 'unlock', { disabled: S.cash < UNLOCK_PRICE || S.workshop !== 'locked' })}</div>`;
+  }
   if (key === 'workshop') {
-    return `<div class="head">${shoreThumb('workshop')}<div class="ui-chips">
+    return `<div class="head">${shoreThumb('workshop-on')}<div class="ui-chips">
         <span class="ui-chip">${img(SALVAGE)}${S.salvage}</span>
         ${S.upgrades ? `<span class="ui-chip ok">${ICON.upgrade}${S.upgrades} ready</span>` : ''}</div></div>
       <p class="sheet-note">Spend salvage on the submarine's equipment and power-ups.</p>
       <div class="row">${gbtn('primary', 'Enter', 'enter')}</div>`;
   }
   const ready = charged();
-  return `<div class="head">${shoreThumb('dock')}<div class="ui-chips">
+  return `<div class="head">${shoreThumb('sub')}<div class="ui-chips">
       <span class="ui-chip ${ready ? 'ok' : ''}" ${ready ? '' : 'aria-live="polite"'}>${ICON.anchor}${ready ? 'Charged' : `Charging <span class="charge-left">${chargeText()}</span>`}</span></div></div>
     <div class="modes">
       <div class="mode"><b>Dive</b><span>${img(CASH)}${img(SALVAGE)}<i>+ new catches</i></span></div>
@@ -460,18 +509,31 @@ function collect(key) {
   const c = centre(key); render();
   fly(CASH, { x: c.x, y: c.y - L.k * 2 }, '.ui-hud.cash', () => roll('cash', before, S.cash));
 }
+// One unlock opens the Workshop and the submarine: the lights come on bulb by bulb, then the
+// submarine surfaces beside the stairs. The work loop runs from then on.
+const UNLOCK_MS = { lights: 1100, emerge: 1500 };
+function unlock() {
+  if (S.workshop !== 'locked' || S.cash < UNLOCK_PRICE) return;
+  const before = S.cash; S.cash -= UNLOCK_PRICE; roll('cash', before, S.cash);
+  selected = null;                      // close the sheet so the lights and the submarine are in view
+  if (reduced()) { S.workshop = 'open'; return render(); }
+  S.workshop = 'opening'; render();
+  setTimeout(() => { S.workshop = 'open'; if (!inRoom) render(); }, UNLOCK_MS.lights + UNLOCK_MS.emerge);
+}
+
 // The quick trip: reduced salvage only, no cash and no catches, on the shared charge.
 function trip() {
   if (!charged()) return;
   S.charge = CHARGE_SECONDS; const before = S.salvage; S.salvage += TRIP_SALVAGE;
-  const c = centre('dock'); render();
-  fly(SALVAGE, { x: c.x, y: L.seaY - L.k }, '.hud .ui-hud:nth-child(2)', () => roll('salvage', before, S.salvage));
+  const c = centre('sub'); render();
+  fly(SALVAGE, { x: c.x, y: c.y - L.k }, '.hud .ui-hud:nth-child(2)', () => roll('salvage', before, S.salvage));
 }
 async function enter(key) {
   if (inRoom) return;
   const p = plotOf(key); if (p.state !== 'room' && !isShore(key)) return;
-  if (key === 'dock' && !charged()) { const c = centre(key); return callout('The submarine is charging', { x: c.x, y: L.seaY - L.k * 1.4 }); }
-  const c = isShore(key) ? { x: centre(key).x, y: L.seaY + L.k * 1.2 } : centre(key);
+  if (isShore(key) && !unlocked()) return;
+  if (key === 'sub' && !charged()) { const c = centre(key); return callout('The submarine is charging', { x: c.x, y: c.y - L.k * 1.4 }); }
+  const c = isShore(key) ? { ...centre(key), y: centre(key).y + L.k } : centre(key);
   history.pushState({ room: key }, '');
   await sceneTransition(phone, {
     from: { x: c.x, y: c.y - L.k }, reduced: reduced(), loaderIcon: SALVAGE,
@@ -489,7 +551,7 @@ async function enter(key) {
 // (#22-#76) and the native Workshop (#28), which this ticket only re-homes.
 function roomHtml(key, p) {
   if (key === 'workshop') return `<img class="room-shot" src="${WORKSHOP_SHOT}" alt="Workshop (#28)"><div class="scene-tag">The Workshop (#28) opens here.</div>`;
-  if (key === 'dock') return `<img class="room-shot" src="${DIVE_SHOT}" alt="Dive preparation">
+  if (key === 'sub') return `<img class="room-shot" src="${DIVE_SHOT}" alt="Dive preparation">
     <div class="dive-card ui-sheet" id="dive-card"><div class="ui-catalog"><b>Dive preparation</b><p>Starting the dive uses the submarine's charge.</p>
       <div class="row">${gbtn('primary', 'Start dive', 'start-dive').replace('data-act="start-dive"', 'data-dive="start"')}</div></div></div>`;
   if (p.kind === 'guest') return `<img class="room-shot" src="${ROOM_SHOT}" alt="Guest room (native #89 capture)">`;
@@ -512,7 +574,7 @@ async function leave() {
   await sceneTransition(phone, {
     reduced: reduced(), loaderIcon: SALVAGE,
     swap: () => { inRoom = null; roomEl.hidden = true; roomEl.innerHTML = ''; gridEl.hidden = false; selected = key; render(); },
-    to: () => { const c = centre(key); return isShore(key) ? { x: c.x, y: L.seaY + L.k * 1.2 } : { x: c.x, y: c.y - L.k }; },
+    to: () => { const c = centre(key); return isShore(key) ? c : { x: c.x, y: c.y - L.k }; },
   });
   if (diveReward) {   // the dive's rewards land on the HUD once the pier is back
     const r = diveReward, cash = S.cash, salvage = S.salvage; diveReward = null;
@@ -531,7 +593,7 @@ function act(name, btn) {
       if (S.variety < need) { const n = need - S.variety; return callout(`Make ${n} more kind${n > 1 ? 's' : ''} of dish`, at, { warn: true }); }
     }
     if (name === 'upgrade') return callout('Needs ★2 reputation', at, { warn: true });
-    if (name === 'trip' || (name === 'enter' && key === 'dock')) return callout('The submarine is charging', at);
+    if (name === 'trip' || (name === 'enter' && key === 'sub')) return callout('The submarine is charging', at);
     return callout('Not enough cash', at, { warn: true });
   }
   switch (name) {
@@ -551,6 +613,7 @@ function act(name, btn) {
     case 'enter': return enter(key);
     case 'collect': return collect(key);
     case 'trip': return trip();
+    case 'unlock': return unlock();
     case 'link': return callout('Link mode: tap a lit guest room', at);
     case 'upgrade': return callout('Upgrades come with the kitchen line', at);
     case 'more': return callout('Demolish · refunds half', at);
@@ -582,7 +645,7 @@ gridEl.addEventListener('click', e => {
     const key = t.dataset.plot, now = performance.now();
     const double = lastTap.key === key && now - lastTap.t < 400;
     lastTap = { key, t: now };
-    if (double && (plotOf(key).state === 'room' || isShore(key))) return enter(key);
+    if (double && (plotOf(key).state === 'room' || (isShore(key) && unlocked()))) return enter(key);
     if (selected === key && !double) return;          // a second tap keeps the sheet open
     select(key);
     $(`.plot-hit[data-plot="${key}"]`, gridEl)?.focus({ focusVisible: false });
@@ -603,10 +666,10 @@ addEventListener('keydown', e => {
   if (inRoom || !e.key.startsWith('Arrow')) return;
   const from = selected ?? document.activeElement?.dataset?.plot ?? '2,3';
   let n;
-  if (isShore(from)) n = { ArrowUp: from === 'dock' ? '3,3' : '4,3', ArrowLeft: 'dock', ArrowRight: 'workshop', ArrowDown: from }[e.key];
+  if (isShore(from)) n = { ArrowUp: from === 'sub' ? '3,3' : '4,3', ArrowLeft: unlocked() ? 'sub' : from, ArrowRight: 'workshop', ArrowDown: from }[e.key];
   else {
     const [c, r] = cr(from), d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    n = r === ROWS - 1 && d[1] > 0 ? (c >= 4 ? 'workshop' : 'dock')   // down from the shore row reaches the water
+    n = r === ROWS - 1 && d[1] > 0 ? (c >= 4 || !unlocked() ? 'workshop' : 'sub')   // down from the shore row reaches the water
       : keyOf(Math.max(0, Math.min(COLS - 1, c + d[0])), Math.max(0, Math.min(ROWS - 1, r + d[1])));
   }
   e.preventDefault(); select(n); $(`.plot-hit[data-plot="${n}"]`, gridEl)?.focus();

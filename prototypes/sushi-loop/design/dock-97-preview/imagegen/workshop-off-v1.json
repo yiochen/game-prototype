@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Image 1 is the composition and camera reference: a rough 3D block-out of an open-air boatyard workshop seen from a high three-quarter top-front oblique camera (top surfaces drawn true-shape, vertical faces foreshortened to about 0.7). Keep its exact camera angle, framing, footprint and layout: a square timber deck on wooden piles over the sea, NO ROOF, an open timber gantry frame (four posts, two side beams, a red cross beam) with a chain hoist holding a yellow hull plate, a workbench with a pegboard of tools at the back, a welding cart with two gas bottles on the right, salvage crates and a small heap of golden bolts at the front, a spare brass propeller on a stand, a coiled yellow hose, a low wooden rail round the front and right edges, two lamp posts with lanterns at the front corners, and a flight of wooden stairs outside the left edge running down toward the viewer into the water.\nImage 2 is a style reference only: a building from the same game. Match its rendering style exactly: clean stylized low-poly 3D with soft faceted shading, warm saturated colours, crisp edges, no outlines, no texture noise, soft ambient occlusion, gentle light from the upper left.\nMake the workshop richer and more characterful than the block-out while keeping the same layout: weathered maple planks, rope coils, a tool chest, a small anvil, a toolbox, sparks-free and idle. Strings of small round bulbs hang along the gantry beams.\nLIGHTS OFF: it is closed and unlit. Every bulb and lantern is dark and unlit (dull grey glass), no glow, no emissive light anywhere, a slightly dusty, quiet, unused look with a tarp thrown over one crate. Daylight only.\nOnly the workshop, its piles and stairs. Transparent background: no sea, no water surface, no sky, no ground, no shadow plane, no text, no labels, no people.\n",
+  "refs": [
+    "imagegen/blockout-off-square.png",
+    "../room-grid-88-preview/kit/guest.png"
+  ],
+  "out": "imagegen/workshop-off-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 13.8,
+  "usage": {
+    "input_tokens": 2139,
+    "input_tokens_details": {
+      "image_tokens": 1696,
+      "text_tokens": 443
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 3588
+  },
+  "revised_prompt": null
+}
