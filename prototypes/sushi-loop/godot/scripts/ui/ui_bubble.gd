@@ -22,7 +22,8 @@ func _init() -> void:
 	# Downscaled kit art is filtered through its mipmaps, as a browser filters an <img>.
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	for treatment in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]: add_theme_stylebox_override(treatment, StyleBoxEmpty.new())
-	# The text is the accessible name only.
+	# The text is the accessible name only: clipped, so a long name never widens the 44 px target.
+	clip_text = true
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]: add_theme_color_override(key, Color.TRANSPARENT)
 	_shadow = TextureRect.new(); _shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _shadow.stretch_mode = TextureRect.STRETCH_SCALE

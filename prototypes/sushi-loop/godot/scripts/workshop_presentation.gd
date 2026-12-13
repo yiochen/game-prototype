@@ -3,7 +3,7 @@ extends Control
 ## shared by gameplay and --workshop-gallery. The ImageGen room is anchored to
 ## the top and cover-fitted (capped on wide windows over a dimmed copy); the
 ## cradle and ship sit in whatever floor is free between the wall and the card
-## tray, so any portrait shape works. The doorway (tagged "Sushi Bar"), Escape
+## tray, so any portrait shape works. The doorway (its noren sways and glows), Escape
 ## and Back leave. The tray holds the game's one tab control (Equipment |
 ## Power-ups) over the beige catalog. Upgrade pays one level and stays here;
 ## unaffordable buttons are disabled with no shortage message; capped tracks
@@ -54,8 +54,6 @@ var room_rect := Rect2()
 var room: Control
 var sign_label: Label
 var door: Button
-## The doorway's "‹ Sushi Bar" tag: a shared HUD capsule (status only; the doorway is the button).
-var door_tag: UiHud
 var hero: Button
 var cradle: TextureRect
 var ship: ShipCanvas
@@ -71,15 +69,63 @@ var content: VBoxContainer
 var rows: Dictionary = {}
 var _signature := ""
 
-## Room art: cover-fitted room, plus a dimmed copy behind it on wide windows.
+## Room art: cover-fitted room, plus a dimmed copy behind it on wide windows. The doorway
+## is the way out (user, 2026-12-13: no tag): its noren sways and a cyan interactable glow
+## (#61) breathes round the opening; a press flaps the curtain.
 class RoomArt extends Control:
+	const OPENING := Rect2(53, 296, 152, 234)
+	const CURTAIN_TOP := 301.0
+	const CURTAIN_BOTTOM := 393.0
+	const PANELS := [[53.0, 102.0], [102.0, 155.0], [155.0, 205.0]]
+	const NIGHT := Color("1b2137")
+	const GLOW := Color("19e3ff")
 	var texture: Texture2D
 	var rect := Rect2()
+	var reduced := false
+	var t := 0.0
+	var gust := 0.0
+	func _ready() -> void: set_process(true)
+	func poke() -> void: gust = 1.0
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree(): return
+		t += delta; gust = maxf(0.0, gust - delta * 1.4)
+		queue_redraw()
+	func _room(p: Vector2) -> Vector2: return rect.position + p * rect.size.x / ROOM_SIZE.x
 	func _draw() -> void:
 		if rect.size.x < size.x - .5:
 			var scale := maxf(size.x / ROOM_SIZE.x, size.y / ROOM_SIZE.y)
 			draw_texture_rect(texture, Rect2((size - ROOM_SIZE * scale) * .5, ROOM_SIZE * scale), false, Color(.62, .58, .55))
 		draw_texture_rect(texture, rect, false)
+		_draw_door()
+	func _draw_door() -> void:
+		var s := rect.size.x / ROOM_SIZE.x
+		# The glow: a soft cyan frame round the opening, breathing.
+		var pulse := 0.8 if reduced else 0.55 + 0.45 * (0.5 + 0.5 * sin(t * TAU / 1.8))
+		var frame := Rect2(_room(OPENING.position), OPENING.size * s)
+		for i in 4:
+			var grow := (1.5 + i * 3.5) * s
+			var box := StyleBoxFlat.new(); box.draw_center = false
+			box.border_color = Color(GLOW, pulse * [1.0, 0.5, 0.28, 0.12][i])
+			box.set_border_width_all(maxi(1, int(round((3.0 if i == 0 else 4.0) * s))))
+			box.set_corner_radius_all(int(6.0 * s + grow))
+			draw_style_box(box, frame.grow(grow))
+		if reduced and gust <= 0.0: return
+		# The noren: each panel hangs from the rod and sways from its hem, a little out of step.
+		draw_rect(Rect2(_room(Vector2(OPENING.position.x, CURTAIN_TOP)), Vector2(OPENING.size.x, CURTAIN_BOTTOM - CURTAIN_TOP + 4.0) * s), NIGHT)
+		var size_px := texture.get_size()
+		var rows := 8
+		for i in PANELS.size():
+			var x0: float = PANELS[i][0]; var x1: float = PANELS[i][1]
+			var sway := (0.0 if reduced else 2.2 * sin(t * 1.9 + i * 0.9)) + gust * 9.0 * sin(t * 9.0 + i * 0.6) * (1.0 if i != 1 else -1.0)
+			var lift := gust * 10.0
+			for r in rows:
+				var a := float(r) / rows; var b := float(r + 1) / rows
+				var ya := lerpf(CURTAIN_TOP, CURTAIN_BOTTOM, a); var yb := lerpf(CURTAIN_TOP, CURTAIN_BOTTOM, b)
+				var da := sway * pow(a, 1.4); var db := sway * pow(b, 1.4)
+				var la := lift * a * a; var lb := lift * b * b
+				var pts := PackedVector2Array([_room(Vector2(x0 + da, ya - la)), _room(Vector2(x1 + da, ya - la)), _room(Vector2(x1 + db, yb - lb)), _room(Vector2(x0 + db, yb - lb))])
+				var uvs := PackedVector2Array([Vector2(x0, ya) / size_px, Vector2(x1, ya) / size_px, Vector2(x1, yb) / size_px, Vector2(x0, yb) / size_px])
+				draw_polygon(pts, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), uvs, texture)
 
 ## The ship on its cradle, the test-fire harpoon and new-look sparkles.
 class ShipCanvas extends Control:
@@ -207,8 +253,8 @@ func _ready() -> void:
 	sign_label = _label(self, heavy); sign_label.text = "Workshop"; sign_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; sign_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sign_label.add_theme_color_override("font_color", Color("5a2f12"))
 	door = _flat_button("Back to the Sushi Bar"); add_child(door)
+	door.button_down.connect(func(): room.poke())
 	door.pressed.connect(func(): leave())
-	door_tag = UiHud.new(); door.add_child(door_tag)
 	cradle = TextureRect.new(); cradle.texture = ShipArt.texture("cradle.png"); cradle.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; cradle.stretch_mode = TextureRect.STRETCH_SCALE; cradle.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(cradle)
 	ship = ShipCanvas.new(); ship.mouse_filter = Control.MOUSE_FILTER_IGNORE; ship.set_process(false); add_child(ship)
 	hero = _flat_button("Test-fire the harpoon"); add_child(hero)
@@ -348,6 +394,7 @@ func refresh(value: Dictionary) -> void:
 		row.row.accessibility_name = "%s, level %d of %d%s" % [COPY[id].name, lvl, int(t.max_level), ", maximum" if maxed else ""]
 	_sync_tabs()
 	ship.tiers = view.gear.tiers; ship.harpoon_tier = _tier("harpoon"); ship.queue_redraw()
+	room.reduced = reduced_motion
 	hero.accessibility_name = "Test-fire the harpoon"
 	door.disabled = interaction_blocked
 	layout(area, safe_top)
@@ -412,12 +459,10 @@ func layout(value: Rect2, inset := 0.0) -> void:
 	var k := unit * 720.0 / 390.0
 	if not is_equal_approx(_kit, k):
 		_kit = k
-		door_tag.setup({"glyph": "back", "text": "Sushi Bar", "status": true}, k)
 		salvage_pill.setup({"icon": "currency/salvage", "text": str(int(state.get("workshop", {}).get("salvage", 0))), "status": true}, k)
 		tray.configure(UiKit.sheet(), k)
 		var well := UiKit.catalog(); well.fill = Color.TRANSPARENT
 		catalog_shade.configure(well, k)
-	door_tag.position = Vector2((door.size.x - door_tag.size.x) * .5, door.size.y - door_tag.size.y * .55)
 	# Salvage balance, top right in the shared HUD pill (10 kit px in, as on the grid home).
 	salvage_pill.position = origin + Vector2(W - salvage_pill.size.x - 10.0 * k, maxf(inset - origin.y, 0.0) + 30 * unit)
 	# Tray: tabs over the beige catalog, rows compact on short screens.

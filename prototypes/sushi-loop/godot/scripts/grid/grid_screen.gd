@@ -7,7 +7,7 @@ extends Control
 ## a room enters it (the game plays the iris); tapping the sea or a street closes the
 ## sheet. The shore (#97, design/dock-97-preview/) has two more targets off the grid: the
 ## Workshop (locked until one unlock lights it and raises the submarine) and the submarine
-## (Dive, or the ⚓ quick trip, on one charge). Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
+## (Dive or Quick trip, on one charge; ⚓ shows it is charged and opens the sheet). Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
 ## selection. Reads the session snapshot's `grid`, `rooms`, cash and salvage, and asks
 ## for commands; the game sends them through dispatch() and calls refresh() each frame.
 signal command_requested(request: Dictionary)
@@ -341,9 +341,9 @@ func _plot_label(p: Dictionary) -> String:
 ## 💵 notes waiting and ⚠ plates dropped on each guest room, each its own 44 px target.
 func _wanted_bubbles() -> Array:
 	var list := []
-	# ⚓ on the surfaced, charged submarine: the quick trip.
+	# ⚓ on the surfaced, charged submarine: it opens Expedition (Dive or Quick trip).
 	if _workshop == "open" and _charge.ready and not _dive_pending:
-		list.append({"id": "sub/trip", "art": "bubbles/anchor", "name": "Quick trip", "alert": false, "key": "sub", "index": 0, "of": 1})
+		list.append({"id": "sub/trip", "art": "bubbles/anchor", "name": "Expedition ready", "alert": false, "key": "sub", "index": 0, "of": 1})
 	for p in _grid.get("plots", []):
 		if p.state != "room" or not _rooms.has(p.key): continue
 		var r: Dictionary = _rooms[p.key]
@@ -402,8 +402,8 @@ func _bubble_tapped(id: String) -> void:
 		_select(key)
 		say("Full: plates lost", true, Vector2(_art.centre(key).x, _art.roof(key) - 4.0 * _unit))
 	elif what == "trip":
-		var bubble: UiBubble = _bubbles[id]
-		_trip(bubble.get_global_rect().get_center() - get_global_rect().position)
+		# ⚓ only opens Expedition (user, 2026-12-13): a one-tap trip would hide the dive.
+		_select(key)
 
 ## The quick trip: salvage only, on the charge. The salvage flies to its pill.
 func _trip(from: Vector2) -> void:

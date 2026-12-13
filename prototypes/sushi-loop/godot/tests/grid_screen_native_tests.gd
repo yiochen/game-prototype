@@ -4,7 +4,7 @@ extends SceneTree
 ## the room still selected; the sea closes the sheet; Back closes the menu, then the sheet.
 ## Bubbles collect; a disabled action explains itself; + Pipe lights the rooms it can reach.
 ## The game refreshes the screen every frame; a refresh must not rebuild its buttons.
-## #97: the shore Workshop and the submarine off the grid, their one unlock, the quick trip
+## #97: the shore Workshop and the submarine off the grid, their one unlock, ⚓ opening Expedition, the quick trip
 ## and the dive on one charge, and the charge bar in place of the buttons at the same height.
 const Session = preload("res://scripts/session.gd")
 const Grid = preload("res://scripts/grid/grid.gd")
@@ -231,8 +231,16 @@ func shore() -> void:
 	if trip:
 		var bubble_rect: Rect2 = trip.get_global_rect()
 		var sub_rect: Rect2 = sub.get_global_rect()
-		check(absf(bubble_rect.get_center().x - sub_rect.get_center().x) < 2.0, "⚓ sits right over the submarine")
+		check(absf(bubble_rect.get_center().x - sub_rect.get_center().x) < 2.0, "⚓ sits right over the submarine (%.1f vs %.1f)" % [bubble_rect.get_center().x, sub_rect.get_center().x])
 		check(bubble_rect.end.y <= sub_rect.position.y + 6.0, "⚓ is clear of the submarine's target")
+
+	# ⚓ only opens Expedition; it never makes the trip itself.
+	var salvage := int(app.session.snapshot().expedition.salvage)
+	if trip: await tap(trip)
+	await live(3)
+	check(grid()._selected == "sub" and sheet_title() == "Expedition", "a touch on ⚓ opens Expedition")
+	check(int(app.session.snapshot().expedition.salvage) == salvage and grid().bubble("sub", "trip") != null, "and spends nothing")
+	app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST); await live(2)
 
 	# The submarine's sheet: Expedition, Dive and Quick trip, no Charged chip.
 	await tap(sub); await live(3)
@@ -242,12 +250,13 @@ func shore() -> void:
 	var charged_height: float = grid()._sheet.size.y
 	var charged_top: float = grid()._sheet.position.y
 
-	# The quick trip from ⚓: 12 salvage, no cash, and the charge is spent.
-	var salvage := int(app.session.snapshot().expedition.salvage)
+	# Quick trip: 12 salvage, no cash, and the charge is spent.
 	coins = int(app.session.snapshot().coins)
-	if trip: await tap(trip)
+	var quick = grid().sheet_button("Quick trip for 12 salvage")
+	if quick: await tap(quick)
+	quick = null
 	await live(3)
-	check(int(app.session.snapshot().expedition.salvage) == salvage + 12 and int(app.session.snapshot().coins) == coins, "⚓ pays 12 salvage and no cash")
+	check(int(app.session.snapshot().expedition.salvage) == salvage + 12 and int(app.session.snapshot().coins) == coins, "Quick trip pays 12 salvage and no cash")
 	check(grid().bubble("sub", "trip") == null, "⚓ is gone while charging")
 	check(grid()._charge_tag.visible and grid()._charge_tag.accessibility_name.begins_with("Submarine charging"), "a charge tag hangs under the submarine")
 	check(grid().sheet_button("Dive") == null and grid()._meter != null and grid()._meter.is_visible_in_tree(), "while charging a bar replaces the buttons")
