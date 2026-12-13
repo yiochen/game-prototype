@@ -12,7 +12,7 @@ test('the Workshop stands on the shore under the rightmost column; all 20 plots 
   await page.goto(path);
   await expect(page.locator('.plot-hit')).toHaveCount(22);
   const ws = await box(page, workshop), col = await box(page, '.plot-hit[data-plot="4,3"]'), sea = await box(page, '.sea');
-  expect(Math.abs((ws.x + ws.width * (3.2 / 5.25)) - (col.x + col.width / 2))).toBeLessThan(3);   // deck centre under the column
+  expect(Math.abs((ws.x + ws.width * (2.55 / 4.2)) - (col.x + col.width / 2))).toBeLessThan(3);   // deck centre under the column
   expect(ws.y + ws.height).toBeGreaterThan(sea.y + 40);
   for (const sel of [workshop, sub]) expect(Math.min((await box(page, sel)).width, (await box(page, sel)).height), sel).toBeGreaterThanOrEqual(44);
   await tapAt(page, '.plot-hit[data-plot="3,3"]', .3);
@@ -32,6 +32,12 @@ test('one unlock lights the Workshop and raises the submarine, which can then be
   await expect(page.locator('.sprite.sub')).toHaveClass(/afloat/, { timeout: 4000 });
   await expect(page.locator('.ws-fx .sparks')).toHaveCount(2);
   await expect(page.locator('.bubble[data-bubble=trip]')).toBeVisible();
+  const hit = await box(page, sub);
+  await page.waitForTimeout(700);                                                       // the bubble's pop-in settles
+  const bub = await box(page, '.bubble[data-bubble=trip]');
+  expect(Math.abs(bub.x + bub.width / 2 - (hit.x + hit.width / 2))).toBeLessThan(2);   // right over the submarine
+  expect(bub.y + bub.height).toBeLessThanOrEqual(hit.y + 1);                           // and clear of its target
+  expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(48);
   await tapAt(page, sub, .7);
   await expect(page.locator('#sheet [data-act=enter]')).toHaveText('Dive');
 });

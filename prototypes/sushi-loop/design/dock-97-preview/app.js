@@ -29,17 +29,17 @@ const PIPE_PER_PLOT = 60;
 // x: the piece's root in grid units from the pier's left edge (the Workshop under column 5's
 // centre, its back edge on the pier front); y: below the pier front; box: its tap area in units.
 const SHORE = {
-  workshop: { x: 18.5, y: 0, name: 'Workshop', box: [-3.2, -.75, 5.25, 5.0] },
-  sub: { x: 14.2, y: 3.35, name: 'Submarine', box: [-.85, -1.15, 1.7, 1.45] },
+  workshop: { x: 18.5, y: 0, name: 'Workshop', box: [-2.55, -.6, 4.2, 4.0] },
+  sub: { x: 14.85, y: 2.75, name: 'Submarine', box: [-1.0, -1.55, 2.0, 1.85] },
 };
 const isShore = key => key in SHORE;
 // ImageGen art (512 px): px per grid unit and the root (Workshop: middle of the deck's back edge;
 // submarine: its waterline centre). Feature points are in art px, for the working animation.
 const ART_FILES = import.meta.glob('./art/*.png', { eager: true, query: '?url', import: 'default' });
 const ART = {
-  // the Workshop is drawn at 1.25x the plot scale: its deck spans the column and its streets
-  'workshop-off': { px: 79, root: [287.5, 102.5] }, 'workshop-on': { px: 79, root: [287.5, 102.5] },
-  sub: { px: 230, root: [256, 358] },
+  // the Workshop at the plot scale (its deck is as wide as a plot); the submarine about two units wide
+  'workshop-off': { px: 99, root: [287.5, 102.5] }, 'workshop-on': { px: 99, root: [287.5, 102.5] },
+  sub: { px: 185, root: [256, 358] },
 };
 const WS_FX = {
   bulbs: [[189, 146], [220, 150], [251, 147], [275, 141], [327, 147], [354, 147], [380, 142]],
@@ -117,6 +117,8 @@ const plotTop = r => L.pierY + (STREET + r * (PLOT + STREET)) * L.k;
 const shoreX = key => L.pierX + SHORE[key].x * L.k;
 const shoreY = key => L.seaY + SHORE[key].y * L.k;
 const shoreBox = key => { const [x, y, w, h] = SHORE[key].box; return { x: shoreX(key) + x * L.k, y: shoreY(key) + y * L.k, w: w * L.k, h: h * L.k }; };
+// a shore piece's tap target: its box, grown to at least 48 px each way about the box's centre
+const hitRect = key => { const b = shoreBox(key), w = Math.max(48, b.w), h = Math.max(48, b.h); return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w, h }; };
 const centre = key => {
   if (isShore(key)) { const b = shoreBox(key); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
   const [c, r] = key.split(',').map(Number); return { x: plotLeft(c) + 1.5 * L.k, y: plotTop(r) + 1.5 * L.k };
@@ -318,17 +320,17 @@ function render() {
   }
   for (const key in SHORE) {
     if (key === 'sub' && !unlocked()) continue;          // a submerged submarine can't be tapped
-    const b = shoreBox(key), w = Math.max(48, b.w), hh = Math.max(48, b.h);
-    h += `<button class="plot-hit" data-plot="${key}" aria-label="${plotLabel(key)}" aria-pressed="${selected === key}" style="left:${b.x + b.w / 2 - w / 2}px;top:${b.y + b.h / 2 - hh / 2}px;width:${w}px;height:${hh}px"></button>`;
+    const b = hitRect(key);
+    h += `<button class="plot-hit" data-plot="${key}" aria-label="${plotLabel(key)}" aria-pressed="${selected === key}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></button>`;
   }
   // bubbles: each its own 44 px target above the building
   for (const key of [...Object.keys(S.plots), 'sub']) {
     const list = bubblesFor(key); if (!list.length) continue;
     const p = plotOf(key), { x, y } = centre(key);
-    const roof = isShore(key) ? shoreY(key) - .5 * k : y - (ROOF[p.kind] ?? 2) * k;   // top of the building (the submarine's periscope)
+    const roof = isShore(key) ? Math.min(shoreY(key) - 1.66 * k, hitRect(key).y) : y - (ROOF[p.kind] ?? 2) * k;   // top of the building; over the submarine, its periscope, clear of its target
     const top = roof - 47;                               // the caret's tip lands on the roof (face 6–38 px + 12 px caret)
     list.forEach((b, i) => {
-      const bx = x - 22 + (key === 'sub' ? -Math.max(50, 1.4 * k) : 0) + (i - (list.length - 1) / 2) * 40;   // the submarine's bubble floats to its left, clear of its target
+      const bx = x - 22 + (i - (list.length - 1) / 2) * 40;
       h += `<button class="bubble ui-bubble${b.warn ? ' alert' : ''}" data-bubble="${b.id}" data-plot="${key}" aria-label="${b.label}" style="left:${bx}px;top:${top}px"><span class="face">${b.html}</span></button>`;
     });
   }

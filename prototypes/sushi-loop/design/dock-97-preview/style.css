@@ -64,7 +64,8 @@ body.fill .phone{border-radius:0}
 .select-ring{position:absolute;border:3px solid #fff1d3;border-radius:9px;box-shadow:0 0 0 2px #32636baa,0 0 14px 3px #fff1d3aa;pointer-events:none;animation:ring 1.3s ease-in-out infinite alternate}
 @keyframes ring{from{box-shadow:0 0 0 2px #32636baa,0 0 8px 2px #fff1d377}to{box-shadow:0 0 0 2px #32636baa,0 0 18px 5px #fff1d3cc}}
 
-.bubble{position:absolute;width:44px;height:44px;border:0;padding:0;background:transparent;cursor:pointer;display:grid;place-items:center;touch-action:manipulation;animation:bob 1.6s ease-in-out infinite alternate}
+/* .bubble.ui-bubble: the built site may load ui-kit.css after this file, and .ui-bubble is position:relative */
+.bubble,.bubble.ui-bubble{position:absolute;width:44px;height:44px;border:0;padding:0;background:transparent;cursor:pointer;display:grid;place-items:center;touch-action:manipulation;animation:bob 1.6s ease-in-out infinite alternate}
 .bubble:nth-of-type(2n){animation-delay:-.7s}
 @keyframes bob{from{transform:translateY(0)}to{transform:translateY(-4px)}}
 
