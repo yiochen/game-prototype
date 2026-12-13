@@ -152,5 +152,12 @@ func run() -> void:
 	await live(3)
 	var tiles: int = snap().floor_styles.painted.values().count("linen")
 	check(tiles > 0 and int(snap().coins) == coins - 5 * tiles, "a stroke paints tiles and pays 5 for each")
+	# Every tile paints, including under the belt, a hatch and a stool.
+	var under := {}
+	for o in snap().objects:
+		if str(o.id) in ["loop-2", "hatch-W3-0", "seat-1"]: under[str(o.id)] = Vector2i(int(o.x), int(o.y))
+	for id in under:
+		await tap_at(screen(under[id]) + Vector2(0, app.world.cell * 0.3)); await live(2)
+		check(snap().floor_styles.painted.get("%s,%s" % [under[id].x, under[id].y], "") == "linen", "a tap paints the tile under %s" % id)
 	print("build palette native: %s checks, %s failures" % [count, failures.size()])
 	quit(1 if failures.size() > 0 else 0)

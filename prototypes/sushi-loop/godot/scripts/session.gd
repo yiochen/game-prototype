@@ -886,7 +886,7 @@ func _room_floor(request: Dictionary) -> Dictionary:
 			for at in cells:
 				var cell := Vector2i(int(at.x), int(at.y))
 				var key := "%s,%s" % [cell.x, cell.y]
-				if painted.get(key, "cream") == brush or _room_fixture(_object_at(cell)): continue
+				if painted.get(key, "cream") == brush: continue
 				if int(_state.coins) < price:
 					short = price - int(_state.coins)
 					break
