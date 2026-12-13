@@ -416,10 +416,7 @@ function shoreSheet(key) {
   const ready = charged();
   return `${sheetTitle(key)}<div class="head">${shoreThumb('sub')}<div class="ui-chips">
       <span class="ui-chip ${ready ? 'ok' : ''}" ${ready ? '' : 'aria-live="polite"'}>${ICON.anchor}${ready ? 'Charged' : `Charging <span class="charge-left">${chargeText()}</span>`}</span></div></div>
-    <div class="modes">
-      <div class="mode"><b>Dive</b><span>${img(CASH)}${img(SALVAGE)}<i>+ new catches</i></span></div>
-      <div class="mode"><b>Quick trip</b><span>${img(SALVAGE)}<i>less salvage</i></span></div>
-    </div>
+    <!-- no mode cards (user, 2026-12-13): the buttons say it once; only the quick trip shows its yield -->
     <p class="sheet-note">Either one uses the submarine's charge.</p>
     <div class="row">${gbtn('primary', 'Dive', 'enter', { disabled: !ready, label: 'Dive' })}${gbtn('secondary', `Quick trip · ${img(SALVAGE)}${TRIP_SALVAGE}`, 'trip', { disabled: !ready, label: `Quick trip for ${TRIP_SALVAGE} salvage` })}</div>`;
 }
