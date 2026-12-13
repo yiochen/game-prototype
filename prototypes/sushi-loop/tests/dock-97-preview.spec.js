@@ -25,6 +25,7 @@ test('one unlock lights the Workshop and raises the submarine, which can then be
   await expect(page.locator('.sprite.sub')).toHaveClass(/submerged/);
   await expect(page.locator('.sprite.lit')).toHaveCount(0);
   await tapAt(page, workshop, .6);
+  await expect(page.getByRole('dialog', { name: 'Workshop' })).toBeVisible();
   await page.locator('#sheet [data-act=unlock]').click();
   await expect(page.locator('#cash')).toHaveText('20');
   await expect(page.locator('.sprite.lit')).toHaveCount(1);
@@ -40,6 +41,7 @@ test('one unlock lights the Workshop and raises the submarine, which can then be
   expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(48);
   await tapAt(page, sub, .7);
   await expect(page.locator('#sheet [data-act=enter]')).toHaveText('Dive');
+  await expect(page.locator('#sheet .sheet-title')).toHaveText('Expedition');
 });
 
 test('the quick trip spends the charge, so the dive waits for the recharge', async ({ page }) => {

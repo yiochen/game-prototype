@@ -342,7 +342,7 @@ function render() {
       <button class="ui-hud icon" data-hud="menu" aria-label="Menu">${ICON.menu}</button></div>`;
   if (!safeProbe.offsetHeight && matchMedia('(pointer: fine)').matches) h += STATUS_BAR;   // desktop review only; a phone draws its own
   if (menuOpen) h += menuHtml(need);
-  h += `<div class="sheet ui-sheet${selected ? '' : ' hidden'}" id="sheet" role="dialog" aria-label="Plot" aria-hidden="${!selected}"><span class="ui-grab"></span><div class="ui-catalog">${selected ? sheetHtml(selected, need) : ''}</div></div>`;
+  h += `<div class="sheet ui-sheet${selected ? '' : ' hidden'}" id="sheet" role="dialog" ${selected && isShore(selected) ? 'aria-labelledby="sheet-title"' : 'aria-label="Plot"'} aria-hidden="${!selected}"><span class="ui-grab"></span><div class="ui-catalog">${selected ? sheetHtml(selected, need) : ''}</div></div>`;
   gridEl.style.setProperty('--hud-top', L.hudY + 'px');
   gridEl.innerHTML = h;
   justBuilt = null;
@@ -396,22 +396,25 @@ function gbtn(cls, inner, act, o = {}) {
   return `<button class="ui-btn ${cls}" data-act="${act}"${o.disabled ? ' aria-disabled="true"' : ''}${o.label ? ` aria-label="${o.label}"` : ''}>${inner}</button>`;
 }
 const shoreThumb = name => `<div class="thumb pic shore ${name}" aria-hidden="true"><img src="${ART_FILES[`./art/${name}.png`]}" alt=""></div>`;
+// the shore sheets carry a title (user, 2026-12-13): the Workshop, and the submarine's Expedition
+const SHEET_TITLE = { workshop: 'Workshop', sub: 'Expedition' };
+const sheetTitle = key => `<h2 class="sheet-title" id="sheet-title">${SHEET_TITLE[key]}</h2>`;
 function shoreSheet(key) {
   if (key === 'workshop' && !unlocked()) {
-    return `<div class="head">${shoreThumb('workshop-off')}<div class="ui-chips">
+    return `${sheetTitle(key)}<div class="head">${shoreThumb('workshop-off')}<div class="ui-chips">
         <span class="ui-chip">${ICON.anchor}Submarine below</span></div></div>
       <p class="sheet-note">Fix up the Workshop to light it and raise the submarine.</p>
       <div class="row">${gbtn('primary', `Unlock · ${img(CASH)}${UNLOCK_PRICE}`, 'unlock', { disabled: S.cash < UNLOCK_PRICE || S.workshop !== 'locked' })}</div>`;
   }
   if (key === 'workshop') {
-    return `<div class="head">${shoreThumb('workshop-on')}<div class="ui-chips">
+    return `${sheetTitle(key)}<div class="head">${shoreThumb('workshop-on')}<div class="ui-chips">
         <span class="ui-chip">${img(SALVAGE)}${S.salvage}</span>
         ${S.upgrades ? `<span class="ui-chip ok">${ICON.upgrade}${S.upgrades} ready</span>` : ''}</div></div>
       <p class="sheet-note">Spend salvage on the submarine's equipment and power-ups.</p>
       <div class="row">${gbtn('primary', 'Enter', 'enter')}</div>`;
   }
   const ready = charged();
-  return `<div class="head">${shoreThumb('sub')}<div class="ui-chips">
+  return `${sheetTitle(key)}<div class="head">${shoreThumb('sub')}<div class="ui-chips">
       <span class="ui-chip ${ready ? 'ok' : ''}" ${ready ? '' : 'aria-live="polite"'}>${ICON.anchor}${ready ? 'Charged' : `Charging <span class="charge-left">${chargeText()}</span>`}</span></div></div>
     <div class="modes">
       <div class="mode"><b>Dive</b><span>${img(CASH)}${img(SALVAGE)}<i>+ new catches</i></span></div>
