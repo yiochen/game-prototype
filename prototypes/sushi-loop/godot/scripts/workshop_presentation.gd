@@ -3,7 +3,7 @@ extends Control
 ## shared by gameplay and --workshop-gallery. The ImageGen room is anchored to
 ## the top and cover-fitted (capped on wide windows over a dimmed copy); the
 ## cradle and ship sit in whatever floor is free between the wall and the card
-## tray, so any portrait shape works. The doorway (its noren sways and glows), Escape
+## tray, so any portrait shape works. The doorway (its noren sways), Escape
 ## and Back leave. The tray holds the game's one tab control (Equipment |
 ## Power-ups) over the beige catalog. Upgrade pays one level and stays here;
 ## unaffordable buttons are disabled with no shortage message; capped tracks
@@ -78,7 +78,6 @@ class RoomArt extends Control:
 	const CURTAIN_BOTTOM := 393.0
 	const PANELS := [[53.0, 102.0], [102.0, 155.0], [155.0, 205.0]]
 	const NIGHT := Color("1b2137")
-	const GLOW := Color("19e3ff")
 	var texture: Texture2D
 	var rect := Rect2()
 	var reduced := false
@@ -98,18 +97,8 @@ class RoomArt extends Control:
 		draw_texture_rect(texture, rect, false)
 		_draw_door()
 	func _draw_door() -> void:
-		var s := rect.size.x / ROOM_SIZE.x
-		# The glow: a soft cyan frame round the opening, breathing.
-		var pulse := 0.8 if reduced else 0.55 + 0.45 * (0.5 + 0.5 * sin(t * TAU / 1.8))
-		var frame := Rect2(_room(OPENING.position), OPENING.size * s)
-		for i in 4:
-			var grow := (1.5 + i * 3.5) * s
-			var box := StyleBoxFlat.new(); box.draw_center = false
-			box.border_color = Color(GLOW, pulse * [1.0, 0.5, 0.28, 0.12][i])
-			box.set_border_width_all(maxi(1, int(round((3.0 if i == 0 else 4.0) * s))))
-			box.set_corner_radius_all(int(6.0 * s + grow))
-			draw_style_box(box, frame.grow(grow))
 		if reduced and gust <= 0.0: return
+		var s := rect.size.x / ROOM_SIZE.x
 		# The noren: each panel hangs from the rod and sways from its hem, a little out of step.
 		draw_rect(Rect2(_room(Vector2(OPENING.position.x, CURTAIN_TOP)), Vector2(OPENING.size.x, CURTAIN_BOTTOM - CURTAIN_TOP + 4.0) * s), NIGHT)
 		var size_px := texture.get_size()
