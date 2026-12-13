@@ -642,7 +642,7 @@ function paintTo(c) {
   paint.last = c;
   const price = floorOf(brush).price;
   for (const { x, y } of cells) {
-    if (!inside(x, y) || FIXED.has(key(x, y)) || S.floor[y * N + x] === brush) continue;
+    if (!inside(x, y) || S.floor[y * N + x] === brush) continue;
     if (price > S.cash) { paint.stopped = true; callout(`Need $${money(price - S.cash)} more`, { x: base(x, y).x, y: base(x, y).y - 0.6 * cell }); break; }
     S.floor[y * N + x] = brush; S.cash -= price; paint.spent += price; paint.at = { x, y };
     $('#cash').textContent = money(S.cash); shownCash = S.cash;
