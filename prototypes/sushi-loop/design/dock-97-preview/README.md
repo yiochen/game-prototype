@@ -14,6 +14,7 @@ The #88 grid home with the dock gone from the plot grid (user, 2026-12-13). Awai
   - `imagegen/sub-v1.png`: the Blender submarine plus the lit Workshop as style reference (`sub-prompt.txt`).
   - `art/` holds them at 512 px. `app.js` `ART` gives each one's px per grid unit and root, and `WS_FX` the bulb, lantern, weld and anvil points for the work loop.
 - **Keys.** Arrow down from the shore row reaches the submarine (once surfaced) or the Workshop; left/right moves between them; up returns to the row.
+- **No rowboat.** The #88 sea drops its moored rowboat, which read as tappable beside the submarine (user).
 - **Not here.** Dive and Workshop scenes are stand-in pictures. The $100 unlock price stays until tuning (user). There is no trash on the Workshop: the unlock replaces the design doc's dock trash (user).
 - **Built-site bubbles.** The build can load `ui-kit.css` after `style.css`, where `.ui-bubble` is `position:relative`; `.bubble.ui-bubble` pins it absolute. Without it every bubble drifts on GitHub Pages but not in the dev server.
 - **Review.** `?state=mid|new`, `?size=390x844|360x740|fill`, `?select=sub|workshop|c,r`, `?charge=N`. Captures: `review/` (`locked-*`, `unlock-1..4` through the unlock, `home-390`, `sub-sheet-390`). Test: `tests/dock-97-preview.spec.js` (real touches on a 360 px phone).

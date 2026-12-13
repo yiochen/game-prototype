@@ -201,7 +201,7 @@ function pipesSvg() {
 
 // ---------------------------------------------------------------- the sea below the pier
 // Depth bands, the pier's shadow and foam, caustics in the shallows, kelp below the surface,
-// fish shadows, wave crests and glints, and Blender props bobbing on top (rowboat, islet, buoy, crate, gull).
+// fish shadows, wave crests and glints, and Blender props bobbing on top (islet, buoy, crate, gull). No rowboat (user, 2026-12-13: it read as tappable beside the submarine).
 function seaHtml() {
   const W = L.W, top = L.seaY - 4, H = L.H - top, k = L.k;
   const at = (fx, fy) => ({ x: W * fx, y: top + H * fy });
@@ -242,11 +242,9 @@ function seaHtml() {
     svg += `<ellipse class="ring" style="animation-delay:${-i * .2}s" cx="${x}" cy="${k * .55}" rx="${k * .42}" ry="${k * .16}"/>`; }
   // ripples under floating things
   const ripples = (p, rx) => [0, 1].map(n => `<ellipse class="ripple" style="animation-delay:${-n * 1.2}s" cx="${p.x}" cy="${p.y - top}" rx="${rx}" ry="${rx * .38}"/>`).join('');
-  const boat = at(.16, .2), islet = at(.17, .7), buoy = at(.8, .52), crate = at(.58, .82);
-  svg += ripples(boat, k * 1.4) + ripples(buoy, k * .6) + ripples(crate, k * .55);
+  const islet = at(.17, .7), buoy = at(.8, .52), crate = at(.58, .82);
+  svg += ripples(buoy, k * .6) + ripples(crate, k * .55);
   svg += `<ellipse class="foam-ring" cx="${islet.x}" cy="${islet.y - top}" rx="${k * 1.6}" ry="${k * .7}"/><ellipse class="foam-ring" style="animation-delay:-1.3s" cx="${islet.x}" cy="${islet.y - top}" rx="${k * 1.85}" ry="${k * .82}"/>`;
-  // the rowboat's mooring line to the nearest pile
-  svg += `<path d="M${boat.x + k * .5} ${boat.y - top - k * .1} Q${boat.x + k * .9} ${k * .9} ${L.pierX + 6 * k} ${k * .45}" fill="none" stroke="#e3cfa0" stroke-width="1.5" opacity=".9"/>`;
   // a gull's shadow on the water, under the flying gull
   svg += `<g class="gull-flight" style="animation-duration:19s"><ellipse cx="0" cy="${H * .42}" rx="${k * .55}" ry="${k * .14}" fill="#062a4a" opacity=".22"/></g>`;
 
@@ -254,7 +252,6 @@ function seaHtml() {
   // kelp under the surface (faint, tinted by the water)
   for (const [fx, fy, s] of [[.06, .44, 1], [.9, .3, .8], [.42, .95, 1.1], [.95, .9, .9]]) html += spriteImg('kelp', W * fx, top + H * fy, 'underwater', s);
   html += spriteImg('islet', islet.x, islet.y + k * .1, '', 1.5);
-  html += spriteImg('rowboat', boat.x, boat.y, 'bob', 1.25);
   html += spriteImg('buoy', buoy.x, buoy.y, 'bob slow');
   html += spriteImg('crate-float', crate.x, crate.y, 'bob');
   // the flying gull crosses the sky over the sea, its shadow below it
