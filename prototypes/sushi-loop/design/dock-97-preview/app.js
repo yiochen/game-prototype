@@ -413,13 +413,19 @@ function shoreSheet(key) {
       <p class="sheet-note">Spend salvage on the submarine's equipment and power-ups.</p>
       <div class="row">${gbtn('primary', 'Enter', 'enter')}</div>`;
   }
+  // no Charged chip (user, 2026-12-13): live buttons mean it is charged. While charging a progress bar takes the
+  // buttons' place in the same grid cell, so the sheet keeps its height when the charge completes.
   const ready = charged();
-  return `${sheetTitle(key)}<div class="head">${shoreThumb('sub')}<div class="ui-chips">
-      <span class="ui-chip ${ready ? 'ok' : ''}" ${ready ? '' : 'aria-live="polite"'}>${ICON.anchor}${ready ? 'Charged' : `Charging <span class="charge-left">${chargeText()}</span>`}</span></div></div>
-    <!-- no mode cards (user, 2026-12-13): the buttons say it once; only the quick trip shows its yield -->
+  return `${sheetTitle(key)}<div class="head">${shoreThumb('sub')}</div>
     <p class="sheet-note">Either one uses the submarine's charge.</p>
-    <div class="row">${gbtn('primary', 'Dive', 'enter', { disabled: !ready, label: 'Dive' })}${gbtn('secondary', `Quick trip · ${img(SALVAGE)}${TRIP_SALVAGE}`, 'trip', { disabled: !ready, label: `Quick trip for ${TRIP_SALVAGE} salvage` })}</div>`;
+    <div class="row act-swap${ready ? '' : ' charging'}">
+      <div class="acts"${ready ? '' : ' aria-hidden="true"'}>${gbtn('primary', 'Dive', 'enter', { disabled: !ready, label: 'Dive' })}${gbtn('secondary', `Quick trip · ${img(SALVAGE)}${TRIP_SALVAGE}`, 'trip', { disabled: !ready, label: `Quick trip for ${TRIP_SALVAGE} salvage` })}</div>
+      ${ready ? '' : `<div class="charge-meter" role="progressbar" aria-label="Submarine charging" aria-valuemin="0" aria-valuemax="${CHARGE_SECONDS}" aria-valuenow="${CHARGE_SECONDS - Math.ceil(S.charge)}" aria-valuetext="${chargeText()} left">
+        <div class="charge-label">${ICON.anchor}Charging<span class="charge-left">${chargeText()}</span></div>
+        <div class="ui-bar charge"><i class="charge-fill" style="width:${chargePct()}%"></i></div></div>`}
+    </div>`;
 }
+const chargePct = () => (1 - S.charge / CHARGE_SECONDS) * 100;
 function sheetHtml(key, need) {
   if (isShore(key)) return shoreSheet(key);
   const p = plotOf(key), sh = shape(key);
@@ -680,6 +686,8 @@ setInterval(() => {
   S.charge = Math.max(0, S.charge - 1);
   if (charged()) { if (!inRoom) render(); return; }
   for (const el of gridEl.querySelectorAll('#charge, .charge-left')) el.textContent = chargeText();
+  for (const el of gridEl.querySelectorAll('.charge-fill')) el.style.width = chargePct() + '%';
+  for (const el of gridEl.querySelectorAll('.charge-meter')) { el.setAttribute('aria-valuenow', CHARGE_SECONDS - Math.ceil(S.charge)); el.setAttribute('aria-valuetext', chargeText() + ' left'); }
 }, 1000);
 
 // ---------------------------------------------------------------- review controls
@@ -701,5 +709,6 @@ if (params.get('state')) $('#scenario').value = params.get('state');
 if (params.get('size')) $('#size').value = params.get('size');
 S = SCENARIOS[$('#scenario').value]();
 if (params.get('charge')) S.charge = +params.get('charge');
+window.__charge = n => { S.charge = n; render(); };   // tests: set the charge (0 = charged)
 if (params.get('select')) selected = params.get('select');
 sizePhone();

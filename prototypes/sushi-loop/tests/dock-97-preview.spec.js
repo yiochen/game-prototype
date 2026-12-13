@@ -51,11 +51,16 @@ test('the quick trip spends the charge, so the dive waits for the recharge', asy
   await expect(page.locator('.bubble[data-bubble=trip]')).toHaveCount(0);
   await expect(page.locator('.charge-tag')).toBeVisible();
   await tapAt(page, sub, .7);
-  await expect(page.locator('#sheet [data-act=enter]')).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator('#sheet [data-act=trip]')).toHaveAttribute('aria-disabled', 'true');
-  await page.locator('#sheet [data-act=enter]').dispatchEvent('click');
-  await expect(page.locator('.callout')).toHaveText('The submarine is charging');
-  await expect(page.locator('#room-view')).toBeHidden();
+  const meter = page.getByRole('progressbar', { name: 'Submarine charging' });
+  await expect(meter).toBeVisible();                                       // a bar, not a Charged chip or live buttons
+  await expect(page.locator('#sheet .acts')).toBeHidden();
+  await expect(page.locator('#sheet .ui-chip')).toHaveCount(0);
+  const charging = await box(page, '#sheet');
+  await page.evaluate(() => window.__charge?.(0));
+  await expect(page.locator('#sheet [data-act=enter]')).toBeVisible();     // charged: the buttons return
+  const ready = await box(page, '#sheet');
+  expect(Math.abs(ready.height - charging.height)).toBeLessThan(1);        // with no height jump
+  expect(Math.abs(ready.y - charging.y)).toBeLessThan(1);
 });
 
 test('the dive spends the charge, pays in full and returns to the grid, so the trip waits', async ({ page }) => {
