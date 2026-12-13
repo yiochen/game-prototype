@@ -19,7 +19,7 @@ func run_of(s) -> Variant: return s.snapshot().expedition.run
 func live(s) -> Dictionary: return s._state.expedition.run
 
 func started() -> Variant:
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	return s
 

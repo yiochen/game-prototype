@@ -39,7 +39,7 @@ func copy(s):
 
 ## A parrotfish run hooked in the arena, at full chase speed.
 func hooked(route_seed := SEED):
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": route_seed, "creature": PARROT})
 	var r: Dictionary = live(s)
 	r.y = float(Book.run_route(r).encounter_start) + 0.02; r.x = 5.5; r.vx = 0.0; r.steer = 0.0
@@ -96,7 +96,7 @@ func run() -> void:
 	check(path.reef_zones.size() == 3, "the parrotfish's route has three reef chunks")
 
 	# --- reef is rock to travel until broken; the route treats it as water
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": SEED, "creature": PARROT})
 	var zone: Dictionary = path.reef_zones[0]
 	var cell: int = int(zone.bottom) * Route.COLUMNS + Reef.breach_cells(float(zone.xs[0]), 2.0)[0]
@@ -165,7 +165,7 @@ func run() -> void:
 	check(not Session.new().restore(data), "a save breaking a non-reef cell is refused")
 
 	# --- escape: the lines are already open
-	var e = Session.new_session(7)
+	var e = Session.new_session(7, {"workshop": "open"})
 	e.command({"type": "expedition_start", "now": 1000.0, "seed": SEED, "creature": PARROT})
 	var er: Dictionary = live(e)
 	er.y = float(Book.run_route(er).encounter_start) + 0.02; er.x = 1.0; er.vx = 0.0

@@ -5,6 +5,7 @@ extends SceneTree
 ## session's command and save boundary.
 const Grid = preload("res://scripts/grid/grid.gd")
 const Session = preload("res://scripts/session.gd")
+const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 var count := 0
 var failures: Array[String] = []
 
@@ -40,15 +41,15 @@ func room(s: Dictionary, c: int, r: int, kind: String) -> void:
 func run() -> void:
 	var B: Dictionary = Grid.definition()
 	var guest := Vector2i(int(B.start.guest[0]), int(B.start.guest[1]))
-	var dock := Vector2i(int(B.start.dock[0]), int(B.start.dock[1]))
 
-	# The game starts with one guest room and, beside it on the shore, a dock under trash.
+	# The game starts with one guest room on the shore; the dock is not a plot (#97): the
+	# Workshop and the submarine stand in the sea off the grid, locked.
 	var s := fresh()
 	check(Grid.plot(s.grid, guest.x, guest.y).kind == "guest", "start room is a guest room")
-	check(Grid.plot(s.grid, dock.x, dock.y).state == "trash", "the dock starts under trash")
-	check(guest.y == Grid.shore() and dock.y == Grid.shore(), "both on the shore")
-	check(Grid.distance(Grid.key(guest.x, guest.y), Grid.key(dock.x, dock.y)) == 1, "dock beside the start room")
-	check(s.grid.plots.size() == 2, "only two plots open")
+	check(guest.y == Grid.shore(), "the start room is on the shore")
+	check(s.grid.plots.size() == 1, "only the start room is open")
+	check(Grid.plot(s.grid, 3, 3).is_empty() and Grid.shape(3, 3) == {"in": 2, "out": 1}, "the old dock plot is an ordinary 2 in / 1 out plot")
+	check(s.grid.workshop == "locked" and not Grid.workshop_open(s.grid), "the Workshop starts locked")
 	check(Grid.plot(s.grid, guest.x, guest.y).outs.size() == Grid.shape(guest.x, guest.y).out, "start room has its outlets")
 
 	# Every plot has a fixed, authored count of inlets and outlets, known before it opens.
@@ -61,19 +62,18 @@ func run() -> void:
 	check(Grid.plot(a.grid, 2, 2).outs.size() == Grid.plot(b.grid, 2, 2).outs.size(), "the same pier in every game")
 	check(not a.grid.plots["2,2"].has("shape"), "shape is never stored")
 
-	# Clearing the dock trash reveals the dock itself.
-	s = fresh()
-	var pieces: int = B.start.dock_trash.size()
-	for i in pieces - 1: check(ok(Grid.clear(s, dock.x, dock.y), "clear dock").left == pieces - 1 - i, "pieces left")
-	check(ok(Grid.clear(s, dock.x, dock.y), "last dock piece").revealed == "dock", "the last piece reveals the dock")
-	check(Grid.plot(s.grid, dock.x, dock.y).kind == "dock", "the dock is a room")
-	var trash_total := 0
-	for price in B.start.dock_trash: trash_total += int(price)
-	check(s.coins == 150 - trash_total, "clearing costs each piece's price")
-	refused(Grid.clear(s, dock.x, dock.y), "nothing_to_clear", "cleared dock")
-	s = fresh(10)
-	refused(Grid.clear(s, dock.x, dock.y), "cash", "too poor to clear")
-	check(s.grid.plots["%d,%d" % [dock.x, dock.y]].pieces.size() == pieces and s.coins == 10, "a refused clear changes nothing")
+	# One unlock lights the Workshop and raises the submarine (#97): paid once, in cash.
+	var price := Grid.unlock_price()
+	check(price == int(B.workshop.unlock_price) and price > 0, "the unlock has a price")
+	s = fresh(price - 1)
+	refused(Grid.unlock_workshop(s), "cash", "too poor to unlock")
+	check(s.grid.workshop == "locked" and s.coins == price - 1, "a refused unlock changes nothing")
+	s = fresh(price + 5)
+	check(ok(Grid.command(s, {"type": "grid_unlock_workshop"}), "unlock").cost == price, "the unlock reports its price")
+	check(s.coins == 5 and Grid.workshop_open(s.grid), "the unlock is paid and opens the Workshop")
+	refused(Grid.unlock_workshop(s), "already_open", "a second unlock")
+	check(s.coins == 5, "a second unlock costs nothing")
+	check(Grid.snapshot(s).workshop == "open" and Grid.snapshot(s).unlock_price == price, "the snapshot shows the Workshop")
 
 	# A plot opens only beside one already open, and each one opened costs more.
 	s = rich()
@@ -88,7 +88,7 @@ func run() -> void:
 	check(Grid.open_price(s.grid) == roundi(float(B.open_prices[-1]) * 1.4), "past the list, x1.4")
 	s = fresh(int(B.open_prices[0]) - 1)
 	refused(Grid.open(s, 2, 2), "cash", "too poor to open")
-	check(s.grid.plots.size() == 2 and s.grid.opened == 0, "a refused open changes nothing")
+	check(s.grid.plots.size() == 1 and s.grid.opened == 0, "a refused open changes nothing")
 
 	# A new plot has 3-5 pieces of trash, each pricier the more plots are open.
 	for salt in range(1, 30):
@@ -111,7 +111,7 @@ func run() -> void:
 	clear_all(s, 2, 2)
 	check(Grid.plot(s.grid, 2, 2) == {"state": "empty"}, "the last piece leaves bare floor")
 
-	# Only guest rooms and kitchens can be built, on any plot; there is just the one dock.
+	# Only guest rooms and kitchens can be built, on any plot.
 	s = rich()
 	room(s, 2, 2, "kitchen")
 	s.grid.opened = 0
@@ -173,13 +173,10 @@ func run() -> void:
 	ok(Grid.link(s, 2, 2, 0, "0,2"), "switch back")
 	check(s.coins == before, "no charge to switch back")
 	check(Grid.plot(s.grid, 2, 2).spent == int(B.build.kitchen.price) + 2 * int(B.pipe_per_plot) + int(B.pipe_per_plot), "pipes count as spent once each")
-	refused(Grid.link(s, 2, 2, 0, "3,3"), "not_guest_room", "pipe into the dock's trash")
-	clear_all(s, dock.x, dock.y)
-	refused(Grid.link(s, 2, 2, 0, "3,3"), "not_guest_room", "pipe into the dock")
+	refused(Grid.link(s, 2, 2, 0, "3,3"), "not_guest_room", "pipe into a locked plot")
 	refused(Grid.link(s, 2, 2, 0, "2,2"), "self_link", "pipe to itself")
 	refused(Grid.link(s, 2, 2, 9, "2,3"), "no_outlet", "missing outlet")
 	refused(Grid.link(s, 4, 0, 0, "2,3"), "no_outlet", "unopened plot")
-	check(not Grid.link(s, dock.x, dock.y, 0, "2,3").ok, "the dock has no outlets")
 	ok(Grid.link(s, 1, 2, 0, "0,2"), "a guest room's outlet passes plates on")
 	# [0,2] has 2 inlets: they are full now, and a third pipe is refused.
 	room(s, 0, 1, "kitchen")
@@ -195,7 +192,7 @@ func run() -> void:
 	refused(Grid.link(s, 2, 2, 1, "1,2"), "cash", "too poor for a pipe")
 	check(Grid.plot(s.grid, 2, 2).outs[1].to == "", "a refused link changes nothing")
 
-	# Demolishing refunds half, leaves bare floor and takes out its pipes; the dock stays.
+	# Demolishing refunds half, leaves bare floor and takes out its pipes.
 	s = rich()
 	room(s, 2, 2, "kitchen")
 	ok(Grid.link(s, 2, 2, 0, "2,3"), "link")
@@ -211,9 +208,6 @@ func run() -> void:
 	check(ok(Grid.demolish(s, 2, 2), "demolish the kitchen").refund == roundi(float(spent) * 0.5), "a room's pipes are refunded too")
 	ok(Grid.build(s, 2, 2, "guest"), "rebuild as another kind")
 	check(Grid.plot(s.grid, 2, 2).spent == int(B.build.guest.price), "a rebuilt room starts its own spending")
-	refused(Grid.demolish(s, dock.x, dock.y), "nothing_to_demolish", "dock under trash")
-	clear_all(s, dock.x, dock.y)
-	refused(Grid.demolish(s, dock.x, dock.y), "dock_stays", "the dock")
 	refused(Grid.demolish(s, 0, 0), "nothing_to_demolish", "locked plot")
 
 	# The same seed plays out the same.
@@ -242,17 +236,42 @@ func run() -> void:
 	broken.grid.plots["9,9"] = {"state": "empty"}
 	check(not Grid.valid(broken), "plots off the pier are rejected")
 	broken = s.duplicate(true)
-	broken.grid.plots.erase("3,3")
-	check(not Grid.valid(broken), "exactly one dock")
+	broken.grid.workshop = "ajar"
+	check(not Grid.valid(broken), "the Workshop is locked or open")
+	broken = s.duplicate(true)
+	broken.grid.plots["3,3"] = {"state": "room", "kind": "dock", "name": "Dock", "spent": 0, "outs": [], "paid": []}
+	check(not Grid.valid(broken), "a dock plot is no longer valid")
 
 	# Through the session: commands are all or nothing, and the grid saves with the game.
 	var session := Session.new_session(4)
 	var view: Dictionary = session.snapshot().grid
 	check(view.plots.size() == 20 and view.columns == 5 and view.rows == 4, "snapshot shows every plot")
-	check(view.plots.filter(func(p): return p.state == "locked").size() == 18, "eighteen locked plots")
+	check(view.plots.filter(func(p): return p.state == "locked").size() == 19, "nineteen locked plots")
 	var coins: int = session.snapshot().coins
-	var result: Dictionary = session.command({"type": "grid_clear", "c": dock.x, "r": dock.y})
-	check(result.get("ok", false) and session.snapshot().coins == coins - int(B.start.dock_trash[0]), "grid_clear spends session cash")
+	# The submerged submarine can't dive or make a quick trip until the unlock.
+	refused(session.command({"type": "expedition_start", "now": 1000.0}), "workshop_locked", "dive before the unlock")
+	refused(session.command({"type": "expedition_trip", "now": 1000.0}), "workshop_locked", "quick trip before the unlock")
+	var result: Dictionary = session.command({"type": "grid_unlock_workshop"})
+	check(result.get("ok", false) and session.snapshot().coins == coins - price and session.snapshot().grid.workshop == "open", "grid_unlock_workshop spends session cash")
+	check(session.command({"type": "grid_unlock_workshop"}).get("reason") == "already_open", "the session unlocks once")
+
+	# The quick trip and the dive share one charge (#97).
+	var salvage: int = session.snapshot().expedition.salvage
+	var trip: Dictionary = session.command({"type": "expedition_trip", "now": 1000.0})
+	var gain: int = int(ExpeditionBook.definition().trip_salvage)
+	check(trip.get("ok", false) and trip.salvage == gain and session.snapshot().expedition.salvage == salvage + gain, "the quick trip pays salvage only")
+	check(session.snapshot().coins == coins - price, "the quick trip pays no cash")
+	refused(session.command({"type": "expedition_trip", "now": 1001.0}), "charging", "a second trip while charging")
+	refused(session.command({"type": "expedition_start", "now": 1001.0}), "charging", "a dive after the trip, while charging")
+	var recharged := 1000.0 + float(ExpeditionBook.definition().recharge_seconds)
+	ok(session.command({"type": "expedition_start", "now": recharged}), "the charge refills, then the dive goes")
+	refused(session.command({"type": "expedition_trip", "now": recharged}), "expedition_active", "no trip during a dive")
+	ok(session.command({"type": "expedition_pause"}), "pause the dive")
+	ok(session.command({"type": "expedition_give_up", "now": recharged + 5.0}), "give up the dive")
+	refused(session.command({"type": "expedition_trip", "now": recharged + 6.0}), "results_pending", "no trip while results wait")
+	ok(session.command({"type": "expedition_acknowledge"}), "acknowledge the results")
+	refused(session.command({"type": "expedition_trip", "now": recharged + 7.0}), "charging", "the dive spent the charge too")
+	ok(session.command({"type": "expedition_trip", "now": recharged + 7.0 + float(ExpeditionBook.definition().recharge_seconds)}), "the trip goes once recharged")
 	check(session.command({"type": "grid_open", "c": 0, "r": 0}).get("reason") == "not_beside_open", "session refuses a far plot")
 	coins = session.snapshot().coins
 	check(session.command({"type": "cheat_cash", "amount": 1000}).get("ok", false) and session.snapshot().coins == coins + 1000, "the cash cheat adds cash")

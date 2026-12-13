@@ -4,6 +4,8 @@ extends SceneTree
 ## the room still selected; the sea closes the sheet; Back closes the menu, then the sheet.
 ## Bubbles collect; a disabled action explains itself; + Pipe lights the rooms it can reach.
 ## The game refreshes the screen every frame; a refresh must not rebuild its buttons.
+## #97: the shore Workshop and the submarine off the grid, their one unlock, the quick trip
+## and the dive on one charge, and the charge bar in place of the buttons at the same height.
 const Session = preload("res://scripts/session.gd")
 const Grid = preload("res://scripts/grid/grid.gd")
 var app
@@ -107,7 +109,9 @@ func run() -> void:
 	check(grid()._cash.amount == coins + notes, "then rolls up to the new balance")
 	check(grid().bubble("2,3", "notes") == null, "the bubble is gone")
 
-	# The dock under trash: Clear one, from its sheet, with a real touch.
+	# A plot under trash: Clear one, from its sheet, with a real touch.
+	app.session.command({"type": "grid_open", "c": 3, "r": 3})
+	await live(3)
 	await tap(grid()._tiles["3,3"])
 	await live(3)
 	var before: int = plot("3,3").pieces.size()
@@ -142,7 +146,6 @@ func run() -> void:
 	check(not grid()._menu_open and not grid()._menu.visible, "the round X closes the menu")
 
 	# + Pipe lights the rooms a pipe can reach; a tap on one links it.
-	for i in 4: app.session.command({"type": "grid_clear", "c": 3, "r": 3})
 	app.session.command({"type": "cheat_cash", "amount": 100000})
 	for dish in Grid.CHEAT_DISHES: app.session.command({"type": "grid_cheat_make", "dish": dish})
 	app.session.command({"type": "grid_open", "c": 1, "r": 3})
@@ -186,8 +189,111 @@ func run() -> void:
 	Input.parse_input_event(key); await live(2)
 	check(grid()._selected == "1,3", "← moves the selection")
 
+	await shore()
+
 	tile = null; notes_bubble = null; clear = null; open = null; pipe = null; enter = null
 	await frames(30)
 	app.queue_free(); app = null; await frames(10)
 	print("grid screen native: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if not failures.is_empty() else 0)
+
+## #97: the Workshop and the submarine on the shore, off the plot grid.
+func shore() -> void:
+	await tap_at(Vector2(195, 830)); await live(2)
+	if grid()._selected != "": app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST); await live(2)
+	var ws: Button = grid()._tiles["workshop"]
+	var sub: Button = grid()._tiles["sub"]
+	var column: float = grid()._art.centre("4,3").x
+	check(absf(ws.get_global_rect().get_center().x - grid().get_global_rect().position.x - column) < grid()._art.k * 0.5, "the Workshop stands under the rightmost column")
+	check(ws.get_global_rect().position.y - grid().get_global_rect().position.y > grid()._art.plot_top(3), "the Workshop is off the grid, in the sea")
+	check(ws.size.x >= 48.0 and ws.size.y >= 48.0, "the Workshop's target is at least 48 px")
+	check(grid().workshop_phase() == "locked" and not sub.visible, "locked: the submerged submarine has no target")
+	check(grid().bubble("sub", "trip") == null, "and no quick-trip bubble")
+
+	# One unlock: the sheet closes, the lights come on, then the submarine surfaces.
+	await tap(ws); await live(3)
+	check(grid()._selected == "workshop" and grid()._sheet.visible, "a touch on the Workshop opens its sheet")
+	check(sheet_title() == "Workshop", "the sheet is titled Workshop")
+	var unlock = grid().sheet_button("Unlock for 100")
+	check(unlock != null and not unlock.disabled, "the locked Workshop offers Unlock")
+	check(grid().sheet_button("Dive") == null and grid().sheet_button("Enter") == null, "and nothing else")
+	var coins := int(app.session.snapshot().coins)
+	if unlock: await tap(unlock)
+	await live(3)
+	check(int(app.session.snapshot().coins) == coins - 100 and app.session.snapshot().grid.workshop == "open", "Unlock pays and opens the Workshop")
+	check(grid().workshop_phase() == "opening" and grid()._selected == "", "the unlock plays with the sheet closed")
+	check(not sub.visible, "the submarine can't be tapped while it surfaces")
+	await wait(2.8); await live(3)
+	check(grid().workshop_phase() == "open" and sub.visible, "then the submarine is afloat and tappable")
+	check(sub.size.x >= 48.0 and sub.size.y >= 48.0, "the submarine's target is at least 48 px")
+	var trip = grid().bubble("sub", "trip")
+	check(trip != null, "a charged submarine shows ⚓")
+	if trip:
+		var bubble_rect: Rect2 = trip.get_global_rect()
+		var sub_rect: Rect2 = sub.get_global_rect()
+		check(absf(bubble_rect.get_center().x - sub_rect.get_center().x) < 2.0, "⚓ sits right over the submarine")
+		check(bubble_rect.end.y <= sub_rect.position.y + 6.0, "⚓ is clear of the submarine's target")
+
+	# The submarine's sheet: Expedition, Dive and Quick trip, no Charged chip.
+	await tap(sub); await live(3)
+	check(grid()._selected == "sub" and sheet_title() == "Expedition", "a touch on the submarine opens Expedition")
+	check(grid().sheet_button("Dive") != null and grid().sheet_button("Quick trip for 12 salvage") != null, "Expedition offers Dive and Quick trip")
+	await wait(0.5); await live(2)
+	var charged_height: float = grid()._sheet.size.y
+	var charged_top: float = grid()._sheet.position.y
+
+	# The quick trip from ⚓: 12 salvage, no cash, and the charge is spent.
+	var salvage := int(app.session.snapshot().expedition.salvage)
+	coins = int(app.session.snapshot().coins)
+	if trip: await tap(trip)
+	await live(3)
+	check(int(app.session.snapshot().expedition.salvage) == salvage + 12 and int(app.session.snapshot().coins) == coins, "⚓ pays 12 salvage and no cash")
+	check(grid().bubble("sub", "trip") == null, "⚓ is gone while charging")
+	check(grid()._charge_tag.visible and grid()._charge_tag.accessibility_name.begins_with("Submarine charging"), "a charge tag hangs under the submarine")
+	check(grid().sheet_button("Dive") == null and grid()._meter != null and grid()._meter.is_visible_in_tree(), "while charging a bar replaces the buttons")
+	await wait(0.5); await live(2)
+	check(absf(grid()._sheet.size.y - charged_height) < 1.0 and absf(grid()._sheet.position.y - charged_top) < 1.0, "the sheet keeps its height (%.1f, was %.1f)" % [grid()._sheet.size.y, charged_height])
+	check(app.session.command({"type": "expedition_start", "now": Time.get_unix_time_from_system()}).get("reason") == "charging", "the dive waits for the same charge")
+
+	# Recharged: the buttons come back at the same height, and Dive goes through the iris.
+	app.session._state.expedition.charge = {"ready": true, "recharge_started": null}
+	await live(3)
+	var dive = grid().sheet_button("Dive")
+	check(dive != null and absf(grid()._sheet.size.y - charged_height) < 1.0, "recharged, Dive is back with no height jump")
+	check(grid().bubble("sub", "trip") != null, "and ⚓ returns")
+	if dive: await tap(dive)
+	check(app.transition.busy, "Dive plays the iris")
+	await settled()
+	check(app.expedition_ui.visible and app.expedition_ui.mode == "prep", "Dive opens the dive preparation")
+	app.expedition_ui.close_prep()
+	await settled()
+	check(grid().visible and grid()._selected == "sub", "back from the dive, the grid has the submarine selected")
+
+	# The Workshop's sheet once lit: Enter goes in through the iris, Back comes out.
+	await tap(ws); await live(3)
+	check(sheet_title() == "Workshop" and grid().sheet_button("Enter") != null, "the lit Workshop offers Enter")
+	var enter = grid().sheet_button("Enter")
+	if enter: await tap(enter)
+	await settled()
+	check(app.workshop_ui.visible, "Enter opens the Workshop")
+	app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await settled()
+	check(not app.workshop_ui.visible and grid().visible, "Back returns to the grid")
+
+	# Arrow keys reach the shore from the shore row.
+	grid().select_key("3,3"); await live(2)
+	var down := InputEventKey.new(); down.keycode = KEY_DOWN; down.pressed = true
+	Input.parse_input_event(down); await live(2)
+	check(grid()._selected == "sub", "↓ from the shore row reaches the submarine (%s)" % grid()._selected)
+	var right := InputEventKey.new(); right.keycode = KEY_RIGHT; right.pressed = true
+	Input.parse_input_event(right); await live(2)
+	check(grid()._selected == "workshop", "→ moves to the Workshop")
+	var up := InputEventKey.new(); up.keycode = KEY_UP; up.pressed = true
+	Input.parse_input_event(up); await live(2)
+	check(grid()._selected == "4,3", "↑ returns to the row (%s)" % grid()._selected)
+	unlock = null; trip = null; dive = null; enter = null
+
+func sheet_title() -> String:
+	for node in grid()._sheet_body.get_children():
+		if node is Label: return node.text
+	return ""

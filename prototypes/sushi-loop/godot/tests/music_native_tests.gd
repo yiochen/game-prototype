@@ -50,7 +50,7 @@ func run() -> void:
 	app.expedition_ui.mode = "hidden"; app.expedition_ui.hide()
 	for scene in app.audio.MUSIC:
 		check(app.audio.get_node_or_null("Music" + str(scene).capitalize()) != null, "%s track is loaded" % scene)
-	var s := Session.new_session(29, {"starting_coins": 10000})
+	var s := Session.new_session(29, {"starting_coins": 10000, "workshop": "open"})
 	app.session = s; app._refresh(); app._layout()
 	await play()
 	only("restaurant", "restaurant")

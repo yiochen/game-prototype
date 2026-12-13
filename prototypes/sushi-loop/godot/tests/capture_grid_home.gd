@@ -1,7 +1,7 @@
 extends SceneTree
 ## #88 review captures of the native grid home, set up like the approved preview's mid-game
 ## state: three guest rooms (one with notes, one with dropped plates), a kitchen piped into a
-## room, the dock, a plot under trash and an empty plot. Captures the home, a guest room's
+## room, the shore Workshop unlocked (#97), a plot under trash and an empty plot. Captures the home, a guest room's
 ## sheet, a locked plot's sheet, the ☰ menu, pipe linking and an entered room with ‹ Pier.
 ##   python3 tools/test_native.py --script tests/capture_grid_home.gd --visible --resolution 390x844 --output review/88/phone
 const Session = preload("res://scripts/session.gd")
@@ -47,7 +47,7 @@ func run() -> void:
 	app._refresh(); app._layout()
 	send({"type": "cheat_cash", "amount": 1000000})
 	for dish in Grid.CHEAT_DISHES: send({"type": "grid_cheat_make", "dish": dish})
-	for i in 4: send({"type": "grid_clear", "c": 3, "r": 3})
+	send({"type": "grid_unlock_workshop"})
 	build("1,3", "kitchen")
 	build("1,2", "guest")
 	build("2,2", "kitchen")
@@ -73,9 +73,9 @@ func run() -> void:
 	app.grid_screen._select("2,1")
 	await settle(0.6)
 	await capture("03-trash-sheet")
-	app.grid_screen._select("3,3")
+	app.grid_screen._select("sub")
 	await settle(0.6)
-	await capture("04-dock-sheet")
+	await capture("04-sub-sheet")
 	app.grid_screen._select("1,3")
 	await settle(0.4)
 	app.grid_screen._linking = {"from": "1,3", "outlet": 0}

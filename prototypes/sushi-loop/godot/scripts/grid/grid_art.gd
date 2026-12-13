@@ -1,15 +1,17 @@
 extends Control
 ## The #88 grid home's world layer: the open sea, the pier with its streets, lamps, rail and
 ## piles, the plots back to front, the pipes as glass strips with plates riding them, and the
-## selection ring on the ground. Drawn from the approved Blender kit (assets/grid/, copied
-## by tools/sync_grid_kit.py from design/room-grid-88-preview/), placed as the preview's
-## app.js places it. The screen (grid_screen.gd) owns the layout numbers and the taps; this
+## selection ring on the ground, and the shore (#97): the open-air Workshop under the rightmost
+## column and the submarine beside its stairs, both off the plot grid. Drawn from the approved
+## Blender kit and ImageGen shore art (assets/grid/, copied by tools/sync_grid_kit.py from
+## design/room-grid-88-preview/ and design/dock-97-preview/), placed as the previews place it. The screen (grid_screen.gd) owns the layout numbers and the taps; this
 ## only draws. Everything moves with `time` and stops under reduced motion.
 ##
 ## Phones pay for every draw command rebuilt in GDScript, so the art is five layers that
 ## redraw only when what they show changes: the sky and sea (layout), the moving sea (every
 ## frame), the pier and pipe glass (layout, pipes), the rings and riding plates (while lit),
-## and the plots (plots, and while a new piece pops in). The moving sea stamps tinted shapes
+## the plots (plots, and while a new piece pops in), and the shore and its added light
+## (every frame while anything there moves). The moving sea stamps tinted shapes
 ## from one baked atlas (sea-fx.png, tools/bake_sea_fx.py), so they batch.
 const DIR := "res://assets/grid/"
 const COLS := 5
@@ -19,12 +21,18 @@ const STREET := 1.0
 const UNITS_W := COLS * PLOT + (COLS + 1) * STREET   # 21
 const UNITS_H := ROWS * PLOT + (ROWS + 1) * STREET   # 17
 ## Roof line above the plot centre, in grid units (the preview's ROOF).
-const ROOF := {"guest": 2.3, "kitchen": 1.9, "dock": 2.1}
+const ROOF := {"guest": 2.3, "kitchen": 1.9}
 ## Building heights in grid units, for the tap target above the plot (the preview's HEIGHT).
-const HEIGHT := {"guest": 2.3, "kitchen": 2.9, "dock": 2.2, "locked": 1.1, "empty": 0.6, "trash": 0.8}
+const HEIGHT := {"guest": 2.3, "kitchen": 2.9, "locked": 1.1, "empty": 0.6, "trash": 0.8}
+## The shore pieces' keys (they are not plots).
+const SHORE := ["workshop", "sub"]
+## The unlock (#97): the lights come on bulb by bulb, then the submarine surfaces.
+const LIGHTS_SECONDS := 1.1
+const EMERGE_SECONDS := 1.5
 const SEA := [[0.0, "45b8dc"], [0.14, "2f93cf"], [0.32, "2275bb"], [0.52, "1a5ca3"], [0.72, "134583"], [0.88, "0d3266"], [1.0, "0a2653"]]
 
 static var _kit := {}
+static var _shore := {}
 static var _textures := {}
 
 ## Layout, set by the screen: physical px per kit px, px per grid unit, the pier's corner.
@@ -43,6 +51,15 @@ var selected := "":
 	set(value):
 		if value == selected: return
 		selected = value; _redraw("marks")
+## The Workshop: "locked" (lights off, the submarine submerged), "opening" (the unlock
+## playing) or "open" (lit, working, the submarine afloat). Set by the screen.
+var workshop := "locked":
+	set(value):
+		if value == workshop: return
+		# Straight to open (a reload, reduced motion): the lights are already on.
+		_phase_at = time if value == "opening" else time - 10.0
+		workshop = value; _redraw("shore"); _redraw("glow")
+var _phase_at := -10.0
 ## Guest rooms a pipe may go into while choosing one (lit on the ground).
 var targets: Array = []:
 	set(value):
@@ -58,16 +75,22 @@ static var _fx := {}
 var _layers := {}
 var _c: CanvasItem   # the layer being drawn
 var _laid := []      # the layout the still layers were drawn for
-## Per layout: the wave crests [x, y, width, index], the glints [at, radius, phase], the
-## foam line along the pier front and the rowboat's mooring line.
+## Per layout: the wave crests [x, y, width, index], the glints [at, radius, phase] and the
+## foam line along the pier front.
 var _waves := []
 var _glints := []
 var _foam := PackedVector2Array()
-var _mooring := PackedVector2Array()
+var _light: GradientTexture2D
+var _arc: GradientTexture2D
 
 static func kit() -> Dictionary:
 	if _kit.is_empty(): _kit = JSON.parse_string(FileAccess.get_file_as_string(DIR + "kit.json"))
 	return _kit
+
+## Where the shore pieces stand and the work loop's points (assets/grid/shore.json).
+static func shore() -> Dictionary:
+	if _shore.is_empty(): _shore = JSON.parse_string(FileAccess.get_file_as_string(DIR + "shore.json"))
+	return _shore
 
 static func texture(name: String) -> Texture2D:
 	if not _textures.has(name): _textures[name] = load(DIR + name + ".png")
@@ -79,11 +102,17 @@ func _init() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_glow = _radial(Color("ffe08a88"), Color("ffe08a00"), 0.7)
 	_shoal = _radial(Color(0.37, 0.82, 0.88, 0.45), Color(0.37, 0.82, 0.88, 0.0), 1.0)
+	_light = _gradient([[0.0, Color("fff2b8")], [0.28, Color("ffd77a99")], [0.7, Color("ffd77a00")]])
+	_arc = _gradient([[0.0, Color.WHITE], [0.4, Color("9fe8ff88")], [0.7, Color("9fe8ff00")]])
 	if _fx.is_empty():
 		_fx = JSON.parse_string(FileAccess.get_file_as_string(DIR + "sea-fx.json"))
 		_fx_texture = load(DIR + "sea-fx.png")
-	for name in ["back", "sea", "ground", "marks", "plots"]:
+	for name in ["back", "sea", "ground", "marks", "plots", "shore", "glow"]:
 		var layer := Control.new()
+		# The bulbs, lanterns and sparks add light (the preview's mix-blend-mode: screen).
+		if name == "glow":
+			var additive := CanvasItemMaterial.new(); additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+			layer.material = additive
 		layer.name = name.capitalize()
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -101,6 +130,17 @@ static func _radial(inner: Color, outer: Color, reach: float) -> GradientTexture
 	var gradient := Gradient.new()
 	gradient.set_color(0, inner); gradient.set_color(1, outer)
 	gradient.set_offset(1, reach)
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient; texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5); texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = 64; texture.height = 64
+	return texture
+
+## A radial gradient through [offset, colour] stops, centre to edge.
+static func _gradient(stops: Array) -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array(stops.map(func(stop): return stop[0]))
+	gradient.colors = PackedColorArray(stops.map(func(stop): return stop[1]))
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient; texture.fill = GradientTexture2D.FILL_RADIAL
 	texture.fill_from = Vector2(0.5, 0.5); texture.fill_to = Vector2(1.0, 0.5)
@@ -128,6 +168,8 @@ func _process(delta: float) -> void:
 	_redraw("sea")
 	if not pipes.is_empty() or not targets.is_empty() or selected != "": _redraw("marks")
 	if not _changed.is_empty(): _redraw("plots")
+	_redraw("shore")
+	if workshop != "locked": _redraw("glow")
 
 # ---------------------------------------------------------------- geometry
 
@@ -138,6 +180,16 @@ func centre(key: String) -> Vector2:
 	return Vector2(plot_left(int(c[0])) + 1.5 * k, plot_top(int(c[1])) + 1.5 * k)
 func pier_size() -> Vector2: return Vector2(UNITS_W, UNITS_H) * k
 func sea_top() -> float: return pier.y + UNITS_H * k
+
+## A shore piece's root (canvas px): from the pier's left edge, below the pier front.
+func shore_root(key: String) -> Vector2:
+	var place: Dictionary = shore().place[key]
+	return Vector2(pier.x + float(place.x) * k, sea_top() + float(place.y) * k)
+
+## A shore piece's tap area (canvas px).
+func shore_box(key: String) -> Rect2:
+	var box: Array = shore().place[key].box
+	return Rect2(shore_root(key) + Vector2(box[0], box[1]) * k, Vector2(box[2], box[3]) * k)
 
 static func piece_for(p: Dictionary) -> String:
 	match str(p.get("state", "locked")):
@@ -219,6 +271,8 @@ func _paint(layer: CanvasItem, name: String) -> void:
 		"ground": _draw_pier(); _draw_pipes()
 		"marks": _draw_marks()
 		"plots": _draw_plots()
+		"shore": _draw_shore()
+		"glow": _draw_work()
 
 func _draw_sky() -> void:
 	var colors := PackedColorArray([Color("24476b"), Color("24476b"), Color("2f8fd0"), Color("2f8fd0")])
@@ -249,12 +303,12 @@ func _sea_at(fx: float, fy: float) -> Vector2:
 	var top := _sea_top()
 	return Vector2(size.x * fx, top + (size.y - top) * fy)
 
-## What depends only on the layout: where the crests, glints, foam and mooring line sit.
+## What depends only on the layout: where the crests, glints and foam sit.
 func _cache_layout() -> void:
 	var top := _sea_top()
 	var h := size.y - top
 	var w := size.x
-	_waves.clear(); _glints.clear(); _foam = PackedVector2Array(); _mooring = PackedVector2Array()
+	_waves.clear(); _glints.clear(); _foam = PackedVector2Array()
 	if h <= 0.0: return
 	for i in 26:
 		_waves.append([rnd(i, 1) * (w - 50.0 * unit) + 10.0 * unit, top + 22.0 * unit + rnd(i, 2) * (h - 40.0 * unit), (10.0 + rnd(i, 3) * 10.0) * unit, i])
@@ -265,13 +319,6 @@ func _cache_layout() -> void:
 		for j in 5:
 			var t := j / 4.0
 			_foam.append(Vector2(pier.x + (i + t) * step, top + k * 0.62 + sin(t * PI) * (3.0 if i % 2 else -3.0) * unit))
-	var boat := _sea_at(0.16, 0.2)
-	var a := boat + Vector2(k * 0.5, -k * 0.1)
-	var c := Vector2(pier.x + 6.0 * k, top + k * 0.45)
-	var mid := Vector2(boat.x + k * 0.9, top + k * 0.9)
-	for i in 13:
-		var t := i / 12.0
-		_mooring.append(a.lerp(mid, t).lerp(mid.lerp(c, t), t))
 
 ## The sea's gradient, its shoals and the pier's shadow: they move only with the layout.
 func _draw_still_sea() -> void:
@@ -330,26 +377,23 @@ func _draw_sea() -> void:
 		var x := pier.x + minf(i, UNITS_W - 0.3) * k + (0.3 * k if i == 0 else 0.0)
 		var pulse := 0.5 - 0.5 * cos(_cycle(2.8, -i * 0.2) * TAU)
 		ring("ring-pile", Vector2(x, top + k * 0.55), Vector2(k * 0.42, k * 0.16) * (0.92 + 0.14 * pulse), Color(0.91, 0.98, 1.0, 0.35 + 0.4 * pulse))
-	# Floating things, with ripples under them.
-	var boat := _sea_at(0.16, 0.2)
+	# Floating things, with ripples under them. No rowboat (#97, user): beside the submarine
+	# it read as something to tap.
 	var islet := _sea_at(0.17, 0.7)
 	var buoy := _sea_at(0.8, 0.52)
 	var crate := _sea_at(0.58, 0.82)
 	crate.x += (_swing(40.0) * 60.0 - 30.0) * unit
-	for pair in [[boat, k * 1.4, "ring-wide"], [buoy, k * 0.6, "ring-mid"], [crate, k * 0.55, "ring-mid"]]:
+	for pair in [[buoy, k * 0.6, "ring-mid"], [crate, k * 0.55, "ring-mid"]]:
 		for n in 2:
 			var t := _cycle(2.4, -n * 1.2)
 			ring(pair[2], pair[0], Vector2(pair[1], pair[1] * 0.38) * lerpf(0.45, 1.25, t), Color(0.85, 0.96, 1.0, 0.8 * (1.0 - t)))
 	for n in 2:
 		var pulse := 0.5 - 0.5 * cos(_cycle(2.8, -n * 1.3) * TAU)
 		ring("ring-wide", islet, Vector2(k * (1.6 + n * 0.25), k * (0.7 + n * 0.12)) * (0.92 + 0.14 * pulse), Color(0.91, 0.98, 1.0, 0.35 + 0.4 * pulse))
-	# The rowboat's mooring line to the nearest pile.
-	_c.draw_polyline(_mooring, Color("e3cfa0e6"), 1.5 * unit, true)
 	# Kelp under the surface, tinted by the water.
 	for kelp in [[0.06, 0.44, 1.0], [0.9, 0.3, 0.8], [0.42, 0.95, 1.1], [0.95, 0.9, 0.9]]:
 		sprite("kelp", _sea_at(kelp[0], kelp[1]), kelp[2], Color(0.62, 0.78, 0.85, 0.45))
 	sprite("islet", islet + Vector2(0, k * 0.1), 1.5)
-	sprite("rowboat", boat + _bob(3.2, 0.0), 1.25)
 	sprite("buoy", buoy + _bob(4.4, -0.6))
 	sprite("crate-float", crate + _bob(3.6, -1.1))
 	# The gull flies over the sea, its shadow on the water below it.
@@ -426,7 +470,7 @@ func _draw_marks() -> void:
 				_ellipse(at, Vector2(w * 0.42, w * 0.3), Color("c7a27a"), 1.0 * unit)
 				_ellipse(at + Vector2(0, -w * 0.08), Vector2(w * 0.26, w * 0.14), Color("f08a5d"), 0.0)
 	for key in targets: _ring(_box(str(key)), Color("6fe08c"), 0.6 + 0.4 * _swing(0.65))
-	if selected != "": _ring(_box(selected), Color("fff1d3"), 0.5 + 0.5 * _swing(1.3))
+	if selected != "": _ring(shore_box(selected) if selected in SHORE else _box(selected), Color("fff1d3"), 0.5 + 0.5 * _swing(1.3))
 
 func _box(key: String) -> Rect2:
 	var c := key.split(",")
@@ -485,3 +529,136 @@ func _ring(box: Rect2, color: Color, glow: float) -> void:
 	inner.border_color = Color("32636baa")
 	inner.anti_aliasing = true
 	_c.draw_style_box(inner, grown.grow(2.0 * unit))
+
+# ---------------------------------------------------------------- the shore (#97)
+
+## A shore image (512 px ImageGen art) with its root at `at`, at its own px per grid unit.
+func _shore_art(name: String, at: Vector2, tint := Color.WHITE, angle := 0.0) -> void:
+	var art: Dictionary = shore().art[name]
+	var s := k / float(art.px)
+	var tex := texture(name)
+	var root := Vector2(art.root[0], art.root[1]) * s
+	_c.draw_set_transform(at, angle)
+	_c.draw_texture_rect(tex, Rect2(-root, tex.get_size() * s), false, tint)
+	_c.draw_set_transform(Vector2.ZERO)
+
+## A point in the lit Workshop's art px, on the canvas.
+func _ws_point(point: Array) -> Vector2:
+	var art: Dictionary = shore().art["workshop-on"]
+	return shore_root("workshop") + (Vector2(point[0], point[1]) - Vector2(art.root[0], art.root[1])) * k / float(art.px)
+
+## Seconds since the Workshop's phase began (the unlock, or long ago for a reload).
+func _since() -> float: return time - _phase_at
+
+## The submarine and its water, then the Workshop lights-off with the lit art over it.
+func _draw_shore() -> void:
+	var sub := shore_root("sub")
+	var t := _since()
+	# The submarine: submerged (dim, low, bubbles rising), surfacing after the lights, then afloat.
+	var sunk := 1.0 if workshop == "locked" else 0.0
+	var lift := 0.3 if workshop == "locked" else 0.0
+	if workshop == "opening" and not reduced_motion:
+		var e := clampf((t - LIGHTS_SECONDS) / EMERGE_SECONDS, 0.0, 1.0)
+		if e < 0.55:
+			var q := _ease_out(e / 0.55)
+			sunk = 1.0 - q; lift = lerpf(0.3, -0.12, q)
+		else: lift = lerpf(-0.12, 0.0, _ease_out((e - 0.55) / 0.45))
+	_sub_water(sub, t)
+	var tint := Color.WHITE.lerp(Color(0.42, 0.55, 0.62, 0.32), sunk)
+	var bob := Vector2.ZERO
+	var tilt := 0.0
+	if workshop == "open" and not reduced_motion:
+		var w := _swing(3.2)
+		bob = Vector2(0, lerpf(-1.5, 2.0, w) * unit); tilt = deg_to_rad(lerpf(-2.0, 2.0, w))
+	_shore_art("sub", sub + Vector2(0, lift * k) + bob, tint, tilt)
+	var ws := shore_root("workshop")
+	_shore_art("workshop-off", ws)
+	if workshop != "locked": _shore_art("workshop-on", ws, Color(1, 1, 1, _lights(t)))
+
+## The lit art's opacity while the lights come on (the preview's lights-on steps).
+func _lights(t: float) -> float:
+	if workshop != "opening" or reduced_motion: return 1.0
+	var f := t / LIGHTS_SECONDS
+	for step in [[0.6, 1.0], [0.48, 0.4], [0.4, 1.0], [0.26, 0.1], [0.18, 0.7]]:
+		if f >= step[0]: return step[1]
+	return 0.0
+
+func _sub_water(at: Vector2, t: float) -> void:
+	var foam := Color("e9fbff")
+	if workshop == "locked":
+		if reduced_motion: return
+		# Bubbles rising from the submerged hull.
+		for b in [[-0.2, 0.0], [0.15, -0.9], [0.02, -1.9]]:
+			var f: float = _cycle(2.8, b[1])
+			var y: float = lerpf(4.0, -14.0, f / 0.8) if f < 0.8 else lerpf(-14.0, -16.0, (f - 0.8) / 0.2)
+			var grow: float = lerpf(0.6, 1.0, f / 0.8) if f < 0.8 else lerpf(1.0, 1.4, (f - 0.8) / 0.2)
+			var alpha: float = lerpf(0.0, 0.8, f / 0.2) if f < 0.2 else (lerpf(0.8, 0.6, (f - 0.2) / 0.6) if f < 0.8 else lerpf(0.6, 0.0, (f - 0.8) / 0.2))
+			_c.draw_arc(at + Vector2(b[0] * k + 2.5 * unit, (y + 2.5) * unit), 2.5 * unit * grow, 0.0, TAU, 12, Color(foam, alpha), 1.2 * unit, true)
+		return
+	var radii := Vector2(0.8, 0.25) * k
+	if workshop == "opening" and not reduced_motion:
+		# Splash rings as it breaks the surface.
+		for delay in [1.5, 1.7, 1.9]:
+			var f: float = (t - delay) / 1.1
+			if f < 0.0 or f > 1.0: continue
+			ring("ring-wide", at, radii * lerpf(0.3, 1.7, f), Color(foam, 1.0 - f))
+		return
+	if reduced_motion: return
+	for delay in [0.0, -1.3]:
+		var f: float = _cycle(2.6, delay)
+		ring("ring-wide", at, radii * lerpf(0.45, 1.25, f), Color(foam, 0.8 * (1.0 - f)))
+
+## The work loop over the lit Workshop: bulbs and lanterns glowing, a welding arc and sparks
+## under the hanging plate, a hammer sparking on the anvil. Added light (this layer's blend).
+func _draw_work() -> void:
+	if workshop == "locked": return
+	var fx: Dictionary = shore().fx
+	var t := _since()
+	for i in fx.bulbs.size(): _glow_at(_ws_point(fx.bulbs[i]), k * 0.5, t - i * 0.09, 3.2, 1.2)
+	for i in fx.lanterns.size(): _glow_at(_ws_point(fx.lanterns[i]), k * 1.1, t - 0.65 - i * 0.1, 4.4, 1.0)
+	if reduced_motion: return
+	var weld := _ws_point(fx.weld)
+	if t >= 1.4:
+		var f := fposmod((t - 1.4) / 1.8, 1.0)
+		var flash := 0.0
+		if f >= 0.03 and f < 0.05: flash = (f - 0.03) / 0.02
+		elif f >= 0.05 and f < 0.07: flash = lerpf(1.0, 0.5, (f - 0.05) / 0.02)
+		elif f >= 0.07 and f < 0.09: flash = lerpf(0.5, 1.0, (f - 0.07) / 0.02)
+		elif f >= 0.09 and f < 0.14: flash = 1.0 - (f - 0.09) / 0.05
+		if flash > 0.0: _c.draw_texture_rect(_arc, Rect2(weld - Vector2(7, 7) * unit, Vector2(14, 14) * unit), false, Color(1, 1, 1, flash))
+	_sparks(weld, t, 1.8, 1.4, 7)
+	_sparks(_ws_point(fx.anvil), t, 2.4, 2.0, 5)
+
+const SPARKS := [[-12, -10], [10, -13], [-16, 2], [15, 3], [-3, -16], [6, 12], [-8, 11]]
+
+func _sparks(at: Vector2, t: float, period: float, delay: float, count: int) -> void:
+	for i in count:
+		var local: float = t - delay - (0.08 if i % 2 == 0 else 0.0)
+		if local < 0.0: continue
+		var f := fposmod(local / period, 1.0)
+		if f < 0.04 or f > 0.24: continue
+		var alpha: float = (f - 0.04) / 0.02 if f < 0.06 else 1.0 - (f - 0.06) / 0.18
+		var p: Vector2 = at + Vector2(SPARKS[i][0], SPARKS[i][1] + 6.0) * unit * _ease_out((f - 0.04) / 0.2)
+		_c.draw_circle(p, 2.5 * unit, Color(1.0, 0.81, 0.3, 0.5 * alpha))
+		_c.draw_circle(p, 1.5 * unit, Color(1.0, 0.96, 0.76, alpha))
+
+## A bulb's or lantern's glow: it pops on once `local` passes 0, then flickers.
+func _glow_at(at: Vector2, diameter: float, local: float, period: float, settle: float) -> void:
+	if local < 0.0 and not reduced_motion: return
+	var grow := 1.0
+	var alpha := 1.0
+	if not reduced_motion:
+		if local < 0.35:
+			var q := local / 0.35
+			grow = _back_out(q); alpha = q
+		elif local > settle:
+			var f := fposmod((local - settle) / period, 1.0)
+			if f < 0.45: alpha = lerpf(1.0, 0.82, f / 0.45)
+			elif f < 0.5: alpha = lerpf(0.82, 0.95, (f - 0.45) / 0.05)
+			elif f < 0.53: alpha = lerpf(0.95, 0.75, (f - 0.5) / 0.03)
+			else: alpha = lerpf(0.75, 1.0, (f - 0.53) / 0.47)
+	var r := diameter * 0.5 * grow
+	_c.draw_texture_rect(_light, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(1, 1, 1, alpha))
+
+static func _ease_out(t: float) -> float:
+	return 1.0 - pow(1.0 - clampf(t, 0.0, 1.0), 3.0)

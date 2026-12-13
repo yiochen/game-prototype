@@ -35,12 +35,12 @@ func run() -> void:
 	if dims.size() == 2: root.size = Vector2i(int(dims[0]), int(dims[1]))
 	app = load("res://main.tscn").instantiate(); app.simulation_enabled = false; root.add_child(app)
 	await frames()
-	app.session = Session.new_session(19, {"starting_coins": 9180})
+	app.session = Session.new_session(19, {"starting_coins": 9180, "workshop": "open"})
 	app.session._state.expedition.salvage = 300
 	app._refresh(); app._layout(); await frames()
 	var camera: Dictionary = app.session.snapshot().camera.duplicate()
 
-	# The dock plot's Workshop → iris → Workshop.
+	# The shore Workshop → iris → Workshop.
 	app._open_landmark("Workshop")
 	check(app.transition.busy, "entering the Workshop runs the shared scene transition")
 	await settle()

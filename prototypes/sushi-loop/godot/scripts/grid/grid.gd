@@ -1,6 +1,7 @@
 extends RefCounted
 ## Room grid (#86): the pier of plots, opened, cleared, built on, demolished
-## and linked by pipes. Owns the `grid` slice; cash is the session's `coins`.
+## and linked by pipes, and the shore Workshop's unlock (#97). Owns the `grid` slice;
+## cash is the session's `coins`.
 ## Ported from design/room-grid-preview/engine.js. No drawing and no ticking:
 ## the whole-restaurant simulation (#87) records each dish the first time a kitchen makes it.
 ## Balance lives in content/grid.json; design in docs/room-grid-design.md.
@@ -8,14 +9,18 @@ extends RefCounted
 ## Plots are keyed "c,r". A plot never opened has no entry, but its inlet and
 ## outlet counts are always known from content (shape()) and never saved.
 ## A plot entry is one of:
-##   {"state": "trash", "pieces": [{"id", "price"}], "becomes": "" | "dock"}
+##   {"state": "trash", "pieces": [{"id", "price"}], "becomes": ""}
 ##   {"state": "empty"}
-##   {"state": "room", "kind": "guest" | "kitchen" | "dock", "name", "spent",
+##   {"state": "room", "kind": "guest" | "kitchen", "name", "spent",
 ##    "outs": [{"to": "" | plot key}], "paid": [plot keys]}
+## The dock is not a plot (#97): the Workshop stands on the shore under the rightmost column
+## with the submarine beside it. `workshop` is "locked" until the one unlock, then "open";
+## the submarine surfaces with it.
 ## Every check runs before anything changes, so a refused command writes nothing.
 const PATH := "res://content/grid.json"
-const KINDS := ["guest", "kitchen", "dock"]
-const COMMANDS := ["grid_open", "grid_clear", "grid_build", "grid_demolish", "grid_link", "grid_cheat_make"]
+const KINDS := ["guest", "kitchen"]
+const WORKSHOP := ["locked", "open"]
+const COMMANDS := ["grid_open", "grid_clear", "grid_build", "grid_demolish", "grid_link", "grid_unlock_workshop", "grid_cheat_make"]
 ## grid_cheat_make is a cheat (the floating menu offers it under --cheats only): a stand-in until #87 kitchens make dishes.
 const CHEAT_DISHES := ["nigiri", "seared", "maki", "roe", "tekka", "ika", "unagi"]
 static var _definition: Dictionary = {}
@@ -57,13 +62,9 @@ static func pipe_cost(a: String, b: String) -> int:
 
 static func initial(salt: int) -> Dictionary:
 	var start: Dictionary = definition().start
-	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "made": {}}
+	var grid := {"salt": salt, "opened": 0, "next_piece": 1, "names": {"guest": 0, "kitchen": 0}, "plots": {}, "made": {}, "workshop": "locked"}
 	var guest := Vector2i(int(start.guest[0]), int(start.guest[1]))
-	var dock := Vector2i(int(start.dock[0]), int(start.dock[1]))
 	grid.plots[key(guest.x, guest.y)] = _room(grid, "guest", guest.x, guest.y, int(definition().build.guest.price))
-	var pieces := []
-	for price in start.dock_trash: pieces.append(_piece(grid, int(price)))
-	grid.plots[key(dock.x, dock.y)] = {"state": "trash", "pieces": pieces, "becomes": "dock"}
 	return grid
 
 static func _piece(grid: Dictionary, price: int) -> Dictionary:
@@ -73,9 +74,6 @@ static func _piece(grid: Dictionary, price: int) -> Dictionary:
 
 static func _room(grid: Dictionary, kind: String, c: int, r: int, spent: int) -> Dictionary:
 	var room := {"state": "room", "kind": kind, "spent": spent, "outs": [], "paid": []}
-	if kind == "dock":
-		room.name = "Dock"
-		return room
 	grid.names[kind] = int(grid.names[kind]) + 1
 	room.name = "%s %d" % [definition().build[kind].name, int(grid.names[kind])]
 	for i in shape(c, r).out: room.outs.append({"to": ""})
@@ -151,7 +149,7 @@ static func open(state: Dictionary, c: int, r: int) -> Dictionary:
 	grid.plots[key(c, r)] = {"state": "trash", "pieces": pieces, "becomes": ""}
 	return {"ok": true, "changed": true, "cost": can.cost, "pieces": pieces.size()}
 
-## One piece of trash at a time. The last reveals bare floor, or the dock.
+## One piece of trash at a time. The last reveals bare floor.
 static func clear(state: Dictionary, c: int, r: int) -> Dictionary:
 	var grid: Dictionary = state.grid
 	var p := plot(grid, c, r)
@@ -161,9 +159,8 @@ static func clear(state: Dictionary, c: int, r: int) -> Dictionary:
 	state.coins = int(state.coins) - int(piece.price)
 	p.pieces.pop_front()
 	if not p.pieces.is_empty(): return {"ok": true, "changed": true, "left": p.pieces.size()}
-	if p.becomes == "dock": grid.plots[key(c, r)] = _room(grid, "dock", c, r, 0)
-	else: grid.plots[key(c, r)] = {"state": "empty"}
-	return {"ok": true, "changed": true, "left": 0, "revealed": p.becomes}
+	grid.plots[key(c, r)] = {"state": "empty"}
+	return {"ok": true, "changed": true, "left": 0}
 
 # ---------------------------------------------------------------- building
 
@@ -190,7 +187,6 @@ static func demolish(state: Dictionary, c: int, r: int) -> Dictionary:
 	var k := key(c, r)
 	var p := plot(grid, c, r)
 	if p.get("state") != "room": return _no("nothing_to_demolish")
-	if p.kind == "dock": return _no("dock_stays")
 	var coins := refund(p)
 	for other in grid.plots.values():
 		for out in other.get("outs", []):
@@ -246,6 +242,22 @@ static func link(state: Dictionary, c: int, r: int, outlet: int, to: String) -> 
 	p.outs[outlet].to = to
 	return {"ok": true, "changed": changed, "cost": can.cost}
 
+# ---------------------------------------------------------------- the shore Workshop
+
+static func workshop_open(grid: Dictionary) -> bool:
+	return grid.get("workshop") == "open"
+
+static func unlock_price() -> int:
+	return int(definition().workshop.unlock_price)
+
+## One unlock lights the Workshop and raises the submarine (#97). Paid in cash, once.
+static func unlock_workshop(state: Dictionary) -> Dictionary:
+	if workshop_open(state.grid): return _no("already_open")
+	if int(state.coins) < unlock_price(): return _no("cash", {"cost": unlock_price()})
+	state.coins = int(state.coins) - unlock_price()
+	state.grid.workshop = "open"
+	return {"ok": true, "changed": true, "cost": unlock_price()}
+
 # ---------------------------------------------------------------- boundary
 
 static func command(state: Dictionary, request: Dictionary) -> Dictionary:
@@ -257,6 +269,7 @@ static func command(state: Dictionary, request: Dictionary) -> Dictionary:
 		"grid_build": return build(state, c, r, str(request.get("kind", "")))
 		"grid_demolish": return demolish(state, c, r)
 		"grid_link": return link(state, c, r, int(request.get("outlet", -1)), str(request.get("to", "")))
+		"grid_unlock_workshop": return unlock_workshop(state)
 		"grid_cheat_make":
 			var dish := str(request.get("dish", ""))
 			if dish == "": return _no("no_dish")
@@ -281,7 +294,8 @@ static func snapshot(state: Dictionary) -> Dictionary:
 					entry.inbound = inbound(grid, k)
 			plots.append(entry)
 	return {"columns": columns(), "rows": rows(), "plots": plots, "opened": int(grid.opened), "open_price": open_price(grid),
-		"variety_now": variety_now(grid), "variety_needed": variety_needed(grid), "made": grid.made.duplicate()}
+		"variety_now": variety_now(grid), "variety_needed": variety_needed(grid), "made": grid.made.duplicate(),
+		"workshop": str(grid.workshop), "unlock_price": unlock_price()}
 
 # ---------------------------------------------------------------- saving
 
@@ -296,7 +310,7 @@ static func valid(state: Dictionary) -> bool:
 		if not _whole(grid.names.get(kind)): return false
 	for dish in grid.made:
 		if not dish is String or dish == "" or not grid.made[dish] is bool: return false
-	var docks := 0
+	if not grid.get("workshop") in WORKSHOP: return false
 	for k in grid.plots:
 		var c := cell(str(k))
 		if not in_grid(c.x, c.y) or str(k) != key(c.x, c.y): return false
@@ -305,19 +319,16 @@ static func valid(state: Dictionary) -> bool:
 		match p.get("state"):
 			"empty": pass
 			"trash":
-				if not p.get("pieces") is Array or p.pieces.is_empty() or not p.get("becomes") in ["", "dock"]: return false
+				if not p.get("pieces") is Array or p.pieces.is_empty() or p.get("becomes") != "": return false
 				for piece in p.pieces:
 					if not piece is Dictionary or not piece.get("id") is String or not _whole(piece.get("price")): return false
-				if p.becomes == "dock": docks += 1
 			"room":
 				if not p.get("kind") in KINDS or not p.get("name") is String or not _whole(p.get("spent")): return false
 				if not p.get("outs") is Array or not p.get("paid") is Array: return false
-				if p.outs.size() != (0 if p.kind == "dock" else shape(c.x, c.y).out): return false
+				if p.outs.size() != shape(c.x, c.y).out: return false
 				for out in p.outs:
 					if not out is Dictionary or not out.get("to") is String: return false
-				if p.kind == "dock": docks += 1
 			_: return false
-	if docks != 1: return false
 	# Pipes run from a room's outlet into a guest room, never more than its inlets.
 	for k in grid.plots:
 		for out in grid.plots[k].get("outs", []):

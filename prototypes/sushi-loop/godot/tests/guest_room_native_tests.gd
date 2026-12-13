@@ -54,12 +54,12 @@ func run() -> void:
 	var notes := int(app.session.snapshot().room.notes)
 	if collect != null: await tap(collect)
 	check(int(app.session.snapshot().coins) == coins + notes and app.session.snapshot().room.notes == 0, "a touch on Collect takes every note at full value")
-	# The dock, once cleared, opens the Workshop from the grid.
-	for i in 4: app.session.command({"type": "grid_clear", "c": 3, "r": 3})
+	# The shore Workshop, once unlocked, offers Enter from the grid (#97).
+	app.session.command({"type": "grid_unlock_workshop"})
 	await live(3)
-	await tap(app.grid_screen._tiles["3,3"]); await live(3)
-	var workshop := sheet_button("Workshop")
-	check(workshop != null, "the cleared dock offers the Workshop")
+	await tap(app.grid_screen._tiles["workshop"]); await live(3)
+	var workshop := sheet_button("Enter")
+	check(workshop != null, "the unlocked Workshop offers Enter")
 	await tap(app.grid_screen._tiles["2,3"]); await live(3)
 	var enter := sheet_button("Enter")
 	check(enter != null, "the room's sheet offers Enter")

@@ -49,7 +49,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await process_frame
-	var s = Session.new_session(24, {"starting_coins": 10000})
+	var s = Session.new_session(24, {"starting_coins": 10000, "workshop": "open"})
 	app.session = s; app._refresh(); app._layout()
 	if app.performance_overlay != null: app.performance_overlay.hide()
 	var ui = app.expedition_ui

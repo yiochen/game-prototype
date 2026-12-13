@@ -52,7 +52,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func expedition_return() -> void:
-	var game := Session.new_session(4)
+	var game := Session.new_session(4, {"workshop": "open"})
 	for i in range(60): game.advance(0.5)
 	var frozen := restaurant(game)
 	var coins: int = game.snapshot().coins
@@ -77,7 +77,7 @@ func expedition_return() -> void:
 	check(not events.is_empty(), "service resumes after the credit")
 
 func plain_reopen() -> void:
-	var game := Session.new_session(5)
+	var game := Session.new_session(5, {"workshop": "open"})
 	for i in range(60): game.advance(0.5)
 	check(game.command({"type": "away_begin", "now": 110.0}).changed, "closing opens an interval")
 	var expected: int = estimate(game, 290.0)
@@ -104,7 +104,7 @@ func plain_reopen() -> void:
 	var backwards: Dictionary = restored.command({"type": "away_resume", "now": 200.0})
 	check(backwards.amount == 0, "an earlier clock credits nothing")
 	# There is no Edit pause (#90): an open palette still earns while away.
-	var edit := Session.new_session(6)
+	var edit := Session.new_session(6, {"workshop": "open"})
 	for i in range(60): edit.advance(0.5)
 	edit.command({"type": "set_mode", "mode": "edit"})
 	edit.command({"type": "away_begin", "now": 0.0})
@@ -114,7 +114,7 @@ func plain_reopen() -> void:
 	check(not Session.new().restore(corrupt), "an interval overlapping a credited one is rejected")
 
 func mid_expedition() -> void:
-	var game := Session.new_session(8)
+	var game := Session.new_session(8, {"workshop": "open"})
 	for i in range(60): game.advance(0.5)
 	var frozen := restaurant(game)
 	var expected: int = estimate(game, 700.0)

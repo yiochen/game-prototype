@@ -27,7 +27,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func game(rooms: int, fill := true) -> Session:
-	var session := Session.new_session(87)
+	var session := Session.new_session(87, {"workshop": "open"})
 	Rooms.build(session, rooms, fill)
 	return session
 

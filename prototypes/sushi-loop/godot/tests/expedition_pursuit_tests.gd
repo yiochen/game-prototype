@@ -36,7 +36,7 @@ func roundtrip(s):
 
 ## A run hooked in the arena, ship under the creature, nothing in the way.
 func hooked(session_seed := 7):
-	var s = Session.new_session(session_seed)
+	var s = Session.new_session(session_seed, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	var r: Dictionary = live(s)
 	r.y = float(Book.run_route(r).encounter_start) + 0.02; r.x = 5.5; r.vx = 0.0; r.steer = 0.0

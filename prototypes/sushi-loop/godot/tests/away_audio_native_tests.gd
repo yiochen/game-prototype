@@ -30,7 +30,7 @@ func run() -> void:
 	await process_frame
 	app.set_process(false)
 	app.audio.cue_played.connect(func(cue: String): heard.append(cue))
-	var s := Session.new_session(29, {"starting_coins": 10000})
+	var s := Session.new_session(29, {"starting_coins": 10000, "workshop": "open"})
 	for i in range(300): s.advance(0.1)
 	app.session = s; app._refresh(); app._layout()
 	check(await play(app, 4.0) > 0, "a busy Live restaurant plays service cues")

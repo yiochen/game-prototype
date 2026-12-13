@@ -1,6 +1,6 @@
 # #97 Workshop on the shore preview
 
-The #88 grid home with the dock gone from the plot grid (user, 2026-12-13). Awaiting user approval before Godot.
+The #88 grid home with the dock gone from the plot grid (user, 2026-12-13). Approved by the user on 2026-12-13 and implemented in Godot (see `AGENTS.md`, #97).
 
 - **Shore, not a plot.** There is no dock building. An open-air Workshop stands on piles in the sea, its deck centred under the rightmost column, its back edge on the pier front. The submarine floats beside it, at the foot of the Workshop's stairs into the water, with no structure of its own. All 20 plots are ordinary plots; the old dock plot (3,3) gets a 2 in / 1 out shape.
 - **Look.** Unlike the roofed rooms, the Workshop has no roof: a timber gantry with a red cross beam, a chain hoist holding a hull plate, string lights, a tool chest, an anvil, a welding cart, a spare propeller and salvage crates, with stairs down to the water on its left. It's drawn at the plot scale (user, 2026-12-13: 1:1, not 1.25×), its deck as wide as the column's plot. The submarine is about two units wide, with a 48 px-plus target.

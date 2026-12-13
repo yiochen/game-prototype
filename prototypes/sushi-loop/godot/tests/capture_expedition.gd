@@ -25,7 +25,7 @@ func capture(name: String) -> void:
 	manifest.append({"name": name, "size": [image.get_width(), image.get_height()]})
 
 func revealed_session(seed_value: int):
-	var s = Session.new_session(seed_value, {"starting_coins": 10000})
+	var s = Session.new_session(seed_value, {"starting_coins": 10000, "workshop": "open"})
 	return s
 
 func exp_view() -> Dictionary: return {"expedition": Book.snapshot(app.session._state, app.session._store)}

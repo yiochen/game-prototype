@@ -28,7 +28,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await process_frame
-	app.session = Session.new_session(19, {"starting_coins": 9180})
+	app.session = Session.new_session(19, {"starting_coins": 9180, "workshop": "open"})
 	app.session.command({"type":"set_camera","x":4,"y":0})
 	app.session._state.expedition.salvage = 420
 	app.performance_overlay.visible = false
