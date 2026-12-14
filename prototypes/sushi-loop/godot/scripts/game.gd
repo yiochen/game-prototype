@@ -877,7 +877,7 @@ func _floor_drop(at: Vector2) -> bool:
 func _update_preview(at: Vector2) -> void:
 	var coordinate := _placement_cell_at(at)
 	# Ask an isolated session through the same public save/command boundary as
-	# the real drop. A green ghost therefore includes aisle and guest checks,
+	# the real drop. A green ghost therefore includes the guest checks,
 	# rather than merely looking for an empty cell.
 	var probe = Session.new()
 	var candidate := {"type": "editor_move", "id": gesture_object, "x": coordinate.x, "y": coordinate.y} if not gesture_object.is_empty() else {"type": "editor_place", "inventory_id": gesture_item.id, "x": coordinate.x, "y": coordinate.y}

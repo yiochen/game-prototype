@@ -33,6 +33,7 @@ func run() -> void:
 	time_away()
 	commands_and_locks()
 	street_walk()
+	edits_reroute_guests()
 	print("guest_room_tests: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if not failures.is_empty() else 0)
 
@@ -252,3 +253,49 @@ class BeltRoutesHelper:
 		for tile in objects:
 			if tile.kind == "belt" and tile.get("next_id", "") == identity: return tile
 		return {}
+
+## A room with only the far stool (seat-1, top left) and a guest walking up the
+## east corridor towards it.
+func far_stool_walker() -> Array:
+	var session := room_session()
+	session._state.coins = 10000
+	for id in ["seat-2", "seat-3", "seat-4"]: session.command({"type": "editor_remove", "id": id})
+	for i in range(2000):
+		session.advance(0.05)
+		for c in session._customers():
+			if c.phase == "walking" and not c.has("street_walk") and float(c.x) >= 5.5 and float(c.y) >= 7.5: return [session, c.id]
+	return [session, ""]
+
+func _route_has(customer: Dictionary, cell: Vector2i) -> bool:
+	return customer.path.any(func(p): return Vector2i(int(p.x), int(p.y)) == cell)
+
+## Placement is never refused for blocking the way (#107): unreachable pieces
+## are the player's choice. Guests already walking find a new route, or leave.
+func edits_reroute_guests() -> void:
+	var found := far_stool_walker()
+	var session: Session = found[0]
+	var id: String = found[1]
+	check(id != "", "a guest walks up the east corridor to the far stool")
+	if id == "": return
+	check(_route_has(session._customer_by_id(id), Vector2i(5, 4)), "their route crosses (5,4)")
+	var placed := session.command({"type": "editor_place", "inventory_id": "crate-wood", "x": 5, "y": 4})
+	check(placed.ok, "a crate goes down in their path: %s" % placed)
+	var guest := session._customer_by_id(id)
+	check(guest.phase == "walking" and guest.navigation_mode == "goal" and not _route_has(guest, Vector2i(5, 4)), "they find a new route around it: %s" % [guest.path])
+	for i in range(400):
+		session.advance(0.05)
+		if session._customer_by_id(id).phase != "walking": break
+	guest = session._customer_by_id(id)
+	check(guest.phase == "waiting" and guest.seat_id == "seat-1", "and still sit down: %s" % guest.phase)
+
+	found = far_stool_walker()
+	session = found[0]
+	id = found[1]
+	if id == "": return
+	var blocking := session.command({"type": "editor_place", "inventory_id": "crate-wood", "x": 6, "y": 6})
+	check(blocking.ok, "a crate that cuts off the top row is not refused: %s" % blocking)
+	check(session._access_paths.get("seat-1", []).is_empty(), "the far stool is now unreachable")
+	guest = session._customer_by_id(id)
+	check(guest.phase == "leaving" and guest.departure_reason == "seat_unreachable", "the cut-off guest gives up and heads for the door: %s %s" % [guest.phase, guest.departure_reason])
+	check(session.command({"type": "editor_remove", "id": blocking.id}).ok and not session._access_paths.get("seat-1", []).is_empty(), "removing the crate opens the way again")
+
