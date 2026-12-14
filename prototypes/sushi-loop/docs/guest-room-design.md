@@ -30,7 +30,7 @@ Status: prototype the user approved on 2026-11-25. Not yet built in Godot. The r
 ### Guests walk on the floor
 
 - Guests path tile by tile and never cross the belt or another piece. The only pieces they step onto are the seat or game they're going to or getting up from.
-- Placing or moving a piece is refused if guests couldn't walk to it ("Guests could not walk to it there"), or if it would cut off another seat or game ("That would block the way to the Stool").
+- Placing or moving a piece is never refused for blocking the way. If a piece leaves a seat or game unreachable, that is the player's choice: guests heading there wander until a route opens, or give up and leave.
 - A guest whose path is blocked mid-walk finds a new route.
 - Known simplification: guests may overlap one another while walking.
 
