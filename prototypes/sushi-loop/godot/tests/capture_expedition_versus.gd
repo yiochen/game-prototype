@@ -39,7 +39,7 @@ func run() -> void:
 	app.simulation_enabled = false
 	root.add_child(app)
 	await process_frame
-	var s = Session.new_session(24, {"starting_coins": 10000})
+	var s = Session.new_session(24, {"starting_coins": 10000, "workshop": "open"})
 	app.session = s
 	# A new game opens on the grid (#88), which hides the room; this legacy restaurant has none.
 	app.grid_screen.hide(); app.world.visible = true

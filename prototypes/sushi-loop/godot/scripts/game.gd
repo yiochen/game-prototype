@@ -1116,7 +1116,7 @@ func _show_notice(message: String) -> void:
 	notice_toast.show()
 	_layout_notice(world.hud_area())
 
-## The dock is a grid plot (#89): its buttons only show once it is cleared.
+## The shore Workshop and the submarine (#97): the grid screen offers them once unlocked.
 func _open_landmark(destination: String) -> void:
 	if save_blocked or backgrounded: return
 	_open_dock(destination)
@@ -1132,10 +1132,10 @@ func _open_dock(destination: String) -> void:
 		_show_notice("Charging · ready in %d:%02d" % [seconds / 60, seconds % 60]);return
 	transition.play(_landmark_point("Submarine"), func(): expedition_ui.open_prep(session.snapshot()), func(): return expedition_ui.get_global_rect().get_center())
 
-## Screen point of the dock plot (the iris closes or reopens on it).
-func _landmark_point(_destination: String) -> Vector2:
-	var dock := grid_screen.dock_key()
-	return grid_screen.plot_point(dock) if grid_screen.visible and dock != "" else get_viewport_rect().size * 0.5
+## Screen point of the submarine or the Workshop on the shore (the iris closes or reopens on it).
+func _landmark_point(destination: String) -> Vector2:
+	if not grid_screen.visible: return get_viewport_rect().size * 0.5
+	return grid_screen.plot_point("workshop" if destination == "Workshop" else "sub")
 
 func _enter_workshop() -> void:
 	if workshop_ui.visible or transition.busy: return
@@ -1164,6 +1164,8 @@ func _workshop_upgrade(request: Dictionary) -> void:
 		workshop_ui.upgraded(result)
 
 func _return_from_expedition() -> void:
+	# The dive returns to the grid with the submarine selected (#97).
+	if grid_screen.visible: grid_screen.select_key("sub")
 	session.command({"type": "set_camera", "x": 0.0, "y": 0.0})
 	_clamp_camera();_refresh();world.grab_focus()
 	_resume_restaurant()

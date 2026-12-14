@@ -38,7 +38,7 @@ func roundtrip(s):
 
 ## A session with banked salvage and the given levels bought through the command boundary.
 func equipped(levels: Dictionary, salvage := 5000):
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s._state.expedition.salvage = salvage # test-only bank
 	var n := 0
 	for id in levels:
@@ -62,7 +62,7 @@ func hooked(s):
 
 func run() -> void:
 	# Fresh restaurants start every track at level 1 with base gear.
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	var view: Dictionary = s.snapshot().workshop
 	check(view.tracks.size() == 6 and view.tracks.all(func(t): return t.level == 1), "six tracks start at level 1")
 	check(is_equal_approx(float(view.gear.hull), 100.0) and is_equal_approx(float(view.gear.launch), 0.0), "base gear: 100 hull, no launch shield")
@@ -115,7 +115,7 @@ func run() -> void:
 	check(is_equal_approx(float(s.snapshot().expedition.run.hull), 200.0), "the run's gear survives save/reopen")
 
 	# Equivalent runs: the same hooked chase drains resistance faster with a stronger harpoon.
-	var base = hooked(Session.new_session(7))
+	var base = hooked(Session.new_session(7, {"workshop": "open"}))
 	var strong = hooked(equipped({"harpoon": 5}))
 	check(live(base).encounter.state == "hooked" and live(strong).encounter.state == "hooked", "both equivalent runs are hooked")
 	var before_base := float(live(base).encounter.resistance)
@@ -127,7 +127,7 @@ func run() -> void:
 	check(is_equal_approx(float(Book.definition().encounter.resistance), 220.0), "the creature's resistance itself does not scale with equipment")
 
 	# Equivalent runs: Collector reach collects a pickup the base reach misses.
-	var near := Session.new_session(7)
+	var near := Session.new_session(7, {"workshop": "open"})
 	near.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	var far = equipped({"collector": 4})
 	far.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})

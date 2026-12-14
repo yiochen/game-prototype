@@ -38,7 +38,7 @@ func copy(s):
 
 ## An Inkfin run hooked in the arena, at full chase speed.
 func hooked(route_seed := SEED):
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": route_seed, "creature": INKFIN})
 	var r: Dictionary = live(s)
 	r.y = float(Book.run_route(r).encounter_start) + 0.02; r.x = 5.5; r.vx = 0.0; r.steer = 0.0
@@ -84,7 +84,7 @@ func run() -> void:
 
 	# --- species
 	check(Book.creatures() == ["storm-eel", INKFIN, "boulderhead-parrotfish"] and str(Book.species(INKFIN).recipe) == "ika_nigiri", "the catalog lists the eel, the Inkfin with its recipe and the parrotfish")
-	var fresh = Session.new_session(7)
+	var fresh = Session.new_session(7, {"workshop": "open"})
 	var seen := {}
 	for i in range(40):
 		fresh._state.expedition.sequence = i
@@ -103,10 +103,10 @@ func run() -> void:
 		fresh._state.expedition.sequence = i
 		seen[Book.next_creature(fresh._state)] = true
 	check(seen.size() == 3, "with all caught, any species returns")
-	var plain = Session.new_session(7)
+	var plain = Session.new_session(7, {"workshop": "open"})
 	plain.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	check(Book.creature_of(live(plain)) == "storm-eel", "a chosen seed without a species meets the Storm Eel")
-	check(not Session.new_session(7).command({"type": "expedition_start", "now": 1000.0, "seed": SEED, "creature": "kraken"}).ok, "an unknown species is refused")
+	check(not Session.new_session(7, {"workshop": "open"}).command({"type": "expedition_start", "now": 1000.0, "seed": SEED, "creature": "kraken"}).ok, "an unknown species is refused")
 
 	# --- sight check
 	check(Sight.shift_per_row(rules) == 1, "at chase handling the ship moves one column per row")

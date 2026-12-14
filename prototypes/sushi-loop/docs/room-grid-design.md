@@ -26,8 +26,7 @@ Status: design agreed with the user on 2026-11-27 (interview on how the grid fit
 
 ## Start
 
-- You start with one guest room on the shore, and the dock right beside it under a few pieces of trash.
-  - The status line points you to clearing the dock first.
+- You start with one guest room on the shore. The Workshop and the submarine stand in the sea off the grid (#97), locked: one unlock lights the Workshop and raises the submarine.
   - The expedition is open almost at once. You never have to open a whole row or column to reach it.
 - A guest room with no pipe eats market plates, so the game earns before the first kitchen.
 
@@ -36,8 +35,8 @@ Status: design agreed with the user on 2026-11-27 (interview on how the grid fit
 1. **Open:** you can open a plot only if it is next to one already open. It costs cash, more than the last, and the **variety** requirement must be met (see [Gates](#gates-and-reward-tracks)).
 2. **Clear:** remove the trash one piece at a time. There are 3–5 pieces, and they cost more as you open more plots. Keep this short.
 3. **Build:** choose what the plot becomes. That choice gives the room its first goal, so a new room is never an empty square with no direction:
-   - a guest room or a kitchen, on any plot (a dock isn't buildable: there is exactly one).
-4. **Demolish:** you can demolish a room (not the dock) to change its type.
+   - a guest room or a kitchen, on any plot.
+4. **Demolish:** you can demolish a room to change its type.
    - It refunds about half of what the room cost to build.
    - The plot goes back to empty and cleared, with no trash, and keeps its connector counts.
    - Everything inside the room is lost, and its pipes are removed. A guest room whose pipe goes starts eating market plates again.
@@ -101,7 +100,7 @@ Three gates, each tied to one activity:
 
 ## Dock and expedition
 
-- There is exactly one dock, on the shore, and it can't be demolished. The Workshop is inside it.
+- There is no dock plot (#97, user, 2026-12-13). An open-air Workshop stands on the shore under the rightmost column, with the submarine floating beside its stairs. One unlock opens both.
 - **Dive (active view):** pays cash, full salvage, and first-catch ingredients.
 - **One-tap trip (grid view):** pays reduced salvage only, with no cash and no new ingredients.
 - A tap and a dive share one submarine recharge. Either uses the charge, so tapping costs you a dive.
@@ -112,7 +111,7 @@ Three gates, each tied to one activity:
 
 | Room | Active view | On the grid |
 |---|---|---|
-| Dock | Dive | One tap: reduced salvage trip |
+| Submarine (shore) | Dive | One tap: reduced salvage trip |
 | Guest room | The room: seat, decorate, tap notes | One tap collects all dropped notes at full value |
 | Kitchen | The line, plus rush | Nothing to tap. Rush starts only in the room |
 

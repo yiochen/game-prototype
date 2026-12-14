@@ -63,7 +63,7 @@ func tap(control: Control) -> void:
 	touch(at, true); await hold(.15); touch(at, false); await hold(.1)
 
 func revealed_session(seed_value: int):
-	var s = Session.new_session(seed_value, {"starting_coins": 10000})
+	var s = Session.new_session(seed_value, {"starting_coins": 10000, "workshop": "open"})
 	return s
 
 ## Lateral target: stay clear of rock ahead and lean toward uncollected gold,

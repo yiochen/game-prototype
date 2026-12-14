@@ -5,7 +5,9 @@ extends Control
 ## selected plot. Every control is a shared widget (scripts/ui/, GameButton).
 ## Taps: one tap selects a plot and opens its sheet; a second tap keeps it; a double tap on
 ## a room enters it (the game plays the iris); tapping the sea or a street closes the
-## sheet. Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
+## sheet. The shore (#97, design/dock-97-preview/) has two more targets off the grid: the
+## Workshop (locked until one unlock lights it and raises the submarine) and the submarine
+## (Dive or Quick trip, on one charge; ⚓ shows it is charged and opens the sheet). Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
 ## selection. Reads the session snapshot's `grid`, `rooms`, cash and salvage, and asks
 ## for commands; the game sends them through dispatch() and calls refresh() each frame.
 signal command_requested(request: Dictionary)
@@ -14,9 +16,11 @@ signal close_requested
 signal tapped
 ## Enter a guest room (single Enter, or a double tap), with its plot key.
 signal enter_room_requested(room: String)
-## The dock's Dive or Workshop, by the game's landmark names ("Submarine", "Workshop").
+## The submarine's Dive or the Workshop, by the game's landmark names ("Submarine", "Workshop").
 signal dock_requested(destination: String)
 const GridRules = preload("res://scripts/grid/grid.gd")
+const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
+const UiBar = preload("res://scripts/ui/ui_bar.gd")
 const GridArt = preload("res://scripts/grid/grid_art.gd")
 const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const UiBox = preload("res://scripts/ui/ui_box.gd")
@@ -29,7 +33,11 @@ const UiMotion = preload("res://scripts/ui/ui_motion.gd")
 const GameButton = preload("res://scripts/game_button.gd")
 const ROUNDED = preload("res://scripts/grid/rounded.gdshader")
 const DOUBLE_TAP_MS := 400
-const KINDS := {"guest": "Guest room", "kitchen": "Kitchen", "dock": "Dock"}
+const KINDS := {"guest": "Guest room", "kitchen": "Kitchen"}
+## The shore sheets' titles (user, 2026-12-13).
+const SHORE_TITLES := {"workshop": "Workshop", "sub": "Expedition"}
+## The unlock plays for this long before the submarine can be tapped (lights, then surfacing).
+const UNLOCK_SECONDS := GridArt.LIGHTS_SECONDS + GridArt.EMERGE_SECONDS
 
 ## Room above the HUD for the status bar and camera cutout (physical px; the game sets it).
 var top_inset := 0.0: set = _set_top_inset
@@ -38,8 +46,17 @@ var _grid: Dictionary = {}
 var _rooms: Dictionary = {}
 var _coins := 0
 var _salvage := 0
-## Cash flying to the HUD: held back from the shown balance until it lands.
+## Cash and salvage flying to the HUD: held back from the shown balance until they land.
 var _flying_cash := 0
+var _flying_salvage := 0
+## The submarine's charge ({ready, remaining, fraction}) and whether a dive is in progress
+## or its results are waiting (then the quick trip waits too).
+var _charge := {"ready": true, "remaining": 0.0, "fraction": 1.0}
+var _dive_pending := false
+## The Workshop as shown: "locked", "opening" (the unlock playing) or "open".
+var _workshop := "locked"
+var _unlocking := false
+var _opening_left := 0.0
 var _selected := ""
 ## While choosing where a pipe goes: {"from": key, "outlet": index}.
 var _linking: Dictionary = {}
@@ -68,6 +85,11 @@ var _sheet_body: Control
 var _sheet_open := false
 var _rate_chip: UiChip
 var _collect: GameButton
+## The submarine sheet's charge meter while charging, and its time label.
+var _meter: UiBar
+var _meter_time: Label
+## The charge tag under the submarine on the map.
+var _charge_tag: UiChip
 var _menu_shield: Control
 var _menu: UiBox
 var _menu_close: UiClose
@@ -95,6 +117,18 @@ func _init() -> void:
 			tile.focus_entered.connect(_focused.bind(key))
 			add_child(tile)
 			_tiles[key] = tile
+	for key in GridArt.SHORE:
+		var tile := Button.new()
+		tile.focus_mode = Control.FOCUS_ALL
+		for treatment in ["normal", "hover", "pressed", "hover_pressed", "disabled"]: tile.add_theme_stylebox_override(treatment, StyleBoxEmpty.new())
+		var focus := StyleBoxFlat.new(); focus.bg_color = Color.TRANSPARENT; focus.draw_center = false
+		focus.border_color = UiKit.FOCUS; focus.set_border_width_all(3); focus.set_corner_radius_all(12)
+		tile.add_theme_stylebox_override("focus", focus)
+		tile.pressed.connect(_tap.bind(key))
+		tile.focus_entered.connect(_focused.bind(key))
+		add_child(tile)
+		_tiles[key] = tile
+	_charge_tag = UiChip.new(); _charge_tag.hide(); add_child(_charge_tag)
 	_bubble_layer = Control.new(); _bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(_bubble_layer)
 	_cash = UiHud.new(); add_child(_cash)
 	_salvage_pill = UiHud.new(); add_child(_salvage_pill)
@@ -134,8 +168,12 @@ func refresh(snapshot: Dictionary) -> void:
 	_grid = snapshot.get("grid", {})
 	_rooms = snapshot.get("rooms", {})
 	_coins = int(snapshot.get("coins", 0))
-	_salvage = int(snapshot.get("expedition", {}).get("salvage", 0))
+	var expedition: Dictionary = snapshot.get("expedition", {})
+	_salvage = int(expedition.get("salvage", 0))
+	if expedition.has("charge"): _charge = ExpeditionBook.charge({"expedition": expedition}, Time.get_unix_time_from_system())
+	_dive_pending = expedition.get("run") != null or expedition.get("result") != null
 	if not visible or _grid.is_empty(): return
+	_follow_workshop(str(_grid.get("workshop", "locked")))
 	if _built_for != size: _layout()
 	var structure := _structure_of()
 	if structure != _structure:
@@ -164,6 +202,7 @@ func _structure_of() -> Array:
 	for key in _rooms:
 		var r: Dictionary = _rooms[key]
 		structure.append([key, int(r.notes) > 0, bool(r.signal)])
+	structure.append([_workshop, bool(_charge.ready), _dive_pending])
 	return structure
 
 func _sheet_key() -> Array:
@@ -174,13 +213,16 @@ func _sheet_key() -> Array:
 	if p.get("state") == "locked": key.append([p.open, _grid.variety_now, _grid.variety_needed])
 	if p.get("state") == "trash": key.append(p.next_price)
 	if p.get("state") == "empty": key.append(p.get("build", {}))
+	if _selected in GridArt.SHORE: key.append([_workshop, bool(_charge.ready), _dive_pending, _salvage, _coins >= int(_grid.get("unlock_price", 0))])
 	return key
 
 ## The HUD balance, the sheet's rate and Collect: labels only.
 func _update_numbers() -> void:
 	var shown := _coins - _flying_cash
 	if _cash.amount != shown: _cash.set_amount(shown); _cash.accessibility_name = "Cash %s" % UiMotion.grouped(shown)
-	if _salvage_pill.amount != _salvage: _salvage_pill.set_amount(_salvage); _salvage_pill.accessibility_name = "Salvage %d" % _salvage
+	var shown_salvage := _salvage - _flying_salvage
+	if _salvage_pill.amount != shown_salvage: _salvage_pill.set_amount(shown_salvage); _salvage_pill.accessibility_name = "Salvage %d" % shown_salvage
+	_update_charge()
 	var r: Dictionary = _rooms.get(_selected, {})
 	if is_instance_valid(_rate_chip) and not r.is_empty():
 		var rate := "%d/min" % int(r.per_minute)
@@ -189,8 +231,11 @@ func _update_numbers() -> void:
 		var notes := UiMotion.grouped(int(r.notes))
 		if _collect.cost != notes: _collect.cost = notes
 
+var _last_ok := false
+
 ## The outcome of the last command: a refusal is explained in a tip over the sheet.
 func result(outcome: Dictionary) -> void:
+	_last_ok = bool(outcome.get("ok", false))
 	if outcome.get("ok", false):
 		if not _linking.is_empty(): _linking = {}
 		return
@@ -207,6 +252,9 @@ func _process(delta: float) -> void:
 	if _tip.visible and _tip_seconds > 0.0:
 		_tip_seconds -= delta
 		if _tip_seconds <= 0.0: _tip.dismiss()
+	if _workshop == "opening":
+		_opening_left -= delta
+		if _opening_left <= 0.0: _set_workshop("open")
 	# Bubbles bob over their roofs.
 	var t := Time.get_ticks_msec() / 1000.0
 	var i := 0
@@ -255,6 +303,33 @@ func _place_tiles() -> void:
 		tile.size = Vector2(GridArt.PLOT * k, GridArt.PLOT * k + lift)
 		tile.accessibility_name = _plot_label(p)
 		tile.set_pressed_no_signal(p.key == _selected)
+	# The shore: each piece's tap area, at least 48 px each way about its centre. The
+	# submerged submarine has no target until it has surfaced.
+	for key in GridArt.SHORE:
+		var tile: Button = _tiles[key]
+		var hit := _shore_hit(key)
+		tile.position = hit.position; tile.size = hit.size
+		tile.visible = key == "workshop" or _workshop == "open"
+		tile.accessibility_name = "%s, on the shore" % ("Submarine" if key == "sub" else "Workshop")
+		tile.set_pressed_no_signal(key == _selected)
+	var sub := _art.shore_root("sub")
+	_charge_tag.position = Vector2(sub.x - _charge_tag.size.x * 0.5, sub.y + 0.55 * _art.k)
+	_link_focus()
+
+## Arrow keys move focus (and so the selection) the way _next_key says, including down to the
+## shore, so Godot's own focus search never picks a neighbour by geometry.
+func _link_focus() -> void:
+	var sides := {SIDE_LEFT: Vector2i(-1, 0), SIDE_RIGHT: Vector2i(1, 0), SIDE_TOP: Vector2i(0, -1), SIDE_BOTTOM: Vector2i(0, 1)}
+	for key in _tiles:
+		var tile: Button = _tiles[key]
+		for side in sides:
+			var next := _next_key(key, sides[side])
+			tile.set_focus_neighbor(side, tile.get_path_to(_tiles[next]) if _tiles[next].visible else NodePath("."))
+
+func _shore_hit(key: String) -> Rect2:
+	var box := _art.shore_box(key)
+	var grown := Vector2(maxf(48.0 * _unit, box.size.x), maxf(48.0 * _unit, box.size.y))
+	return Rect2(box.get_center() - grown * 0.5, grown)
 
 func _plot_label(p: Dictionary) -> String:
 	var where := "row %d, column %d" % [int(p.r) + 1, int(p.c) + 1]
@@ -266,6 +341,9 @@ func _plot_label(p: Dictionary) -> String:
 ## 💵 notes waiting and ⚠ plates dropped on each guest room, each its own 44 px target.
 func _wanted_bubbles() -> Array:
 	var list := []
+	# ⚓ on the surfaced, charged submarine: it opens Expedition (Dive or Quick trip).
+	if _workshop == "open" and _charge.ready and not _dive_pending:
+		list.append({"id": "sub/trip", "art": "bubbles/anchor", "name": "Expedition ready", "alert": false, "key": "sub", "index": 0, "of": 1})
 	for p in _grid.get("plots", []):
 		if p.state != "room" or not _rooms.has(p.key): continue
 		var r: Dictionary = _rooms[p.key]
@@ -300,10 +378,14 @@ func _sync_bubbles(relayout := false) -> void:
 			_bubbles[id] = bubble
 		if fresh or relayout:
 			bubble.setup({"art": b.art, "alert": b.alert, "name": b.name}, _unit)
-			var centre := _art.centre(b.key)
-			var p := _plot(b.key)
-			var x: float = centre.x + (0.85 * _art.k if p.get("kind") == "dock" else 0.0) - 22.0 * _unit + (b.index - (b.of - 1) / 2.0) * 40.0 * _unit
-			var rest := Vector2(x, _art.roof(b.key) - 47.0 * _unit)
+			var rest: Vector2
+			if b.key in GridArt.SHORE:
+				# Over the submarine's periscope, clear of its tap target.
+				var hit := _shore_hit(b.key)
+				rest = Vector2(hit.get_center().x - 22.0 * _unit, minf(_art.shore_root(b.key).y - 1.66 * _art.k, hit.position.y) - 47.0 * _unit)
+			else:
+				var x: float = _art.centre(b.key).x - 22.0 * _unit + (b.index - (b.of - 1) / 2.0) * 40.0 * _unit
+				rest = Vector2(x, _art.roof(b.key) - 47.0 * _unit)
 			bubble.set_meta("rest", rest); bubble.position = rest
 		if fresh and not relayout: bubble.appear()
 	_bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -319,6 +401,18 @@ func _bubble_tapped(id: String) -> void:
 	elif what == "drops":
 		_select(key)
 		say("Full: plates lost", true, Vector2(_art.centre(key).x, _art.roof(key) - 4.0 * _unit))
+	elif what == "trip":
+		# ⚓ only opens Expedition (user, 2026-12-13): a one-tap trip would hide the dive.
+		_select(key)
+
+## The quick trip: salvage only, on the charge. The salvage flies to its pill.
+func _trip(from: Vector2) -> void:
+	var gain := int(ExpeditionBook.definition().trip_salvage)
+	_flying_salvage += gain
+	_last_ok = false
+	command_requested.emit({"type": "expedition_trip", "now": Time.get_unix_time_from_system()})
+	if not _last_ok: _flying_salvage = maxi(0, _flying_salvage - gain); return
+	_fly(UiKit.art("currency/salvage"), from, _salvage_pill.position + _salvage_pill.size * Vector2(0.2, 0.5), func(): _flying_salvage = maxi(0, _flying_salvage - gain))
 
 ## Collect a room's notes; they fly to the cash pill and the balance rolls when they land.
 func _collect_notes(key: String, from: Vector2) -> void:
@@ -349,7 +443,7 @@ func _tap(key: String) -> void:
 	var double: bool = _last_tap.key == key and now - int(_last_tap.ms) < DOUBLE_TAP_MS
 	_last_tap = {"key": key, "ms": now}
 	var p := _plot(key)
-	if double and p.get("state") == "room":
+	if double and (p.get("state") == "room" or key in GridArt.SHORE):
 		_select(key)
 		_enter(key); return
 	_select(key)
@@ -364,22 +458,51 @@ func _select(key: String) -> void:
 	_art.selected = key
 
 func _enter(key: String) -> void:
+	if key == "sub":
+		if _workshop == "open": dock_requested.emit("Submarine")
+		return
+	if key == "workshop":
+		if _workshop == "open": dock_requested.emit("Workshop")
+		return
 	var p := _plot(key)
 	match str(p.get("kind", "")):
 		"guest":
 			if _rooms.has(key): enter_room_requested.emit(key)
-		"dock": dock_requested.emit("Submarine")
 		"kitchen": say("The kitchen line isn't built yet", false, _art.centre(key) - Vector2(0, 2.0 * _art.k))
 
 ## Where the iris closes when entering a plot, or reopens on returning to it (screen px).
 func plot_point(key: String) -> Vector2:
+	if key in GridArt.SHORE: return get_global_rect().position + _art.shore_box(key).get_center()
 	return get_global_rect().position + _art.centre(key) - Vector2(0, _art.k)
 
-## The dock's plot key, or "".
-func dock_key() -> String:
-	for p in _grid.get("plots", []):
-		if p.state == "room" and p.kind == "dock": return p.key
-	return ""
+## Select a plot or shore piece (the game selects the submarine when a dive returns).
+func select_key(key: String) -> void:
+	if not _tiles.has(key): return
+	_select(key)
+	if _tiles[key].visible: _tiles[key].grab_focus()
+
+## The Workshop as shown ("locked", "opening", "open"), for the game and tests.
+func workshop_phase() -> String:
+	return _workshop
+
+## Follows the saved Workshop: an unlock asked from this screen plays (lights, then the
+## submarine surfacing, with the sheet closed so both are in view); otherwise it just shows.
+func _follow_workshop(saved: String) -> void:
+	if saved == "open" and _workshop == "locked" and _unlocking and not reduced_motion:
+		_unlocking = false
+		_deselect()
+		_opening_left = UNLOCK_SECONDS
+		_set_workshop("opening")
+	elif saved == "locked" or _workshop != "opening":
+		_unlocking = false
+		_set_workshop(saved)
+
+func _set_workshop(phase: String) -> void:
+	if phase == _workshop and _art.workshop == phase: return
+	_workshop = phase
+	_art.workshop = phase
+	_structure = []
+	if not _grid.is_empty(): _place_tiles()
 
 ## Taps on the sea or a street close the sheet (not a drag).
 func _gui_input(event: InputEvent) -> void:
@@ -414,10 +537,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if step == null: return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus != null and not focus in _tiles.values() and focus != self: return
-	var from := GridRules.cell(_selected if _selected != "" else "2,3")
-	var next := "%d,%d" % [clampi(from.x + step.x, 0, GridArt.COLS - 1), clampi(from.y + step.y, 0, GridArt.ROWS - 1)]
+	var next := _next_key(_selected if _selected != "" else "2,3", step)
 	_select(next); _tiles[next].grab_focus()
 	get_viewport().set_input_as_handled()
+
+## Arrow keys: down from the shore row reaches the submarine (once surfaced) or the
+## Workshop; left and right move between them; up returns to the row.
+func _next_key(from_key: String, step: Vector2i) -> String:
+	var surfaced := _workshop == "open"
+	if from_key in GridArt.SHORE:
+		if step.y < 0: return "3,%d" % (GridArt.ROWS - 1) if from_key == "sub" else "4,%d" % (GridArt.ROWS - 1)
+		if step.x < 0 and from_key == "workshop" and surfaced: return "sub"
+		if step.x > 0 and from_key == "sub": return "workshop"
+		return from_key
+	var from := GridRules.cell(from_key)
+	if step.y > 0 and from.y == GridArt.ROWS - 1: return "sub" if surfaced and from.x <= 3 else "workshop"
+	return "%d,%d" % [clampi(from.x + step.x, 0, GridArt.COLS - 1), clampi(from.y + step.y, 0, GridArt.ROWS - 1)]
 
 # ---------------------------------------------------------------- pipes
 
@@ -444,14 +579,16 @@ func _pipe_cost(from: String, to: String) -> int:
 
 func _fill_sheet() -> void:
 	for child in _sheet_body.get_children(): child.queue_free()
-	_rate_chip = null; _collect = null
+	_rate_chip = null; _collect = null; _meter = null; _meter_time = null
 	var p := _plot(_selected)
-	if p.is_empty():
+	if p.is_empty() and not _selected in GridArt.SHORE:
 		_close_sheet(); return
 	var u := _unit
 	var width := size.x / u - 16.0 - 24.0   # the catalog's content width, kit px
 	var y := 0.0
-	if not _linking.is_empty():
+	if _selected in GridArt.SHORE:
+		y = _fill_shore(_selected, width)
+	elif not _linking.is_empty():
 		var line := _label("Tap a lit guest room for this pipe. Pipes cost %d a plot, paid once." % int(GridRules.definition().pipe_per_plot), 15.0, 800, UiKit.WALNUT)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.position = Vector2.ZERO; line.size = Vector2(width, 0) * u; _sheet_body.add_child(line)
@@ -473,7 +610,7 @@ func _fill_plot(p: Dictionary, width: float) -> float:
 	_sheet_body.add_child(picture)
 	var chips := _chips(p)
 	var more: GameButton = null
-	if room and p.kind != "dock":
+	if room:
 		more = _button("", GameButton.Tone.LINK, 44.0, "more")
 		more.accessibility_name = "More: demolish"
 		more.pressed.connect(func(): tapped.emit(); _more = not _more)
@@ -530,6 +667,145 @@ func _fill_plot(p: Dictionary, width: float) -> float:
 
 var _pipe_rows_first: Control
 
+## A shore sheet (#97): its title, its picture, a line of what it does and its actions.
+##   Workshop, locked: Unlock · $price (lights it and raises the submarine).
+##   Workshop, open: salvage, then Enter.
+##   Expedition: Dive and Quick trip · salvage; while charging a progress bar takes their
+##   place at the same height, so the sheet doesn't jump when the charge completes.
+func _fill_shore(key: String, width: float) -> float:
+	var u := _unit
+	var title := _label(SHORE_TITLES[key], 18.0, 900, Color("5a3418"))
+	title.position = Vector2.ZERO; title.size = Vector2(width, 22.0) * u
+	_sheet_body.add_child(title)
+	var y := 30.0
+	var picture := _shore_thumb("sub" if key == "sub" else ("workshop-on" if _workshop != "locked" else "workshop-off"))
+	picture.position = Vector2(0, y) * u
+	_sheet_body.add_child(picture)
+	var chips := []
+	var line := ""
+	if key == "workshop" and _workshop == "locked":
+		chips.append({"glyph": "anchor", "text": "Submarine below"})
+		line = "Fix up the Workshop to light it and raise the submarine."
+	elif key == "workshop":
+		chips.append({"icon": "currency/salvage", "text": str(_salvage)})
+		line = "Spend salvage on the submarine's equipment and power-ups."
+	else:
+		line = "Either one uses the submarine's charge."
+	var cx := 114.0 + 12.0
+	for props in chips:
+		var chip := UiChip.new(); chip.setup(props, u)
+		chip.position = Vector2(cx, y + (76.0 - chip.size.y / u) * 0.5) * u
+		cx += chip.size.x / u + 6.0
+		_sheet_body.add_child(chip)
+	y += 76.0 + 8.0
+	var note := _label(line, 13.0, 700, Color("6b4325"))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.size = Vector2(width - 4.0, 0) * u
+	note.position = Vector2(2.0, y) * u
+	_sheet_body.add_child(note)
+	y += note.get_minimum_size().y / u + 10.0
+	var cash := UiKit.art("currency/cash")
+	var actions := []
+	match key:
+		"workshop":
+			if _workshop == "locked":
+				var price := int(_grid.get("unlock_price", 0))
+				var unlock := _button("Unlock", GameButton.Tone.PRIMARY, width)
+				unlock.cost = UiMotion.grouped(price); unlock.cost_icon = cash
+				unlock.accessibility_name = "Unlock for %d" % price
+				_guard(unlock, "" if _coins >= price else "Not enough cash", func():
+					tapped.emit(); _unlocking = true
+					command_requested.emit({"type": "grid_unlock_workshop"}))
+				actions.append(unlock)
+			else:
+				var enter := _button("Enter", GameButton.Tone.PRIMARY, width)
+				_guard(enter, "" if _workshop == "open" else "The lights are coming on", func(): tapped.emit(); _enter("workshop"))
+				actions.append(enter)
+		"sub":
+			if not _charge.ready:
+				var meter := Control.new(); meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				meter.position = Vector2(0, y) * u; meter.size = Vector2(width, 52.0) * u
+				meter.accessibility_name = "Submarine charging"
+				var glyph := TextureRect.new(); glyph.texture = UiKit.glyph("anchor"); glyph.modulate = Color("5a3418")
+				glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glyph.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				glyph.position = Vector2(4.0, 6.0) * u; glyph.size = Vector2(18.0, 18.0) * u
+				meter.add_child(glyph)
+				var label := _label("Charging", 15.0, 900, Color("5a3418"))
+				label.position = Vector2(28.0, 4.0) * u; label.size = Vector2(140.0, 22.0) * u; label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				meter.add_child(label)
+				_meter_time = _label(_clock(_charge.remaining), 15.0, 900, Color("5a3418"))
+				_meter_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; _meter_time.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				_meter_time.position = Vector2(width - 4.0 - 80.0, 4.0) * u; _meter_time.size = Vector2(80.0, 22.0) * u
+				meter.add_child(_meter_time)
+				_meter = UiBar.new(); _meter.setup({"kind": "rep", "value": float(_charge.fraction), "w": width - 8.0}, u)
+				_meter.position = Vector2(4.0, 32.0) * u
+				meter.add_child(_meter)
+				_sheet_body.add_child(meter)
+				return y + 52.0
+			var dive := _button("Dive", GameButton.Tone.PRIMARY, 120.0); dive.set_meta("grow", true)
+			dive.pressed.connect(func(): tapped.emit(); dock_requested.emit("Submarine"))
+			actions.append(dive)
+			var gain := int(ExpeditionBook.definition().trip_salvage)
+			var trip := _button("Quick trip", GameButton.Tone.SECONDARY, 160.0)
+			trip.cost = str(gain); trip.cost_icon = UiKit.art("currency/salvage")
+			trip.accessibility_name = "Quick trip for %d salvage" % gain
+			_guard(trip, "Finish the dive first" if _dive_pending else "", func():
+				tapped.emit(); _trip(_button_top(trip) + Vector2(0, 26.0 * _unit)))
+			actions.append(trip)
+	var widths := 0.0
+	for action in actions: widths += float(action.get_meta("kit_width"))
+	var stretch := maxf(0.0, width - widths - 8.0 * (actions.size() - 1))
+	var x := 0.0
+	for action in actions:
+		var w := float(action.get_meta("kit_width")) + (stretch if action.get_meta("grow", false) else 0.0)
+		action.size = Vector2(w, 52.0) * u; action.fit(u)
+		action.position = Vector2(x, y) * u
+		x += w + 8.0
+		_sheet_body.add_child(action)
+	return y + 52.0
+
+## The charge as m:ss.
+static func _clock(seconds: float) -> String:
+	if not is_finite(seconds): return "–:––"
+	var s := int(ceil(maxf(0.0, seconds)))
+	return "%d:%02d" % [s / 60, s % 60]
+
+## The charge meter in the sheet and the tag under the submarine, every frame.
+func _update_charge() -> void:
+	var charging: bool = _workshop == "open" and not _charge.ready and not _dive_pending
+	if charging:
+		var text := _clock(_charge.remaining)
+		if not _charge_tag.visible or _charge_tag.props.get("text") != text:
+			_charge_tag.setup({"glyph": "anchor", "text": text}, _unit)
+			_charge_tag.accessibility_name = "Submarine charging, %s left" % text
+			var sub := _art.shore_root("sub")
+			_charge_tag.position = Vector2(sub.x - _charge_tag.size.x * 0.5, sub.y + 0.55 * _art.k)
+		_charge_tag.show()
+	else: _charge_tag.hide()
+	if is_instance_valid(_meter_time):
+		var left := _clock(_charge.remaining)
+		if _meter_time.text != left: _meter_time.text = left
+	if is_instance_valid(_meter) and absf(_meter.value - float(_charge.fraction)) > 0.004: _meter.set_value(float(_charge.fraction))
+
+## A shore piece's picture for its sheet (the preview's .thumb.pic.shore): the art over the
+## sea's blue, the Workshop cropped round its deck, the submarine whole.
+func _shore_thumb(art: String) -> Control:
+	var u := _unit
+	var holder := UiBox.new({"radius": 14.0, "shadows": [[0, 2, 6, 0, Color("57311640")]], "fill": Color("45b8dc"), "fill_bottom": Color("2275bb")}, u)
+	holder.size = Vector2(114.0, 76.0) * u
+	var picture := ShoreThumb.new()
+	picture.texture = GridArt.texture(art)
+	# Kit px: the Workshop covers the box (centred, 55% down) at 1.15x; the submarine is contained at 1.3x.
+	picture.drawn = Rect2(-8.55, -29.7, 131.1, 131.1) if art != "sub" else Rect2(7.6, -11.4, 98.8, 98.8)
+	picture.unit = u
+	picture.size = holder.size
+	var material := ShaderMaterial.new(); material.shader = ROUNDED
+	material.set_shader_parameter("size", holder.size); material.set_shader_parameter("radius", 14.0 * u)
+	picture.material = material
+	holder.add_child(picture)
+	return holder
+
 func _chips(p: Dictionary) -> Array:
 	var u := _unit
 	var chips := []
@@ -557,8 +833,6 @@ func _chips(p: Dictionary) -> Array:
 					add.call({"port": "in", "text": "%d / %d in" % [p.inbound.size(), int(p.shape.in)]})
 				"kitchen":
 					add.call({"port": "out", "text": "%d out" % int(p.shape.out)})
-				"dock":
-					add.call({"glyph": "anchor", "text": "Submarine"})
 	return chips
 
 ## One row per pipe: inlets in use, then every outlet (an empty one offers + Pipe).
@@ -654,13 +928,6 @@ func _actions(p: Dictionary) -> Array:
 					var enter := _button("Enter", GameButton.Tone.PRIMARY, 120.0); enter.set_meta("grow", true)
 					_guard(enter, "The kitchen line isn't built yet", Callable())
 					list.append(enter)
-				"dock":
-					var dive := _button("Dive", GameButton.Tone.PRIMARY, 120.0); dive.set_meta("grow", true)
-					dive.pressed.connect(func(): tapped.emit(); dock_requested.emit("Submarine"))
-					list.append(dive)
-					var workshop := _button("Workshop", GameButton.Tone.MAPLE, 140.0)
-					workshop.pressed.connect(func(): tapped.emit(); dock_requested.emit("Workshop"))
-					list.append(workshop)
 	return list
 
 func _open_reason(open: Dictionary) -> String:
@@ -850,7 +1117,9 @@ static func describe(outcome: Dictionary) -> String:
 		"not_buildable": return "That can't be built"
 		"not_empty": return "Clear the plot first"
 		"nothing_to_demolish": return "Nothing to demolish"
-		"dock_stays": return "The dock stays: it holds the submarine"
+		"workshop_locked": return "Unlock the Workshop first"
+		"charging": return "The submarine is charging"
+		"expedition_active", "results_pending": return "Finish the dive first"
 		"open_room": return "Enter another room first"
 		"no_cash": return "No notes to collect"
 		"no_outlet": return "No such outlet"
@@ -884,6 +1153,22 @@ func bubble(key: String, kind: String) -> UiBubble:
 	return _bubbles.get("%s/%s" % [key, kind])
 
 # ---------------------------------------------------------------- small drawings
+
+## A shore picture inside its rounded box: the art drawn at `drawn` (kit px), clipped by the
+## rounded shader on this control.
+class ShoreThumb extends Control:
+	var texture: Texture2D
+	var drawn := Rect2()
+	var unit := 1.0
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	func _draw() -> void:
+		# The shader rounds this control's own rect: draw through a full-size region so UV
+		# spans the control, mapping the art's visible part onto it.
+		var scale := float(texture.get_width()) / (drawn.size.x * unit)
+		var src := Rect2(-drawn.position * unit * scale, size * scale)
+		draw_texture_rect_region(texture, Rect2(Vector2.ZERO, size), src)
 
 ## A pipe row's cream band (dashed when the outlet is free).
 class PipeRow extends Control:

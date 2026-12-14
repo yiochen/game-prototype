@@ -440,6 +440,17 @@ static func command(config: Dictionary, state: Dictionary, request: Dictionary, 
 			# Shield at start: the run launches already shielded.
 			if float(fitted.launch) > 0.0: set_shield(store, float(fitted.launch))
 			return {"ok": true, "changed": true, "seed": seed_value, "id": data.run.id, "launch_shield": float(fitted.launch), "creature": creature}
+		# The quick trip from the grid (#97): reduced salvage only, no cash and no catch. It
+		# spends the same charge as a dive, which recharges from now.
+		"expedition_trip":
+			if not _finite(request.get("now")): return {"ok": false, "reason": "invalid_time"}
+			if run != null: return {"ok": false, "reason": "expedition_active"}
+			if data.result != null: return {"ok": false, "reason": "results_pending"}
+			if not charge(state, float(request.now)).ready: return {"ok": false, "reason": "charging"}
+			var salvage := int(definition().trip_salvage)
+			data.salvage = mini(MAX_INTEGER, int(data.salvage) + salvage)
+			data.charge = {"ready": false, "recharge_started": float(request.now)}
+			return {"ok": true, "changed": true, "salvage": salvage}
 		"expedition_steer":
 			if run == null or run.paused: return {"ok": false, "reason": "not_travelling"}
 			if not _finite(request.get("input")): return {"ok": false, "reason": "invalid_steer"}

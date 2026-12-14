@@ -29,7 +29,7 @@ func _initialize() -> void: call_deferred("run")
 func run_of(s) -> Dictionary: return s.snapshot().expedition.run
 
 func started() -> Variant:
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	return s
 
@@ -175,7 +175,7 @@ func run() -> void:
 			"duplicate_passage_gold": data.passage.collected = [0, 0]
 			"long_shield": data.shield = float(rules.shield_seconds) + 1.0
 			"unknown_version": data.route_version = 99
-		var target = Session.new_session(9)
+		var target = Session.new_session(9, {"workshop": "open"})
 		check(not target.restore(corrupt), "corrupt %s save is rejected" % kind)
 
 	print("Expedition features: %s checks, %s failures" % [count, failures.size()])

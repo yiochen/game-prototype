@@ -22,7 +22,7 @@ func capture(name: String) -> void:
 	root.get_texture().get_image().save_png(destination.path_join(name + ".png"))
 
 func revealed_session(seed_value: int):
-	var s = Session.new_session(seed_value, {"starting_coins": 10000})
+	var s = Session.new_session(seed_value, {"starting_coins": 10000, "workshop": "open"})
 	return s
 
 func run_state() -> Dictionary: return Book.snapshot(app.session._state, app.session._store).run

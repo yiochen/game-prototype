@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 10
+const SAVE_VERSION := 11
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -93,7 +93,8 @@ var away_report: Dictionary = {}
 ## A new game: one guest room (content/guest_room.json). `configuration`
 ## overrides content values (tests tune service, customers and the room's
 ## door, hatches and stools); its `objects` are extra pieces (stools, decor)
-## placed in every new room besides the loop, the chutes and the stools.
+## placed in every new room besides the loop, the chutes and the stools. `workshop`
+## "open" starts with the shore Workshop unlocked (#97), for tests that dive.
 static func new_session(seed_value: int = 1, configuration: Dictionary = {}) -> GameSession:
 	var session := GameSession.new()
 	var defaults: Variant = JSON.parse_string(FileAccess.get_file_as_string(CONTENT_PATH))
@@ -103,6 +104,7 @@ static func new_session(seed_value: int = 1, configuration: Dictionary = {}) -> 
 	var extra: Array = configuration.get("objects", [])
 	var overrides := configuration.duplicate(true)
 	overrides.erase("objects")
+	overrides.erase("workshop")
 	session._configuration = session._merge_configuration(defaults, overrides)
 	if not session._configuration.get("room") is Dictionary or not GuestRoom.apply(session._configuration):
 		push_error("The guest room's door or hatches are invalid.")
@@ -114,6 +116,7 @@ static func new_session(seed_value: int = 1, configuration: Dictionary = {}) -> 
 	session._random.seed = seed_value
 	session._seed = seed_value
 	session._start()
+	if configuration.get("workshop") == "open": session._state.grid.workshop = "open"
 	return session
 
 static func _new_store() -> Store:
@@ -217,6 +220,9 @@ static func _extract_slices(state: Dictionary, store: Store) -> void:
 func _command(request: Dictionary) -> Dictionary:
 	if str(request.get("type", "")).begins_with("floor_"): return _room_floor(request)
 	if str(request.get("type", "")).begins_with("expedition_"):
+		# The submarine lies submerged until the shore Workshop's unlock raises it (#97).
+		if request.type in ["expedition_start", "expedition_trip"] and _state.get("grid") is Dictionary and not Grid.workshop_open(_state.grid):
+			return {"ok": false, "reason": "workshop_locked"}
 		var outcome := ExpeditionBook.command(_configuration,_state,request,_store)
 		# Start freezes the restaurant: its time away begins with the dive.
 		if outcome.get("ok", false) and request.type == "expedition_start": Away.begin(_state, float(request.now))

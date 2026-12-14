@@ -37,7 +37,7 @@ func copy(s):
 
 ## A run hooked in the arena (as the pursuit tests do), then held at full chase speed.
 func hooked(route_seed := SEED):
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": route_seed})
 	var r: Dictionary = live(s)
 	r.y = float(Book.run_route(r).encounter_start) + 0.02; r.x = 5.5; r.vx = 0.0; r.steer = 0.0
@@ -132,7 +132,7 @@ func run() -> void:
 		check(Route.ship_problems(path.rows).is_empty(), "seed %d: the version 5 route flies" % seed_value)
 
 	# Aiming stays attack-free; a hooked chase through ordinary chunks too.
-	var s = Session.new_session(7)
+	var s = Session.new_session(7, {"workshop": "open"})
 	s.command({"type": "expedition_start", "now": 1000.0, "seed": SEED})
 	live(s).y = float(Book.run_route(live(s)).encounter_start) + 0.02; live(s).x = 5.5
 	var events := advance(s, 6.0)

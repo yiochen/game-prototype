@@ -1,18 +1,17 @@
 {
-  "_comment": "Room grid (#86) tuning, ported from design/room-grid-preview/balance.js. Rules live in scripts/grid/grid.gd; design in docs/room-grid-design.md. Plots are [inlets, outlets] by row then column; row 3 is the shore.",
+  "_comment": "Room grid (#86) tuning, ported from design/room-grid-preview/balance.js. Rules live in scripts/grid/grid.gd; design in docs/room-grid-design.md. Plots are [inlets, outlets] by row then column; row 3 is the shore. The Workshop and the submarine stand off the grid in the sea (#97): one unlock opens both.",
   "columns": 5,
   "rows": 4,
   "plots": [
     [[2, 1], [3, 1], [1, 2], [4, 1], [2, 2]],
     [[3, 2], [1, 1], [3, 3], [2, 1], [3, 1]],
     [[2, 2], [4, 1], [3, 2], [1, 2], [2, 1]],
-    [[3, 1], [2, 1], [2, 1], [0, 0], [4, 2]]
+    [[3, 1], [2, 1], [2, 1], [2, 1], [4, 2]]
   ],
   "start": {
-    "guest": [2, 3],
-    "dock": [3, 3],
-    "dock_trash": [20, 25, 30, 35]
+    "guest": [2, 3]
   },
+  "workshop": {"unlock_price": 100},
   "open_prices": [120, 220, 380, 600, 900, 1300],
   "open_growth_past_list": 1.4,
   "variety": [0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7, 7, 7, 7],

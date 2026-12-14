@@ -1,0 +1,29 @@
+{
+  "provider": "openai-api",
+  "model": "gpt-image-2.6-flare",
+  "endpoint": "edits",
+  "prompt": "Image 1 is the subject and camera reference: the game's small yellow submarine seen from a high top-front oblique camera, nose toward the viewer: a round yellow hull with a big blue porthole on its upper front, red side thrusters with gold lips, small yellow fins, a gold periscope on top, a propeller at the back. Keep that design, proportions, colours and camera angle exactly.\nImage 2 is a style reference only: render it in exactly the same stylized 3D look as that workshop (soft, smooth, slightly glossy painted surfaces, warm light from the upper left, crisp edges, no outlines).\nThe submarine floats on the water: show the whole submarine down to its waterline, with its lower hull cut cleanly by a straight horizontal waterline and a thin ring of white foam around it at the waterline. Centred, filling about 70% of the frame.\nTransparent background: no sea surface beyond the foam ring, no sky, no shadow plane, no text.\n",
+  "refs": [
+    "sub-blockout-square.png",
+    "workshop-on-v1.png"
+  ],
+  "out": "sub-v1.png",
+  "size": "1024x1024",
+  "quality": "medium",
+  "transparent": true,
+  "seconds": 9.3,
+  "usage": {
+    "input_tokens": 2043,
+    "input_tokens_details": {
+      "image_tokens": 1808,
+      "text_tokens": 235
+    },
+    "output_tokens": 1449,
+    "output_tokens_details": {
+      "image_tokens": 1449,
+      "text_tokens": 0
+    },
+    "total_tokens": 3492
+  },
+  "revised_prompt": null
+}

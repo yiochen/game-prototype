@@ -50,7 +50,7 @@ func travel(s, now: float, seconds: float, steer := true) -> Array:
 func types_of(events: Array) -> Array: return events.map(func(e): return e.type)
 
 func run() -> void:
-	var s = Session.new_session(21)
+	var s = Session.new_session(21, {"workshop": "open"})
 	var start_random: String = s.save_data().random_state
 	check(Book.charge(s._state, 0).ready and exp_state(s).run == null, "a new restaurant begins with one full battery")
 	check(not s.command({"type": "expedition_start"}).ok, "Start needs the wall clock")
@@ -68,7 +68,7 @@ func run() -> void:
 	var y := float(lead.bottom)
 	while y > float(lead.hover):
 		check(not Book._overlaps(rows, float(lead.x), y, Vector2(.32, .44)), "the preparation cruise lane is open water at row %.1f" % y); y -= .25
-	var cruising = Session.new_session(5)
+	var cruising = Session.new_session(5, {"workshop": "open"})
 	check(not cruising.command({"type": "expedition_start", "now": 10.0, "seed": 21, "y": float(lead.hover) - 1.0}).ok, "Start cannot skip past the launch lead-in")
 	check(cruising.command({"type": "expedition_start", "now": 10.0, "seed": 21, "y": float(lead.hover)}).ok and float(exp_state(cruising).run.y) == float(lead.hover), "Start begins where the preparation cruise reached")
 
@@ -112,7 +112,7 @@ func run() -> void:
 		for col in range(11): currents_cw[Vector2i(col, row)] = -1
 	Book._routes["9999:%d" % int(rules.route_version)] = {"rows": rows_cw, "spans": [], "pickups": [], "columns": 11, "launch_top": 39.5, "currents": currents_cw,
 		"shields": [], "portals": [], "encounter_edge": 0.0, "version": int(rules.route_version), "arena": null, "encounter_start": null}
-	var cw = Session.new_session(5)
+	var cw = Session.new_session(5, {"workshop": "open"})
 	cw.command({"type": "expedition_start", "now": 10.0, "seed": 9999})
 	var cr: Dictionary = cw._state.expedition.run
 	cr.x = 5.5; cr.y = 21.6; cr.vx = 0.0
@@ -124,7 +124,7 @@ func run() -> void:
 	Book._routes.erase("9999:%d" % int(rules.route_version))
 
 	# Rock is solid: a hit knocks the ship back to the nearest clear water, once per dent.
-	var k = Session.new_session(11)
+	var k = Session.new_session(11, {"workshop": "open"})
 	k.command({"type": "expedition_start", "now": 10.0, "seed": 21})
 	var krows: Array = Book.route(21).rows
 	var rock := Vector2(-1, -1)
@@ -145,7 +145,7 @@ func run() -> void:
 	check(types_of(bumped) == ["bump"] and float(exp_state(k).run.hull) == 75.0 and not Book._collides(krows, float(exp_state(k).run.x), float(exp_state(k).run.y), reach), "during hit protection rock still pushes the ship out, without damage")
 
 	# Joystick (own run): a held stick keeps the ship moving sideways; letting go runs straight.
-	var j = Session.new_session(9)
+	var j = Session.new_session(9, {"workshop": "open"})
 	j.command({"type": "expedition_start", "now": 10.0, "seed": 21})
 	var x0 := float(exp_state(j).run.x)
 	j.command({"type": "expedition_steer", "input": 1.0})
@@ -267,7 +267,7 @@ func run() -> void:
 			"salvage_mismatch": run_data.salvage = int(run_data.salvage) + 1
 			"charge_during_run": corrupt.state.expedition.charge = {"ready": true, "recharge_started": null}
 			"bad_seed": run_data.seed = 0
-		var target = Session.new_session(9)
+		var target = Session.new_session(9, {"workshop": "open"})
 		var before: Dictionary = target.save_data()
 		check(not target.restore(corrupt) and target.save_data() == before, "corrupt %s save rejected without mutating the session" % kind)
 
