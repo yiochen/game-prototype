@@ -65,7 +65,7 @@ func layout() -> void:
 	var north := Session.new_session(7, {"room": {"hatches": ["N3in", "W3in"]}})
 	check(north._object_by_id("hatch-N3-0").next_id == "hatch-N3-1", "a two-tile chute links along itself")
 	for seat in session._objects().filter(func(o): return o.kind == "seat"):
-		check(not session._access_paths.get(seat.id, []).is_empty(), "%s is reachable from the door" % seat.id)
+		check(session._seat_reachable(seat), "%s is reachable from the door" % seat.id)
 	check(objects.all(func(o): return o.kind != "chef"), "no chefs in the room")
 
 func market_plates_reach_guests() -> void:
@@ -294,8 +294,8 @@ func edits_reroute_guests() -> void:
 	if id == "": return
 	var blocking := session.command({"type": "editor_place", "inventory_id": "crate-wood", "x": 6, "y": 6})
 	check(blocking.ok, "a crate that cuts off the top row is not refused: %s" % blocking)
-	check(session._access_paths.get("seat-1", []).is_empty(), "the far stool is now unreachable")
+	check(not session._seat_reachable(session._object_by_id("seat-1")), "the far stool is now unreachable")
 	guest = session._customer_by_id(id)
 	check(guest.phase == "leaving" and guest.departure_reason == "seat_unreachable", "the cut-off guest gives up and heads for the door: %s %s" % [guest.phase, guest.departure_reason])
-	check(session.command({"type": "editor_remove", "id": blocking.id}).ok and not session._access_paths.get("seat-1", []).is_empty(), "removing the crate opens the way again")
+	check(session.command({"type": "editor_remove", "id": blocking.id}).ok and session._seat_reachable(session._object_by_id("seat-1")), "removing the crate opens the way again")
 

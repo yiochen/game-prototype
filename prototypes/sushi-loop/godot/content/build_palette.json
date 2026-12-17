@@ -1,20 +1,220 @@
 {
   "content_version": 1,
-  "note": "#90 guest-room build palette: pieces are bought as they are placed and sold back for their full price. Floor paint costs its price for every tile a stroke changes (about a fiftieth of the old style price). Prices match the approved preview (design/build-palette-90-preview/).",
+  "note": "#90 guest-room build palette: pieces are bought as they are placed and sold back for their full price. Floor paint costs its price for every tile a stroke changes (about a fiftieth of the old style price). Prices match the approved preview (design/build-palette-90-preview/). Seats (#108, #109) keep a direction: size is the south pose's footprint; each chair's t, faces, reach and enter sides are for that pose and turn with the seat (rules: scripts/features/seats.gd; approved preview: design/seats-109-preview/).",
   "goods": [
-    {"id": "stool-plain", "kind": "seat", "name": "Stool", "art_id": "stool-wood", "facing": "south", "price": 80},
-    {"id": "plant-angular", "kind": "decor", "name": "Plant", "art_id": "plant-angular", "facing": "south", "price": 180},
-    {"id": "crate-wood", "kind": "decor", "name": "Crate", "art_id": "crate-wood", "facing": "south", "price": 90},
-    {"id": "barrel-wood", "kind": "decor", "name": "Barrel", "art_id": "barrel-wood", "facing": "south", "price": 160},
-    {"id": "tip-jar", "kind": "decor", "name": "Tip jar", "art_id": "tip-jar", "facing": "south", "price": 250, "once": true}
+    {
+      "id": "stool-plain",
+      "kind": "seat",
+      "name": "Stool",
+      "art_id": "seat-stool",
+      "facing": "south",
+      "price": 80,
+      "size": [
+        1,
+        1
+      ],
+      "chairs": [
+        {
+          "t": [
+            0,
+            0
+          ],
+          "faces": "S",
+          "reach": [
+            "S",
+            "E",
+            "W"
+          ],
+          "enter": [
+            "E",
+            "W",
+            "S"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bird-cage",
+      "kind": "seat",
+      "name": "Bird cage",
+      "art_id": "seat-bird-cage",
+      "facing": "south",
+      "price": 900,
+      "size": [
+        1,
+        1
+      ],
+      "chairs": [
+        {
+          "t": [
+            0,
+            0
+          ],
+          "faces": "S",
+          "reach": [
+            "S"
+          ],
+          "enter": [
+            "E",
+            "W",
+            "N"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booth",
+      "kind": "seat",
+      "name": "Booth",
+      "art_id": "seat-booth",
+      "facing": "south",
+      "price": 300,
+      "size": [
+        3,
+        1
+      ],
+      "chairs": [
+        {
+          "t": [
+            0,
+            0
+          ],
+          "faces": "E",
+          "reach": [
+            "N",
+            "S"
+          ],
+          "enter": [
+            "N",
+            "S"
+          ]
+        },
+        {
+          "t": [
+            2,
+            0
+          ],
+          "faces": "W",
+          "reach": [
+            "N",
+            "S"
+          ],
+          "enter": [
+            "N",
+            "S"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "glass-room",
+      "kind": "seat",
+      "name": "Glass room",
+      "art_id": "seat-glass-room",
+      "facing": "south",
+      "price": 420,
+      "size": [
+        2,
+        1
+      ],
+      "chairs": [
+        {
+          "t": [
+            0,
+            0
+          ],
+          "faces": "S",
+          "reach": [
+            "S"
+          ],
+          "enter": [
+            "W"
+          ]
+        },
+        {
+          "t": [
+            1,
+            0
+          ],
+          "faces": "S",
+          "reach": [
+            "S"
+          ],
+          "enter": [
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plant-angular",
+      "kind": "decor",
+      "name": "Plant",
+      "art_id": "plant-angular",
+      "facing": "south",
+      "price": 180
+    },
+    {
+      "id": "crate-wood",
+      "kind": "decor",
+      "name": "Crate",
+      "art_id": "crate-wood",
+      "facing": "south",
+      "price": 90
+    },
+    {
+      "id": "barrel-wood",
+      "kind": "decor",
+      "name": "Barrel",
+      "art_id": "barrel-wood",
+      "facing": "south",
+      "price": 160
+    },
+    {
+      "id": "tip-jar",
+      "kind": "decor",
+      "name": "Tip jar",
+      "art_id": "tip-jar",
+      "facing": "south",
+      "price": 250,
+      "once": true
+    }
   ],
   "floors": [
-    {"id": "cream", "name": "Cream", "tile_price": 0},
-    {"id": "linen", "name": "Linen", "tile_price": 5},
-    {"id": "terracotta", "name": "Terracotta", "tile_price": 8},
-    {"id": "jade", "name": "Jade", "tile_price": 8},
-    {"id": "checker", "name": "Harbor", "tile_price": 10},
-    {"id": "blue-wave", "name": "Wave", "tile_price": 12},
-    {"id": "petal", "name": "Petal", "tile_price": 13}
+    {
+      "id": "cream",
+      "name": "Cream",
+      "tile_price": 0
+    },
+    {
+      "id": "linen",
+      "name": "Linen",
+      "tile_price": 5
+    },
+    {
+      "id": "terracotta",
+      "name": "Terracotta",
+      "tile_price": 8
+    },
+    {
+      "id": "jade",
+      "name": "Jade",
+      "tile_price": 8
+    },
+    {
+      "id": "checker",
+      "name": "Harbor",
+      "tile_price": 10
+    },
+    {
+      "id": "blue-wave",
+      "name": "Wave",
+      "tile_price": 12
+    },
+    {
+      "id": "petal",
+      "name": "Petal",
+      "tile_price": 13
+    }
   ]
 }

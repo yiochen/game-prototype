@@ -135,7 +135,7 @@ static func objects(room: Dictionary, backdrop: int) -> Array:
 		var cell := Vector2i(int(value[0]), int(value[1]))
 		if taken.has(cell): continue
 		stools += 1
-		rows.append({"id": "seat-%d" % stools, "kind": "seat", "x": cell.x, "y": cell.y + backdrop, "facing": "south" if cell.y < 3 else "north"})
+		rows.append({"id": "seat-%d" % stools, "kind": "seat", "x": cell.x, "y": cell.y + backdrop, "facing": "south" if cell.y < 3 else "north", "inventory_id": "stool-plain"})
 	return rows
 
 ## Inlets in order, each with the chute tile plates appear on (`start_id`),
@@ -251,6 +251,7 @@ static func door_stretch(room: Dictionary, direction: String) -> float:
 ## the shared random stream so service draws are unchanged.
 static func walk_side(identity: String, direction: String) -> int:
 	return -1 if (identity + ":" + direction).hash() % 2 == 0 else 1
+
 
 static func begin_walk(customer: Dictionary, direction: String) -> void:
 	customer.street_walk = {"direction": direction, "distance": 0.0, "side": walk_side(str(customer.id), direction), "held": false}

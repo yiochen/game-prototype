@@ -52,6 +52,8 @@ func plot(key: String) -> Dictionary:
 
 func run() -> void:
 	root.size = Vector2i(390, 844)
+	# The suite shares one user folder: start without saves earlier scripts left.
+	for name in DirAccess.get_files_at("user://"): DirAccess.remove_absolute("user://" + name)
 	app = load("res://main.tscn").instantiate()
 	app.simulation_enabled = false
 	root.add_child(app)

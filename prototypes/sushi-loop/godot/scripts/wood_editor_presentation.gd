@@ -293,9 +293,14 @@ func _room_context() -> void:
 	if piece.is_empty():
 		context_bubble.hide()
 		return
+	# The good it was bought as: its goods id, else its art, else a plain stool.
 	var refund := 0
+	var bought := {}
 	for good in state.palette.goods:
-		if good.art_id == str(piece.get("art_id", "")) or (good.kind == "seat" and piece.kind == "seat") or good.id == str(piece.get("inventory_id", "")): refund = int(good.price)
+		if good.id == str(piece.get("inventory_id", "")): bought = good
+	for good in state.palette.goods:
+		if bought.is_empty() and (good.art_id == str(piece.get("art_id", "")) or (piece.kind == "seat" and good.id == "stool-plain")): bought = good
+	if not bought.is_empty(): refund = int(bought.price)
 	rotate.text = "Turn"
 	remove.text = "Sell %s" % refund
 	rotate.accessibility_name = "Turn the selected piece"

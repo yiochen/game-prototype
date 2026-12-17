@@ -9,6 +9,7 @@ signal item_armed(item: Dictionary)
 const Typography = preload("res://scripts/typography.gd")
 const ArtBook = preload("res://scripts/art_book.gd")
 const UISkin = preload("res://scripts/ui_skin.gd")
+const SeatArt = preload("res://scripts/seat_art.gd")
 const INK := Color("233d58")
 const CREAM := Color("fff3db")
 const DRAWER_HEIGHT := 272.0
@@ -68,6 +69,7 @@ class ItemPreview extends Control:
 	func _draw() -> void:
 		if entry.is_empty(): return
 		var identity := str(entry.get("art_id", ""))
+		if entry.get("kind") == "seat" and art != null and _draw_seat(): return
 		_load_goods()
 		if goods_texture != null and goods.has(identity):
 			var region: Array = goods[identity].get("region", [])
@@ -101,6 +103,41 @@ class ItemPreview extends Control:
 		source = frame_bounds[key]
 		var target := UISkin.fit_rect(source.size, Rect2(Vector2.ZERO, size))
 		draw_texture_rect_region(data.texture, target, source)
+
+	## A seat good is composed from its kit layers, south pose (#109): every layer
+	## shares one frame, so the picture fits the union of their painted pixels.
+	func _draw_seat() -> bool:
+		var piece := {"kind": "seat", "inventory_id": str(entry.get("inventory_id", entry.get("id", ""))), "x": 0, "y": 0, "facing": "south"}
+		var layers: Array = SeatArt.layers(piece)
+		if layers.is_empty(): return false
+		layers.sort_custom(func(a, b): return float(a.depth) < float(b.depth))
+		var parts: Array = []
+		var union := Rect2()
+		for layer in layers:
+			var data: Dictionary = art.frame_data(str(layer.identity), "static", "S", 0.0)
+			if data.is_empty(): continue
+			var region: Rect2 = data.region
+			var key := "%s:%s" % [data.texture.resource_path, region]
+			if not frame_bounds.has(key):
+				var pixels: Image = data.texture.get_image()
+				var occupied := Rect2i(Vector2i.ZERO, Vector2i(region.size))
+				if pixels != null and (not pixels.is_compressed() or pixels.decompress() == OK):
+					occupied = pixels.get_region(Rect2i(region)).get_used_rect()
+				frame_bounds[key] = Rect2(Vector2(occupied.position) / region.size, Vector2(occupied.size) / region.size)
+			var trim: Rect2 = data.trim
+			var painted: Rect2 = frame_bounds[key]
+			var in_frame := Rect2(trim.position + painted.position * trim.size, painted.size * trim.size)
+			union = in_frame if union.size == Vector2.ZERO else union.merge(in_frame)
+			parts.append([data, trim])
+		if parts.is_empty() or not union.has_area(): return false
+		var frame: Vector2 = Vector2(parts[0][0].frame_size[0], parts[0][0].frame_size[1])
+		var target := UISkin.fit_rect(union.size * frame, Rect2(Vector2.ZERO, size))
+		var scale_factor := target.size / (union.size * frame)
+		for part in parts:
+			var trim: Rect2 = part[1]
+			var at := target.position + (trim.position - union.position) * frame * scale_factor
+			draw_texture_rect_region(part[0].texture, Rect2(at, trim.size * frame * scale_factor), part[0].region)
+		return true
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -510,7 +547,7 @@ func set_selection(base: Vector2, show: bool) -> void:
 	refresh_layout()
 
 func reject(reason: String) -> void:
-	var messages := {"occupied": "That tile is occupied.", "entrance": "Keep the entrance clear.", "customer_busy": "A guest is using this space.", "not_enough_coins": "Not enough cash.", "placed_once": "There is only one of these.", "invalid_position": "Place pieces on the floor."}
+	var messages := {"occupied": "That tile is occupied.", "entrance": "Keep the entrance clear.", "customer_busy": "A guest is using this space.", "not_enough_coins": "Not enough cash.", "placed_once": "There is only one of these.", "invalid_position": "Place pieces on the floor.", "no_turn": "There's no room to turn it here."}
 	rejection.text = messages.get(reason, "This object cannot go there.")
 	if reason == "no_customer_space": rejection.text = "No clear floor for this guest."
 	elif reason == "seated_customer": rejection.text = "Guests can be moved, but cannot be turned or sold."

@@ -36,6 +36,8 @@ RUNTIME_TREES = {
     "assets/feedback-variants/sprites": {".png"},
     "assets/tips/sprites": {".png"},
     "assets/room/sprites": {".png"},
+    "assets/seats/sprites": {".png"},
+    "assets/belt/sprites": {".png"},
     "assets/expedition": {".png", ".json", ".glb", ".svg"},
     "assets/workshop": {".png", ".json", ".svg"},
     "assets/audio": {".wav", ".ogg", ".mp3"},
@@ -71,6 +73,10 @@ def runtime_sources(source: Path) -> dict[str, Path]:
     paths.append(source / "assets/feedback-variants/manifest.json")
     paths.append(source / "assets/tips/manifest.json")
     paths.append(source / "assets/room/manifest.json")
+    paths.append(source / "assets/seats/manifest.json")
+    paths.append(source / "assets/seats/kit.json")
+    paths.append(source / "assets/belt/manifest.json")
+    paths.append(source / "assets/belt/kit.json")
     paths.append(source / "assets/ui/editor/manifest.json")
     paths.append(source / "assets/ui/wood-editor/manifest.json")
     paths.append(source / "assets/ui/recipes/manifest.json")
@@ -204,7 +210,8 @@ def verify_script_paths(project: Path) -> None:
 # frames, drawn 1:1 into the native world layer, so they need no mipmaps.
 PACKED_SPRITE_TREES = ("assets/catalog/sprites", "assets/recipe-variants/sprites",
                        "assets/feedback-variants/sprites",
-                       "assets/tips/sprites", "assets/room/sprites")
+                       "assets/tips/sprites", "assets/room/sprites",
+                       "assets/seats/sprites", "assets/belt/sprites")
 SPRITE_PACKER = "tools/pack_runtime_sprites.gd"
 LOSSY_QUALITY = 0.9
 # Art budgets, measured on the staged phone payload. Raise a limit only on

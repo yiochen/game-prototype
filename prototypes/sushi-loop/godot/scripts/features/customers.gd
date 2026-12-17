@@ -6,6 +6,8 @@ extends RefCounted
 const Machine = preload("res://scripts/engine/machine.gd")
 const Tips = preload("res://scripts/features/tips.gd")
 const WORLD := "restaurant"
+## Where a guest sits (#109): the chair of their seat. Every chair seats one guest.
+const SEAT_FIELDS := {"chair": 0}
 
 ## Visit phases and the animation phases each allows. Transitions are driven
 ## by GameSession._step_customers; the definition validates stored states.
@@ -24,7 +26,7 @@ static func define(store) -> void:
 	# GameSession._on_seat_removed.
 	# Tip visit fields default for rows saved before tips existed.
 	store.define_component("customer", {"owner": "customers", "durable": false, "ordered": true,
-		"fields": Tips.VISIT_FIELDS, "refs": {"seat_id": {"to": "layout", "on_delete": "notify"}}})
+		"fields": Tips.VISIT_FIELDS.merged(SEAT_FIELDS), "refs": {"seat_id": {"to": "layout", "on_delete": "notify"}}})
 
 static func rows(store, world := WORLD) -> Array:
 	return store.table(world, "customer").values()
