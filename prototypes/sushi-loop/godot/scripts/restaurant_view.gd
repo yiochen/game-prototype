@@ -9,6 +9,14 @@ const Typography = preload("res://scripts/typography.gd")
 const GroundShadows = preload("res://scripts/ground_shadows.gd")
 const TipArt = preload("res://scripts/tip_art.gd")
 const ShipArt = preload("res://scripts/ship_art.gd")
+const SeatArt = preload("res://scripts/seat_art.gd")
+const Seats = preload("res://scripts/features/seats.gd")
+## A rail a chair reaches sinks in this long (#109); reduced motion: at once.
+const RAIL_SINK_SECONDS := 0.28
+## The cyan of reach (#109): reached belt tiles, reach bars and faint tiles.
+const REACH := Color("46d6ff")
+## "No tint given": a seat then shows its own activity tint.
+const NO_TINT := Color(-1, -1, -1, -1)
 ## Dock ship (#28): hull 1.11 cells tall, centred 0.23 cells above its ground point.
 const INK := Color("253b3b")
 const NIGHT := Color("103d4b")
@@ -79,6 +87,10 @@ var _glow_ops: Array = []
 var _glow_key: Array = []
 var _shadow_kind := ""
 var _ground_shadows: Node
+## Each rail's sink, `belt id|part` -> [0 up .. 1 sunk, view time it was set].
+var _rail_sink: Dictionary = {}
+## Belt ids the shown seat overlay reaches, tinted cyan while it shows (#109).
+var _reached_belts: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -366,6 +378,10 @@ func _room_floor() -> void:
 		sprite(piece.key, piece.base)
 
 func _room_items() -> void:
+	_reached_belts = {}
+	for chair in _overlay_seat().get("view", {}).get("chairs", []):
+		for reach in chair.reach:
+			if reach.belt_id != "": _reached_belts[reach.belt_id] = true
 	var items := render_plan()
 	if ground_shadows_enabled and _ground_shadows != null and not painting_floor():
 		var floor_start := cell_base(0, float(state.floor.get("backdrop_rows", 3)) - 0.5).y
@@ -382,6 +398,7 @@ func _room_items() -> void:
 		_cast_shadows = false
 		_ground_shadows.finish()
 	_editor_ghost()
+	_seat_overlay()
 	if _is_room(): _still([cell, floor_origin, state.camera, _room_top()], _room_glow, "_glow_ops")
 	_draw_dish_flights()
 	_customer_selection_overlay()
@@ -410,7 +427,7 @@ func _render_room_items(items: Array = []) -> void:
 		if _lifted_item(item): continue
 		_shadow_kind = str(item.kind)
 		_current_owner = str(item.get("owner_id", ""))
-		if item.kind in ["belt", "dish", "seat", "customer"]:
+		if item.kind in ["belt", "dish", "seat", "customer", "seat_layer"]:
 			_current_owner = str(item.value.get("id", ""))
 		match item.kind:
 			"belt": _belt(item.value)
@@ -418,6 +435,12 @@ func _render_room_items(items: Array = []) -> void:
 			"sprite":
 				sprite(item.key, item.base, item.get("clip", "static"), item.get("direction", "S"), float(item.get("seconds",0.0 if reduced_motion else float(state.elapsed))), -1.0, item.get("tint",Color.WHITE))
 			"seat": _seat_at(item.value, cell_base(float(item.value.x), float(item.value.y)), cell)
+			"seat_layer":
+				# One shadow per chair, not one per layer.
+				_shadow_kind = ""
+				for caster in item.get("casters", []):
+					if (_cast_shadows or _collect_ground_shadows) and not _record_only: _ground_shadows.add_caster(caster[0], caster[1], cell, str(FACING.get(caster[2], "S")))
+				sprite(item.key, item.base, "static", item.direction, 0.0, -1.0, item.tint)
 			"customer": _customer(item.value)
 			"cash":
 				# Cash is tapped through its own hit test, never sprite picking,
@@ -511,7 +534,13 @@ func object_at(point: Vector2, pickup := false) -> Dictionary:
 		var identity := str(item.owner_id)
 		if identity.is_empty(): return {}
 		for object in state.get("objects", []):
-			if str(object.get("id", "")) == identity: return object
+			if str(object.get("id", "")) != identity: continue
+			# A seat's back can draw over its guest (#109): the guest sitting
+			# in it under the point still comes first.
+			if object.kind == "seat":
+				var guest := _seated_hit(point, index, identity)
+				if not guest.is_empty(): return guest
+			return object
 		for guest in state.get("customers", []):
 			if guest.id != identity: continue
 			# Any guest is picked with a tap (#90); a second tap on a seated
@@ -520,6 +549,25 @@ func object_at(point: Vector2, pickup := false) -> Dictionary:
 			selected.kind = "customer"
 			return selected
 		return {}
+	return {}
+
+## A guest sitting in `seat_id` whose sprite has ink at `point`, below hit record `above`.
+func _seated_hit(point: Vector2, above: int, seat_id: String) -> Dictionary:
+	var sitting := {}
+	for guest in state.get("customers", []):
+		if str(guest.get("seat_id", "")) == seat_id and guest.phase in ["waiting", "eating"]: sitting[str(guest.id)] = guest
+	if sitting.is_empty(): return {}
+	for index in range(above - 1, -1, -1):
+		var item: Dictionary = _hit_records[index]
+		if not sitting.has(str(item.owner_id)): continue
+		var bounds: Rect2 = item.rect
+		if not bounds.has_area() or not bounds.has_point(point): continue
+		var uv := (point - bounds.position) / bounds.size
+		var source: Rect2 = item.region
+		if not art.frame_has_ink(item, source.position + uv * source.size): continue
+		var selected: Dictionary = sitting[str(item.owner_id)].duplicate(true)
+		selected.kind = "customer"
+		return selected
 	return {}
 
 ## There is no Edit mode (#90): selections and ghosts always draw.
@@ -534,6 +582,8 @@ func _editor_ground() -> void:
 	for object in selectable:
 		if str(object.id) != identity: continue
 		var rect := Rect2(cell_base(float(object.x), float(object.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell)
+		# A seat's marker spans its whole footprint (#109).
+		for tile in object.get("tiles", []): rect = rect.merge(Rect2(cell_base(float(tile.x), float(tile.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell))
 		draw_rect(rect, Color(Color("bfd4af"), 0.48 * editor_selection_alpha))
 		# The approved B marker keeps the tile readable under the object: pale
 		# sage fill and four navy brackets, with open edges between the corners.
@@ -566,10 +616,16 @@ func _editor_ghost() -> void:
 	if not _building() or editor_preview.is_empty(): return
 	var base := cell_base(float(editor_preview.x), float(editor_preview.y))
 	var color := Color("66b87a") if editor_preview.get("valid", false) else Color("ce6254")
-	var footprint := Rect2(base - Vector2.ONE * cell * 0.5, Vector2.ONE * cell)
-	draw_rect(footprint, Color(color, 0.32))
-	draw_rect(footprint.grow(-1.5 * _native_screen_pixel_scale), color, false, 3.0 * _native_screen_pixel_scale, true)
+	var piece: Dictionary = editor_preview.get("piece", {})
+	var tiles: Array = Seats.tiles(piece) if not piece.is_empty() else [Vector2i(int(editor_preview.x), int(editor_preview.y))]
+	for tile in tiles:
+		var footprint := Rect2(cell_base(float(tile.x), float(tile.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell)
+		draw_rect(footprint, Color(color, 0.32))
+		draw_rect(footprint.grow(-1.5 * _native_screen_pixel_scale), color, false, 3.0 * _native_screen_pixel_scale, true)
 	var object: Dictionary = editor_preview.get("source", {})
+	if not piece.is_empty():
+		_seat_ghost(piece, object, color)
+		return
 	var tint := Color(1, 1, 1, 0.9 if editor_preview.has("lifted_id") else 0.65)
 	if editor_preview.has("lifted_id"):
 		base = cell_base(float(editor_preview.visual_x), float(editor_preview.visual_y)) - Vector2(0, float(editor_preview.lift_cells) * cell)
@@ -597,6 +653,87 @@ func _editor_ghost() -> void:
 	elif object.get("kind") == "belt" and object.get("dish") is Dictionary:
 		_draw_recipe_centered(str(object.dish.recipe_id), base + dish_base(object) - cell_base(float(object.x), float(object.y)), cell*0.76, tint)
 
+## A seat being placed or moved, drawn whole where it would stand, guests and all.
+func _seat_ghost(piece: Dictionary, object: Dictionary, _color: Color) -> void:
+	var lifted := editor_preview.has("lifted_id")
+	var tint := Color(1, 1, 1, 0.9 if lifted else 0.85 if editor_preview.get("valid", false) else 0.45)
+	var origin := Vector2(float(piece.x), float(piece.y))
+	if lifted:
+		origin = Vector2(float(editor_preview.visual_x), float(editor_preview.visual_y)) - Vector2(0, float(editor_preview.lift_cells))
+	var shown := piece.duplicate()
+	if lifted: shown.merge({"x": object.get("x", piece.x), "y": object.get("y", piece.y), "facing": object.get("facing", piece.facing)}, true)
+	var base := cell_base(origin.x, origin.y)
+	_seat_at(shown, base, cell, tint)
+	if not lifted: return
+	var chairs := Seats.chairs(shown)
+	for guest in state.get("customers", []):
+		if guest.seat_id != object.get("id") or not (guest.phase in ["waiting", "eating"] or guest.visual_phase == "stand-up"): continue
+		var index := int(guest.get("chair", 0))
+		var at: Vector2 = Vector2(chairs[index].cell) - Vector2(float(shown.x), float(shown.y)) if index < chairs.size() else Vector2.ZERO
+		_customer_at(guest, base + at * cell, cell, tint)
+
+## The seat whose reach and entrances show (#109): the one being placed or moved,
+## else the selected one. {view, valid} or {}.
+func _overlay_seat() -> Dictionary:
+	if editor_preview.has("seat"):
+		if editor_preview.has("lifted_id") and not editor_preview.get("valid", false) and editor_preview.seat.is_empty(): return {}
+		return {"view": editor_preview.seat, "valid": editor_preview.get("valid", false)}
+	if not editor_preview.is_empty(): return {}
+	var identity := str(state.get("editor", {}).get("selected_id", ""))
+	if identity.is_empty(): return {}
+	for object in state.get("objects", []):
+		if str(object.id) == identity and object.kind == "seat" and object.has("chairs"): return {"view": object, "valid": true}
+	return {}
+
+## Reach (a bright bar on each belt edge a chair takes plates over, a faint
+## dashed tile where a reach side meets floor) and a red badge over a chair
+## nobody can get into. Entrances are not drawn (user, 2026-12-16). The approved preview's overlay (design/seats-109-preview/).
+func _seat_overlay() -> void:
+	var shown := _overlay_seat()
+	if shown.is_empty(): return
+	var view: Dictionary = shown.view
+	var px := _native_screen_pixel_scale
+	var belts := {}
+	for object in state.get("objects", []):
+		if object.kind == "belt": belts[Vector2i(int(object.x), int(object.y))] = true
+	var floor_data: Dictionary = state.get("floor", {})
+	var inside := func(x: int, y: int) -> bool:
+		return x >= 0 and x < int(floor_data.get("columns", 7)) and y >= int(floor_data.get("backdrop_rows", 3)) and y < int(floor_data.get("rows", 10))
+	for chair in view.get("chairs", []):
+		for reach in chair.reach:
+			var cell_at := Vector2i(int(reach.x), int(reach.y))
+			var base := cell_base(float(reach.x), float(reach.y))
+			if belts.has(cell_at):
+				var toward: Vector2 = Vector2(Seats.SIDES[Seats.OPPOSITE[reach.side]])
+				var edge := base + toward * cell * 0.46
+				var across := Vector2(-toward.y, toward.x) * cell * 0.36
+				draw_line(edge - across, edge + across, Color(REACH, 0.45), 9.0 * px, true)
+				draw_line(edge - across, edge + across, Color("bff3ff"), 4.0 * px, true)
+			elif inside.call(cell_at.x, cell_at.y):
+				var tile := Rect2(base - Vector2.ONE * cell * 0.5, Vector2.ONE * cell).grow(-3.0 * px)
+				draw_rect(tile, Color(REACH, 0.08))
+				_dashed_rect(tile, Color(REACH, 0.75), 2.5 * px)
+		if not chair.get("way_in", true): _no_entry(cell_base(float(chair.x), float(chair.y)))
+	if shown.valid and not editor_preview.has("seat"): return
+	for tile in view.get("tiles", []):
+		var rect := Rect2(cell_base(float(tile.x), float(tile.y)) - Vector2.ONE * cell * 0.5, Vector2.ONE * cell).grow(-2.0 * px)
+		var good: bool = shown.valid
+		draw_rect(rect, Color("fff1d3", 0.18) if good else Color("ff5f48", 0.34))
+		draw_rect(rect, Color("fff1d3", 0.9) if good else Color("b84432"), false, 2.5 * px, true)
+
+func _dashed_rect(rect: Rect2, color: Color, width: float) -> void:
+	var corners := [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y), rect.position]
+	for i in 4: draw_dashed_line(corners[i], corners[i + 1], color, width, 5.0 * _native_screen_pixel_scale, false, true)
+
+## A red no-entry badge over a chair nobody can get into.
+func _no_entry(base: Vector2) -> void:
+	var px := _native_screen_pixel_scale
+	var centre := base - Vector2(0, 0.95 * cell)
+	var r := 0.2 * cell
+	draw_circle(centre, r + 2.5 * px, Color("fff1d3"))
+	draw_circle(centre, r, Color("d94a35"))
+	draw_rect(Rect2(centre - Vector2(r * 0.6, r * 0.18), Vector2(r * 1.2, r * 0.36)), Color("fff1d3"))
+
 func render_plan() -> Array:
 	# Sort by ground depth, never by image height. All connected deck modules
 	# at the same depth precede every plate, preventing neighboring rail overlap.
@@ -609,7 +746,7 @@ func render_plan() -> Array:
 					var following := _belt_next(object)
 					result.append({"kind": "dish", "value": object, "depth": maxf(float(object.y), float(following.get("y", object.y))), "priority": 3})
 			"seat":
-				result.append({"kind": "seat", "value": object, "depth": float(object.y), "priority": 0})
+				result.append_array(_seat_items(object))
 			"decor":
 				var prop := _prop(str(object.get("art_id", "plant-angular")), float(object.x), float(object.y), "idle" if object.get("art_id") == "plant-angular" else "static", str(FACING.get(object.get("facing", "south"), "S")))
 				prop["owner_id"] = str(object.get("id", ""))
@@ -620,8 +757,11 @@ func render_plan() -> Array:
 					var squash := TipArt.jar_squash(self)
 					prop.base -= Vector2(0, cell * 0.6 * (squash.x - 1.0))
 				result.append(prop)
+	var seats := {}
+	for object in state.get("objects", []):
+		if object.kind == "seat": seats[str(object.id)] = object
 	for customer in state.get("customers", []):
-		result.append({"kind": "customer", "value": customer, "depth": float(customer.y) + float(customer.get("render_offset_y", 0)), "priority": 2})
+		result.append({"kind": "customer", "value": customer, "depth": _customer_depth(customer, seats), "priority": 2})
 	# Floor cash sorts with its row, so furniture and guests in front hide it.
 	for pile in state.get("tips", {}).get("cash", []):
 		result.append({"kind": "cash", "value": pile, "depth": float(pile.y), "priority": 5})
@@ -635,6 +775,40 @@ func render_plan() -> Array:
 			return int(a.get("priority", 0)) < int(b.get("priority", 0))
 		return int(a.order) < int(b.order))
 	return result
+
+## A seat's kit layers as depth items (#109): each sorts on its own row, so a
+## guest in a chair draws between the bench and its back. One item carries the
+## seat's ground-shadow casters.
+func _seat_items(seat: Dictionary, tint := NO_TINT) -> Array:
+	var layers := SeatArt.layers(seat)
+	var colour := activity_tint(seat) if tint == NO_TINT else tint
+	var centre := Seats.centre(seat)
+	var base := cell_base(centre.x, centre.y)
+	if layers.is_empty():
+		return [{"kind": "seat", "value": seat, "depth": float(seat.y), "priority": 0}]
+	var items: Array = []
+	for layer in layers:
+		items.append({"kind": "seat_layer", "value": seat, "key": layer.identity, "direction": layer.direction, "base": base, "depth": float(layer.depth), "priority": 0, "tint": colour})
+	var casters: Array = []
+	for chair in Seats.chairs(seat):
+		casters.append(["stool-wood" if SeatArt.piece(seat) == "stool" else "seat-box", cell_base(float(chair.cell.x), float(chair.cell.y)), Seats.FACING_OF.get(chair.faces, "south")])
+	items[0].casters = casters
+	return items
+
+## Where a guest sorts: on their chair's layer once sitting in their seat
+## (#109), else their own row.
+func _customer_depth(customer: Dictionary, seats: Dictionary) -> float:
+	var own := float(customer.y) + float(customer.get("render_offset_y", 0))
+	var seat: Dictionary = seats.get(str(customer.get("seat_id", "")), {})
+	if seat.is_empty() or customer.get("doorway", false): return own
+	var sitting: bool = customer.get("phase") in ["waiting", "eating"] or customer.get("visual_phase") in ["stand-up", "sit-down"]
+	if not sitting: return own
+	var chairs := Seats.chairs(seat)
+	var index := int(customer.get("chair", 0))
+	if index >= chairs.size(): return own
+	var at: Vector2i = chairs[index].cell
+	if Vector2(float(customer.x), float(customer.y)).distance_to(Vector2(at)) >= 0.6: return own
+	return SeatArt.chair_depth(seat, index)
 
 func _prop(key: String, x: float, y: float, clip := "static", direction := "S") -> Dictionary:
 	return {"kind": "sprite", "key": key, "base": cell_base(x, y), "clip": clip, "direction": direction, "depth": y, "priority": 0}
@@ -709,9 +883,57 @@ func belt_clip(belt: Dictionary) -> String:
 func belt_direction(belt: Dictionary) -> String:
 	return str(_belt_shape(belt)[1])
 
-func _belt(belt: Dictionary) -> void:
+func _belt(belt: Dictionary, tint := Color.WHITE) -> void:
 	var shape := _belt_shape(belt)
-	sprite(str(shape[0]), cell_base(float(belt.x), float(belt.y)), "running", str(shape[1]), 0.0 if reduced_motion else float(state.elapsed))
+	var base := cell_base(float(belt.x), float(belt.y))
+	var seconds := 0.0 if reduced_motion else float(state.elapsed)
+	var parts := SeatArt.belt_parts(str(shape[0]), str(shape[1]))
+	if parts.is_empty():
+		sprite(str(shape[0]), base, "running", str(shape[1]), seconds, -1.0, tint)
+		return
+	# #109 kit: a static body, the moving deck and the rails. The catalog belt's
+	# shadow proxy stands for the whole tile.
+	if (_cast_shadows or _collect_ground_shadows) and not _record_only: _ground_shadows.add_caster(str(shape[0]), base, cell, str(shape[1]))
+	var kind := _shadow_kind
+	_shadow_kind = ""
+	if _reached_belts.has(str(belt.get("id", ""))):
+		# A tile the shown seat takes plates from glows cyan.
+		var pulse := 0.0 if reduced_motion else 0.12 * sin(time * 4.0)
+		tint *= Color(0.62 - pulse, 1.3 + pulse, 1.75 + pulse)
+	var direction := str(shape[1])
+	sprite(str(parts.body), base, "static", direction, 0.0, -1.0, tint)
+	sprite(str(parts.deck), base, "static", direction, seconds, -1.0, tint)
+	# A reached edge shows its notch; the lip over it sinks away. A corner's
+	# outer arc draws whole while both of its halves stand.
+	var lips: Dictionary = parts.lips
+	var notches: Dictionary = parts.notches
+	var opened: Array = belt.get("open_rails", [])
+	var arc := ""
+	for part in lips:
+		if "+" in str(part) and Array(str(part).split("+")).all(func(half): return lips.has(half)): arc = str(part)
+	var sunk := {}
+	for part in lips:
+		if part != arc: sunk[part] = _sink("%s|%s" % [belt.get("id", ""), part], 1.0 if notches.has(part) and opened.has(part) else 0.0)
+	for part in notches:
+		if float(sunk.get(part, 0.0)) > 0.0: sprite(str(notches[part]), base, "static", direction, 0.0, -1.0, tint)
+	var halves: Array = Array(arc.split("+")) if arc != "" else []
+	var whole := arc != "" and halves.all(func(half): return float(sunk.get(half, 0.0)) <= 0.0)
+	for part in lips:
+		if part == arc or (whole and part in halves): continue
+		var height := float(sunk.get(part, 0.0))
+		if height < 1.0: sprite(str(lips[part]), base, "static", direction, 0.0, -1.0, Color(tint, tint.a * (1.0 - height)))
+	if whole: sprite(str(lips[arc]), base, "static", direction, 0.0, -1.0, tint)
+	_shadow_kind = kind
+
+## Moves a rail toward up (0) or sunk (1) at its sink speed; returns its height.
+func _sink(key: String, want: float) -> float:
+	var record: Variant = _rail_sink.get(key)
+	if record == null or reduced_motion or _record_only:
+		_rail_sink[key] = [want, time]
+		return want
+	var height := move_toward(float(record[0]), want, maxf(0.0, time - float(record[1])) / RAIL_SINK_SECONDS)
+	_rail_sink[key] = [height, time]
+	return height
 
 func dish_base(belt: Dictionary) -> Vector2:
 	var following := _belt_next(belt)
@@ -749,8 +971,16 @@ func _dish(belt: Dictionary) -> void:
 func activity_tint(object: Dictionary) -> Color:
 	return Color.WHITE if object.get("active", true) else INACTIVE_TINT
 
-func _seat_at(seat: Dictionary, base: Vector2, pitch: float) -> void:
-	sprite("stool-wood", base, "static", str(FACING.get(seat.get("facing", "south"), "S")), 0.0, pitch, activity_tint(seat))
+func _seat_at(seat: Dictionary, base: Vector2, pitch: float, tint := NO_TINT) -> void:
+	var colour := activity_tint(seat) if tint == NO_TINT else tint
+	var layers := SeatArt.layers(seat)
+	if layers.is_empty():
+		sprite("stool-wood", base, "static", str(FACING.get(seat.get("facing", "south"), "S")), 0.0, pitch, colour)
+		return
+	# `base` is the seat's top-left tile; its layers stand on the footprint centre.
+	var centre := Seats.centre(seat) - Vector2(float(seat.x), float(seat.y))
+	layers.sort_custom(func(a, b): return float(a.depth) < float(b.depth))
+	for layer in layers: sprite(str(layer.identity), base + centre * pitch, "static", str(layer.direction), 0.0, pitch, colour)
 
 func _customer(customer: Dictionary) -> void:
 	_customer_at(customer, cell_base(float(customer.x), float(customer.y)), cell)

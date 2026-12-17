@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 11
+const SAVE_VERSION := 12
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -20,6 +20,7 @@ const Away = preload("res://scripts/features/away.gd")
 const Grid = preload("res://scripts/grid/grid.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
 const BuildPalette = preload("res://scripts/features/build_palette.gd")
+const Seats = preload("res://scripts/features/seats.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
@@ -85,6 +86,8 @@ var _objects_cache: Variant = null
 var _sale_steps: Array[int] = []
 ## The first layout row per cell while service steps run (`_occupancy`).
 var _occupancy_cache: Variant = null
+## The last objects array whose cells were indexed, and its index (`_cells_of`).
+var _cells_memo: Array = [null, {}]
 ## Sale cash from every room since this session was built (the settling run measures it).
 var _sales_cash := 0
 ## The latest time-away credit, for the DEV Away report.
@@ -388,21 +391,36 @@ func snapshot() -> Dictionary:
 		"palette": BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", ""))),
 	}
 	var index := _service_index()
+	# The belt opens its rail on every edge a chair reaches over (#109).
+	var rails := {}
+	# Entrances say whether they are usable while a piece is selected or placed.
+	var reachable := _door_flood() if _state.mode == "edit" or str(_state.editor.get("selected_id", "")) != "" else {}
+	var seats := {}
+	for original in _objects():
+		if original.kind != "seat": continue
+		var entry := _seat_view(original, index.cells, reachable)
+		seats[original.id] = entry
+		for chair in entry.chairs:
+			for reach in chair.reach:
+				if reach.belt_id != "": rails.get_or_add(reach.belt_id, []).append(Seats.OPPOSITE[reach.side])
 	for original in _objects():
 		var object: Dictionary = original.duplicate(true)
 		if object.kind == "seat":
 			var service := _seat_service(original, index)
 			object.active = service.active
 			object.inactive_reason = service.reason
+			object.merge(seats[original.id], true)
 		elif object.kind == "belt":
 			object.travel_progress = clampf(float(object.travel_elapsed) / float(_configuration.service.belt_seconds_per_cell), 0.0, 1.0)
 			object.incoming_id = str(index.upstream.get(object.id, [{}])[0].get("id", ""))
 			object.erase("travel_elapsed")
+			object.open_rails = rails.get(object.id, [])
 		result.objects.append(object)
 	for customer in _customers():
 		var visible := {
 			"id": customer.id, "x": customer.x, "y": customer.y,
 			"seat_id": customer.seat_id, "phase": customer.phase,
+			"chair": customer.chair,
 			"meal_progress": clampf(float(customer.meal_elapsed) / float(customer.meal_duration), 0.0, 1.0),
 			"meal_dish": customer.meal_dish.duplicate(true) if customer.meal_dish is Dictionary else null,
 			"appearance": customer.appearance,
@@ -431,6 +449,30 @@ func snapshot() -> Dictionary:
 		GuestRoom.present_walk(visible, customer, _configuration.room)
 		result.customers.append(visible)
 	return result
+
+## What the view draws for a seat (#109): its tiles, and per chair its cell,
+## facing, reach (with the belt tile each side touches) and entrances. With a
+## door flood (`reachable`, while building) each entrance says whether it can be
+## used and each chair whether anyone can get in.
+func _seat_view(seat: Dictionary, cells: Dictionary, reachable: Dictionary) -> Dictionary:
+	var tiles: Array = []
+	for cell in Seats.tiles(seat): tiles.append({"x": cell.x, "y": cell.y})
+	var chairs: Array = []
+	for chair in Seats.chairs(seat):
+		var reach: Array = []
+		for side in chair.reach:
+			var cell: Vector2i = chair.cell + Seats.SIDES[side]
+			var tile: Dictionary = cells.get(cell, {})
+			reach.append({"side": side, "x": cell.x, "y": cell.y, "belt_id": str(tile.id) if tile.get("kind") == "belt" else ""})
+		var entrances: Array = []
+		for side in chair.enter:
+			var cell: Vector2i = chair.cell + Seats.SIDES[side]
+			entrances.append({"side": side, "x": cell.x, "y": cell.y, "open": reachable.has(cell)})
+		var way := false
+		if not reachable.is_empty():
+			way = Seats.ways(seat, int(chair.index)).any(func(item): return reachable.has(item.tile))
+		chairs.append({"index": chair.index, "x": chair.cell.x, "y": chair.cell.y, "faces": chair.faces, "reach": reach, "entrances": entrances, "way_in": way})
+	return {"tiles": tiles, "chairs": chairs}
 
 func save_data() -> Dictionary:
 	# Each room's values and generator live in its own world's row (#87).
@@ -625,6 +667,7 @@ func _normalize_restored_numbers() -> void:
 	for customer in _customers():
 		customer.path_index = int(customer.path_index)
 		customer.appearance = int(customer.appearance)
+		customer.chair = int(customer.chair)
 		customer.wander_cursor = int(customer.wander_cursor)
 		for point in customer.path:
 			point.x = int(point.x)
@@ -1026,6 +1069,8 @@ func _room_command(request: Dictionary) -> Dictionary:
 					while not _object_by_id("editor-object-%s" % _state.next_object_id).is_empty(): _state.next_object_id += 1
 					var seat := {"id": "editor-object-%s" % _state.next_object_id, "kind": "seat", "x": cell.x, "y": cell.y,
 						"facing": "south" if row == 1 else "north", "inventory_id": "stool-plain"}
+					# Only stools that touch the belt (#108).
+					if not _reaches_belt(seat): continue
 					_state.next_object_id += 1
 					_store.set_row(_world, "layout", str(seat.id), seat)
 					added += 1
@@ -1054,16 +1099,35 @@ func _place_plate(inlet: Dictionary, recipe_id: String, source: String, events: 
 func _customer_number(key: String) -> float:
 	return float(_configuration.get("customers", {}).get(key, 0.0))
 
-func _entrance_path(seat: Dictionary, cells := {}) -> Array:
-	if cells.is_empty(): cells = _occupancy()
-	return _walk_path(_point(_configuration.floor.entrance), _point(seat), seat.id, cells)
+## Floor reachable on foot from the door, with the routes to it.
+func _door_flood() -> Dictionary:
+	var door := _point(_configuration.floor.entrance)
+	return Navigation.flood([door], Vector2(door), _walkable(), _occupancy())
 
+## The way into chair `index` from floor in `reachable` (a flood): a guest walks
+## to the nearest of the chair's own entrance tiles, then steps into it (#109).
+## {path, tile} or {} when there is none.
+func _way_in(seat: Dictionary, index: int, reachable: Dictionary) -> Dictionary:
+	var best := {}
+	var best_length := INF
+	var cell: Vector2i = Seats.chairs(seat)[index].cell
+	for way in Seats.ways(seat, index):
+		if not reachable.has(way.tile) or float(reachable[way.tile].length) >= best_length: continue
+		best_length = float(reachable[way.tile].length)
+		var path := Navigation.route_to(reachable, way.tile)
+		path.append({"x": cell.x, "y": cell.y})
+		best = {"path": path, "tile": {"x": way.tile.x, "y": way.tile.y}}
+	return best
+
+## Every seat's way in from the door, per chair ({} for a chair nobody can reach).
 func _rebuild_access() -> void:
 	_access_paths.clear()
-	var cells := _occupancy()
+	var reachable := _door_flood()
 	for object in _objects():
 		if object.kind != "seat": continue
-		_access_paths[object.id] = _entrance_path(object, cells)
+		var ways: Array = []
+		for chair in Seats.chairs(object): ways.append(_way_in(object, int(chair.index), reachable))
+		_access_paths[object.id] = ways
 
 func _service_index() -> Dictionary:
 	# One pass serves a batch of read-only service queries: cell occupancy and
@@ -1075,9 +1139,32 @@ func _service_index() -> Dictionary:
 			upstream[object.next_id].append(object)
 	return {"cells": _occupancy(), "upstream": upstream}
 
-func _indexed_facing(object: Dictionary, index: Dictionary) -> Dictionary:
-	if object.is_empty(): return {}
-	return index.cells.get(_point(object) + DIRECTIONS[object.facing], {})
+## The belt tiles a chair takes plates from: its reach sides that touch belt (#109).
+func _reached_belts(seat: Dictionary, chair: int, cells := {}) -> Array:
+	if cells.is_empty(): cells = _occupancy()
+	var result: Array = []
+	var chairs := Seats.chairs(seat)
+	if chair < 0 or chair >= chairs.size(): return result
+	var at: Vector2i = chairs[chair].cell
+	for side in chairs[chair].reach:
+		var tile: Variant = cells.get(at + Seats.SIDES[side])
+		if tile != null and tile.kind == "belt": result.append(tile)
+	return result
+
+## Belt tiles any chair of a seat reaches.
+func _seat_belts(seat: Dictionary, cells := {}) -> Array:
+	var result: Array = []
+	for chair in Seats.chairs(seat):
+		for tile in _reached_belts(seat, int(chair.index), cells):
+			if not result.has(tile): result.append(tile)
+	return result
+
+## Whether a seat's chair `chair` has a way in from the door; with no chair,
+## whether any of its chairs has (#109).
+func _seat_reachable(seat: Dictionary, chair := -1) -> bool:
+	var ways: Array = _access_paths.get(seat.id, [])
+	if chair >= 0: return chair < ways.size() and not ways[chair].is_empty()
+	return ways.any(func(way): return not way.is_empty())
 
 func _upstream_belts(target_id: String, index: Dictionary) -> Dictionary:
 	# Belts whose route reaches target_id, including the target itself.
@@ -1092,17 +1179,21 @@ func _upstream_belts(target_id: String, index: Dictionary) -> Dictionary:
 		cursor += 1
 	return reached
 
-func _seat_service(seat: Dictionary, index := {}) -> Dictionary:
+## What reaches a seat's chair `chair` (every chair when -1): {active, reason,
+## ready, menu, front}.
+func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 	var result := {"active": false, "reason": "no_belt", "ready": [], "menu": [], "front": ""}
 	if index.is_empty(): index = _service_index()
-	var front := _indexed_facing(seat, index)
-	if front.get("kind") != "belt":
+	var belts := _seat_belts(seat, index.cells) if chair < 0 else _reached_belts(seat, chair, index.cells)
+	if belts.is_empty():
 		return result
-	result.front = front.dish.recipe_id if front.dish != null else ""
-	if _access_paths.get(seat.id, []).is_empty():
+	for belt in belts:
+		if belt.dish != null and result.front == "": result.front = belt.dish.recipe_id
+	if not _seat_reachable(seat, chair):
 		result.reason = "no_access"
 		return result
-	var reaching := _upstream_belts(front.id, index)
+	var reaching := {}
+	for belt in belts: reaching.merge(_upstream_belts(belt.id, index))
 	for object in _objects():
 		if object.kind == "belt" and object.dish != null and reaching.has(object.id):
 			if not result.ready.has(object.dish.recipe_id):
@@ -1161,27 +1252,46 @@ func _new_visit_fields(customer: Dictionary) -> void:
 	customer.departure_reason = ""
 	customer.entrance_wait_elapsed = 0.0
 	customer.merge(Tips.VISIT_FIELDS.duplicate(true), true)
+	customer.merge(Customers.SEAT_FIELDS.duplicate(true), true)
 
+## Free chairs a guest can take (#109): every chair is a seat for one, whatever
+## seat it belongs to. Free, with a way in and food coming.
+## [{seat, chair, path, service}].
 func _arrival_seat_choices() -> Array:
 	var choices: Array = []
 	var index := _service_index()
+	var held := _held_chairs()
 	for seat in _objects():
-		if seat.kind != "seat" or _seat_reserved(seat.id):
-			continue
-		var path: Array = _access_paths.get(seat.id, [])
-		var service := _seat_service(seat, index)
-		if not path.is_empty() and service.active:
-			choices.append({"seat": seat, "path": path, "service": service})
+		if seat.kind != "seat": continue
+		var ways: Array = _access_paths.get(seat.id, [])
+		for chair in ways.size():
+			if ways[chair].is_empty() or held.has("%s#%s" % [seat.id, chair]): continue
+			var service := _seat_service(seat, index, chair)
+			if service.active: choices.append({"seat": seat, "chair": chair, "path": ways[chair].path, "service": service})
 	return choices
+
+## Chairs any guest holds (seated or on the way), keyed `seat id#chair`.
+func _held_chairs() -> Dictionary:
+	var held := {}
+	for customer in _customers():
+		if not str(customer.seat_id).is_empty() and _holds_seat(customer): held["%s#%s" % [customer.seat_id, customer.chair]] = true
+	return held
+
+## The guest holding a seat's chair, or {}.
+func _chair_holder(seat_id: String, chair: int, excluding_customer := "") -> Dictionary:
+	for customer in _customers():
+		if customer.id != excluding_customer and customer.seat_id == seat_id and int(customer.chair) == chair and _holds_seat(customer): return customer
+	return {}
 
 func _assign_arrival_seat(customer: Dictionary, choice: Dictionary, preferred: String) -> void:
 	customer.seat_id = choice.seat.id
+	customer.chair = int(choice.chair)
 	customer.phase = "walking"
 	customer.path = choice.path.duplicate(true)
 	customer.path_index = 0
 	customer.preferred_recipe_id = preferred
 	customer.entrance_wait_elapsed = 0.0
-	customer.facing = _direction_toward(Vector2(float(customer.x), float(customer.y)), Vector2(float(choice.path[0].x), float(choice.path[0].y)))
+	customer.facing = _direction_toward(Vector2(float(customer.x), float(customer.y)), Vector2(float(customer.path[0].x), float(customer.path[0].y)))
 	_set_visual(customer, "walk")
 
 func _step_arrivals(delta: float, events: Array) -> void:
@@ -1213,8 +1323,7 @@ func _step_arrivals(delta: float, events: Array) -> void:
 	}
 	_new_visit_fields(customer)
 	_initialize_navigation(customer, Vector2(entrance))
-	if not choice.is_empty():
-		_assign_arrival_seat(customer, choice, preferred)
+	if not choice.is_empty(): _assign_arrival_seat(customer, choice, preferred)
 	if GuestRoom.street_walks(_configuration.room):
 		GuestRoom.begin_walk(customer, "enter")
 		_set_visual(customer, "walk")
@@ -1234,7 +1343,80 @@ func _customer_event(kind: String, customer: Dictionary) -> Dictionary:
 	return {"type": kind, "customer_id": customer.id, "seat_id": customer.seat_id, "recipe_id": customer.preferred_recipe_id, "x": customer.x, "y": customer.y}
 
 func _exit_route(customer: Dictionary) -> Dictionary:
+	# From their chair a guest steps out through one of its entrances (#109).
+	if _in_own_seat(customer): return _seat_route(customer, false)
 	return _route_from_position(customer, _point(_configuration.floor.entrance))
+
+## A guest's chair: {index, cell, faces, reach, enter}, or {} without a seat.
+func _chair_of(customer: Dictionary) -> Dictionary:
+	var chairs := Seats.chairs(_object_by_id(str(customer.get("seat_id", ""))))
+	var index := int(customer.get("chair", 0))
+	return chairs[index] if index >= 0 and index < chairs.size() else {}
+
+## The cell a guest's foot is on, when it is inside their own seat's footprint.
+func _in_own_seat(customer: Dictionary) -> bool:
+	var seat := _object_by_id(str(customer.get("seat_id", "")))
+	if seat.is_empty(): return false
+	var position := Vector2(float(customer.x), float(customer.y))
+	var cell := Vector2i(position.round())
+	return cell in Seats.tiles(seat) and Vector2(cell).distance_to(position) < 0.5 - 0.000001
+
+## A route into (or, `inward` false, out of) a guest's chair through one of its
+## entrances (#109). Entering: walk to an entrance tile, then step into the
+## chair. Leaving: step out onto an entrance tile, then on to the door.
+## {path, origin} or {}.
+func _seat_route(customer: Dictionary, inward: bool) -> Dictionary:
+	var seat := _object_by_id(str(customer.seat_id))
+	var chairs := Seats.chairs(seat)
+	var index := int(customer.get("chair", 0))
+	if chairs.is_empty() or index >= chairs.size(): return {}
+	var position := Vector2(float(customer.x), float(customer.y))
+	var inside := _in_own_seat(customer)
+	var here := Vector2i(position.round())
+	var door := _point(_configuration.floor.entrance)
+	var best := {}
+	var best_length := INF
+	var reachable := {}
+	if inward and not inside:
+		for anchor in _navigation_anchors(customer):
+			var flood := Navigation.flood([anchor], position, _walkable(), _occupancy())
+			for cell in flood:
+				if not reachable.has(cell) or float(flood[cell].length) < float(reachable[cell].length): reachable[cell] = flood[cell]
+	for way in Seats.ways(seat, index):
+		# The way's cells in walking order: entrance tile, then the chair.
+		var cells: Array[Vector2i] = [way.tile, chairs[index].cell]
+		var path: Array = []
+		var length := 0.0
+		if inward:
+			if inside:
+				var at := cells.find(here)
+				if at < 1: continue
+				for cell in cells.slice(at): path.append({"x": cell.x, "y": cell.y})
+				if position.distance_to(Vector2(here)) <= 0.000001: path.pop_front()
+				length = float(cells.size() - at)
+			else:
+				if not reachable.has(way.tile): continue
+				path = Navigation.route_to(reachable, way.tile)
+				var record: Dictionary = reachable[way.tile]
+				if position.distance_to(Vector2(record.anchor)) > 0.000001: path.push_front({"x": record.anchor.x, "y": record.anchor.y})
+				for cell in cells.slice(1): path.append({"x": cell.x, "y": cell.y})
+				length = float(record.length) + cells.size() - 1
+		else:
+			cells.reverse()
+			var at := cells.find(here)
+			if at < 0 or at == cells.size() - 1: continue
+			var outside: Vector2i = cells[cells.size() - 1]
+			if _occupancy().has(outside) or not _walkable().has(outside): continue
+			var onward := [] if outside == door else _walk_path(outside, door)
+			if onward.is_empty() and outside != door: continue
+			if position.distance_to(Vector2(here)) > 0.000001: path.append({"x": here.x, "y": here.y})
+			for cell in cells.slice(at + 1): path.append({"x": cell.x, "y": cell.y})
+			path.append_array(onward)
+			length = float(path.size())
+		if length >= best_length: continue
+		best_length = length
+		best = {"path": path, "origin": {"x": position.x, "y": position.y}}
+	return best
 
 func _begin_street_exit(customer: Dictionary) -> void:
 	# The exit route ends on the door tile's centre; this only clears rounding.
@@ -1267,6 +1449,7 @@ func _step_customers(delta: float, events: Array) -> void:
 		if customer.phase == "entrance_wait":
 			# An unadmitted visitor has not started a meal preference or a route.
 			# They stay at the door rather than borrowing trapped-guest wandering.
+			if customer.has("street_walk"): continue
 			var choices := _arrival_seat_choices()
 			if not choices.is_empty():
 				var preferred := _preference_for(choices)
@@ -1300,7 +1483,8 @@ func _step_customers(delta: float, events: Array) -> void:
 					if float(customer.visual_elapsed) + 0.000000001 >= _transition_seconds("standing_seconds"):
 						_set_visual(customer, "walk")
 					continue
-				if _step_navigation(customer, delta):
+				var finished := _step_navigation(customer, delta)
+				if finished:
 					if customer.phase == "leaving":
 						if GuestRoom.street_walks(_configuration.room):
 							_begin_street_exit(customer)
@@ -1310,7 +1494,7 @@ func _step_customers(delta: float, events: Array) -> void:
 					else:
 						customer.phase = "eating" if customer.meal_dish != null else "waiting"
 						_clear_seated_route(customer)
-						customer.facing = _object_by_id(customer.seat_id).facing
+						customer.facing = _chair_facing(customer)
 						customer.render_offset_x = 0.0
 						customer.render_offset_y = 0.0
 						_set_visual(customer, "eat" if customer.meal_dish != null else "sit-down" if _transition_seconds("sitting_seconds") > 0.0 else "seated-wait")
@@ -1322,7 +1506,7 @@ func _step_customers(delta: float, events: Array) -> void:
 				if customer.preference_phase == "pending":
 					# A manually admitted door guest chooses their preference only in Live.
 					if customer.preferred_recipe_id.is_empty():
-						var service := _seat_service(_object_by_id(customer.seat_id))
+						var service := _seat_service(_object_by_id(customer.seat_id), {}, int(customer.chair))
 						var recipes: Array = service.ready + service.menu
 						if recipes.is_empty(): recipes = _state.recipe_book.discovered.duplicate()
 						if recipes.is_empty(): continue
@@ -1338,10 +1522,14 @@ func _step_customers(delta: float, events: Array) -> void:
 				# Waiting for tea: passing dishes stay on the belt and impatience pauses.
 				if customer.tea_phase in ["requested", "pouring"]: continue
 				var seat := _object_by_id(customer.seat_id)
-				var tile := _facing_object(seat)
-				if tile.get("kind") == "belt" and tile.dish != null and (customer.preference_phase != "active" or tile.dish.recipe_id == customer.preferred_recipe_id):
-					_take_dish(customer, seat, tile, events)
-					continue
+				# A plate comes only from a belt tile the guest's chair reaches (#109).
+				var taken := false
+				for tile in _reached_belts(seat, int(customer.chair)):
+					if tile.dish != null and (customer.preference_phase != "active" or tile.dish.recipe_id == customer.preferred_recipe_id):
+						_take_dish(customer, seat, tile, events)
+						taken = true
+						break
+				if taken: continue
 				customer.waiting_elapsed = _clock_advance(float(customer.waiting_elapsed), delta)
 				if not customer.restless and float(customer.waiting_elapsed) + 0.000000001 >= _customer_number("restless_seconds"):
 					customer.restless = true
@@ -1382,6 +1570,11 @@ func _take_dish(customer: Dictionary, seat: Dictionary, tile: Dictionary, events
 	tile.dish = null
 	tile.travel_elapsed = 0.0
 	events.append({"type": "eating_started", "customer_id": customer.id, "dish_id": customer.meal_dish.id, "recipe_id": customer.meal_dish.recipe_id, "seat_id": seat.id, "source_belt":source_belt, "taken_at":float(_state.elapsed)})
+
+## The way a guest looks once in their chair.
+func _chair_facing(customer: Dictionary) -> String:
+	var chair := _chair_of(customer)
+	return Seats.FACING_OF[chair.faces] if not chair.is_empty() else str(_object_by_id(customer.seat_id).get("facing", customer.facing))
 
 func _begin_leaving(customer: Dictionary, reason: String) -> void:
 	customer.phase = "leaving"
@@ -1425,10 +1618,10 @@ func _foot_on_floor(position: Vector2, seat_id: String, objects: Array, floor_da
 	var cell := Vector2i(floori(position.x + 0.5), floori(position.y + 0.5))
 	if not _inside(cell, floor_data, saved_state):
 		return false
-	for object in objects:
-		if _point(object) == cell:
-			return object.kind == "seat" and object.id == seat_id
-	return true
+	var object: Dictionary = _cells_of(objects).get(cell, {})
+	if object.is_empty(): return true
+	# A guest's own seat: they step onto their chair's tile (#109).
+	return object.kind == "seat" and object.id == seat_id
 
 func _walking_position_clear(position: Vector2, customer: Dictionary) -> bool:
 	# Guests can pass through each other. Only furniture and floor boundaries
@@ -1456,7 +1649,9 @@ func _navigation_speed(customer: Dictionary) -> float:
 
 func _navigation_goal(customer: Dictionary) -> Vector2i:
 	if customer.phase == "standing": return Vector2i(roundi(customer.x), roundi(customer.y))
-	return _point(_configuration.floor.entrance) if customer.phase == "leaving" else _point(_object_by_id(customer.seat_id))
+	if customer.phase == "leaving": return _point(_configuration.floor.entrance)
+	var chair := _chair_of(customer)
+	return chair.cell if not chair.is_empty() else _point(_object_by_id(customer.seat_id))
 
 func _navigation_anchors(customer: Dictionary) -> Array[Vector2i]:
 	# The centerline lies on a cardinal segment. Replanning may reverse to its
@@ -1505,11 +1700,10 @@ func _apply_navigation_route(customer: Dictionary, route: Dictionary) -> void:
 	customer.path_index = 0
 
 func _try_goal_route(customer: Dictionary) -> bool:
-	if customer.phase != "leaving" and _seat_reserved(str(customer.seat_id), customer.id):
+	if customer.phase != "leaving" and not _chair_holder(str(customer.seat_id), int(customer.chair), customer.id).is_empty():
 		# Another guest took the stool while this one was cut off from it.
 		return _try_reseat(customer)
-	var goal_id := "" if customer.phase == "leaving" else str(customer.seat_id)
-	var route := _exit_route(customer) if customer.phase == "leaving" else _route_from_position(customer, _navigation_goal(customer), goal_id)
+	var route := _exit_route(customer) if customer.phase == "leaving" else _seat_route(customer, true)
 	if route.is_empty():
 		return false
 	_apply_navigation_route(customer, route)
@@ -1545,8 +1739,7 @@ func _choose_wander_route(customer: Dictionary) -> void:
 	var position := Vector2(float(customer.x), float(customer.y))
 	var reachable := {}
 	var blocked := {}
-	for object in _objects():
-		blocked[_point(object)] = true
+	for cell in _occupancy(): blocked[cell] = true
 	# Each of the at most two adjacent anchors needs one flood fill; only the
 	# selected target's route is rebuilt from its predecessor map.
 	reachable = Navigation.flood(_navigation_anchors(customer), position, _walkable(), blocked)
@@ -1708,18 +1901,26 @@ func _customers() -> Array:
 
 func _occupancy() -> Dictionary:
 	if _occupancy_cache != null: return _occupancy_cache
-	# The first object per cell, as _object_at finds it.
+	return _cells_of(_objects())
+
+## The first object on each cell, every tile of a seat's footprint included.
+func _cells_of(objects: Array) -> Dictionary:
+	if is_same(objects, _cells_memo[0]): return _cells_memo[1]
 	var cells := {}
-	for object in _objects():
-		var cell := _point(object)
-		if not cells.has(cell): cells[cell] = object
+	for object in objects:
+		if object.kind != "seat":
+			var at := Vector2i(int(object.x), int(object.y))
+			if not cells.has(at): cells[at] = object
+			continue
+		for cell in Seats.tiles(object):
+			if not cells.has(cell): cells[cell] = object
+	_cells_memo = [objects, cells]
 	return cells
 
 func _object_at(cell: Vector2i) -> Dictionary:
 	if _occupancy_cache != null: return _occupancy_cache.get(cell, {})
 	for object in _objects():
-		if int(object.x) == cell.x and int(object.y) == cell.y:
-			return object
+		if cell in Seats.tiles(object): return object
 	return {}
 
 func _facing_object(object: Dictionary) -> Dictionary:
@@ -1799,13 +2000,14 @@ func _valid_objects(objects: Array, config: Dictionary) -> bool:
 			return false
 		if not _valid_point(object, config.floor):
 			return false
-		var cell := _point(object)
-		if cells.has(cell) or cell == _point(config.floor.entrance):
-			return false
+		if object.kind == "seat" and Seats.spec(object).is_empty(): return false
+		for cell in Seats.tiles(object):
+			if not _inside(cell, config.floor) or cells.has(cell) or cell == _point(config.floor.entrance):
+				return false
+			cells[cell] = true
 		if object.kind == "decor" and not object.get("art_id") in DECOR_ART_IDS:
 			return false
 		ids[object.id] = true
-		cells[cell] = true
 	return true
 
 func _valid_point(value: Variant, floor_data: Dictionary) -> bool:
@@ -1864,7 +2066,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 	var seats: Dictionary = {}
 	var occupants: Dictionary = {}
 	for object in state.objects:
-		occupants[_point(object)] = object
+		for cell in Seats.tiles(object): occupants[cell] = object
 		if object.kind == "belt":
 			if not object.has("dish") or not _valid_dish(object.dish, config.recipes, dish_ids):
 				return false
@@ -1876,7 +2078,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 			seats[object.id] = object
 	var customer_ids: Dictionary = {}
 	var reservations: Dictionary = {}
-	var entrance_wait_reserved := false
+	var door_waiting := false
 	for customer in state.customers:
 		if not customer is Dictionary or not GuestRoom.valid_walk(customer, config.room) or _id_index(customer.get("id"), "customer-") == 0 or customer_ids.has(customer.id):
 			return false
@@ -1884,10 +2086,11 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 			return false
 		customer_ids[customer.id] = true
 		var entrance_wait: bool = customer.get("phase") == "entrance_wait"
+		if not _valid_seat_fields(customer, seats): return false
 		if entrance_wait:
-			if entrance_wait_reserved or not _valid_entrance_wait(customer, config):
+			if door_waiting or not _valid_entrance_wait(customer, config):
 				return false
-			entrance_wait_reserved = true
+			door_waiting = true
 		elif customer.get("phase") == "standing":
 			if customer.get("seat_id") != "": return false
 		elif customer.get("phase") == "leaving" and customer.get("seat_id") == "":
@@ -1911,9 +2114,11 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 			if seconds <= 0.0 or float(customer.visual_elapsed) >= seconds:
 				return false
 		if not entrance_wait and not customer.seat_id.is_empty() and _holds_seat(customer):
-			if reservations.has(customer.seat_id):
+			# One guest per chair (#109).
+			var claim := "%s#%s" % [customer.seat_id, customer.chair]
+			if reservations.has(claim):
 				return false
-			reservations[customer.seat_id] = true
+			reservations[claim] = true
 		if not _finite_number(customer.get("x")) or not _finite_number(customer.get("y")):
 			return false
 		if not _inside(Vector2i(floori(customer.x), floori(customer.y)), config.floor, state):
@@ -2014,6 +2219,13 @@ func _valid_visit(customer: Dictionary, config: Dictionary) -> bool:
 		return false
 	return absf(float(customer.meal_duration) - float(config.service.eating_seconds)) <= float(config.customers.eating_jitter_seconds) + 0.000001
 
+## A guest's chair (#109).
+func _valid_seat_fields(customer: Dictionary, seats: Dictionary) -> bool:
+	if not _nonnegative_integer(customer.get("chair")): return false
+	var seat: Dictionary = seats.get(customer.get("seat_id"), {})
+	var chairs := Seats.chair_count(seat) if not seat.is_empty() else 1
+	return int(customer.chair) < chairs
+
 func _valid_entrance_wait(customer: Dictionary, config: Dictionary) -> bool:
 	if customer.get("seat_id") != "" or customer.get("first_dish_received") != false or customer.get("preferred_recipe_id") != "" or customer.get("preference_phase") != "pending":
 		return false
@@ -2049,7 +2261,11 @@ func _valid_customer_navigation(customer: Dictionary, seat: Dictionary, occupant
 	if absf(previous.x - roundf(previous.x)) > 0.000001 and absf(previous.y - roundf(previous.y)) > 0.000001:
 		return false
 	var position := Vector2(float(customer.x), float(customer.y))
-	var goal := _point(config.floor.entrance) if customer.phase in ["leaving", "entrance_wait"] else Vector2i(roundi(customer.x), roundi(customer.y)) if customer.phase == "standing" else _point(seat)
+	var chair_cell := Vector2i.ZERO
+	if not seat.is_empty():
+		var chairs := Seats.chairs(seat)
+		chair_cell = chairs[mini(int(customer.chair), chairs.size() - 1)].cell
+	var goal := _point(config.floor.entrance) if customer.phase in ["leaving", "entrance_wait"] else Vector2i(roundi(customer.x), roundi(customer.y)) if customer.phase == "standing" else chair_cell
 	var index := int(customer.path_index)
 	if customer.phase == "standing" and customer.navigation_mode == "goal":
 		return customer.path.is_empty() and index == 0 and previous.distance_to(position) <= 0.000001
@@ -2066,9 +2282,10 @@ func _valid_customer_navigation(customer: Dictionary, seat: Dictionary, occupant
 		if (absf(target.x - previous.x) > 0.000001 and absf(target.y - previous.y) > 0.000001) or distance <= 0.000001 or distance > 1.000001 or (point_index > 0 and absf(distance - 1.0) > 0.000001):
 			return false
 		if point_index >= index and occupants.has(cell):
-			var destination_seat: bool = customer.navigation_mode == "goal" and customer.phase == "walking" and cell == goal and occupants[cell].id == seat.id
-			var starting_seat: bool = point_index == 0 and occupants[cell].id == seat.id and previous.distance_to(target) < 0.5
-			if not destination_seat and not starting_seat:
+			# Only a guest's own seat may be walked on: they step onto their chair (#109).
+			var own_seat: bool = not seat.is_empty() and occupants[cell].id == seat.id and customer.navigation_mode == "goal" and customer.phase in ["walking", "leaving"]
+			var starting_seat: bool = point_index == 0 and not seat.is_empty() and occupants[cell].id == seat.id and previous.distance_to(target) < 0.5
+			if not own_seat and not starting_seat:
 				return false
 		if point_index == index:
 			segment_start = previous
@@ -2083,7 +2300,7 @@ func _valid_customer_navigation(customer: Dictionary, seat: Dictionary, occupant
 		return false
 	if customer.phase == "walking" and customer.navigation_mode == "goal" and index >= customer.path.size():
 		return false
-	if customer.visual_phase == "stand-up" and position.distance_to(Vector2(_point(seat))) > 0.000001:
+	if customer.visual_phase == "stand-up" and position.distance_to(Vector2(chair_cell)) > 0.000001:
 		return false
 	return position.x >= minf(segment_start.x, segment_end.x) - 0.000001 and position.x <= maxf(segment_start.x, segment_end.x) + 0.000001 and position.y >= minf(segment_start.y, segment_end.y) - 0.000001 and position.y <= maxf(segment_start.y, segment_end.y) + 0.000001
 
@@ -2173,22 +2390,78 @@ func _editor_command(request: Dictionary) -> Dictionary:
 			return _editor_change(request)
 	return _editor_fail("unknown_command")
 
-func _editor_cell_rejection(request: Dictionary, excluding_id: String = "") -> String:
-	if not _valid_point(request, _configuration.floor):
+## Why `piece` (an object as it would stand: kind, inventory_id, x, y, facing)
+## cannot go there, or "". Every tile of a seat's footprint must be free floor,
+## and a seat must have a chair that reaches the belt (#108). A seat nobody can
+## walk into is still placed (#107): the overlay shows it.
+func _editor_cell_rejection(piece: Dictionary, excluding_id: String = "") -> String:
+	if not _valid_point(piece, _configuration.floor):
 		return "invalid_position"
-	var cell := _point(request)
-	if cell == _point(_configuration.floor.entrance):
-		return "entrance"
-	var other := _object_at(cell)
-	if not other.is_empty() and other.id != excluding_id:
-		return "occupied"
-	for customer in _customers():
-		if customer.seat_id == excluding_id and customer.phase in ["waiting", "eating"]: continue
-		var center := Vector2(float(customer.x), float(customer.y))
-		var rendered := _render_position(customer)
-		if cell == Vector2i(floori(center.x + 0.5), floori(center.y + 0.5)) or cell == Vector2i(floori(rendered.x + 0.5), floori(rendered.y + 0.5)) or Vector2(cell).distance_to(rendered) < 0.65:
-			if not _customer_displaceable(customer): return "customer_busy"
+	for cell in Seats.tiles(piece):
+		if not _inside(cell, _configuration.floor): return "invalid_position"
+		if cell == _point(_configuration.floor.entrance):
+			return "entrance"
+		var other := _object_at(cell)
+		if not other.is_empty() and other.id != excluding_id:
+			return "occupied"
+		for customer in _customers():
+			if customer.seat_id == excluding_id and customer.phase in ["waiting", "eating"]: continue
+			var center := Vector2(float(customer.x), float(customer.y))
+			var rendered := _render_position(customer)
+			if cell == Vector2i(floori(center.x + 0.5), floori(center.y + 0.5)) or cell == Vector2i(floori(rendered.x + 0.5), floori(rendered.y + 0.5)) or Vector2(cell).distance_to(rendered) < 0.65:
+				if not _customer_displaceable(customer): return "customer_busy"
 	return ""
+
+## Whether any chair of a seat (placed or not) has a belt tile on a reach side.
+func _reaches_belt(piece: Dictionary) -> bool:
+	var cells := _occupancy()
+	for chair in Seats.chairs(piece):
+		for cell in Seats.reach_cells(chair):
+			if cells.get(cell, {}).get("kind") == "belt": return true
+	return false
+
+## Where a good dropped by a finger on `cell` goes (#109): {x, y, facing}, its
+## footprint centred on the cell (the top-left for an even side). A seat takes
+## the facing with most chairs reaching the belt, then most chairs with a way
+## in, tried south, north, east, west; its default facing when none fits.
+func best_placement(inventory_id: String, cell: Vector2i) -> Dictionary:
+	var good := BuildPalette.good(inventory_id)
+	var fallback := {"x": cell.x, "y": cell.y, "facing": str(good.get("facing", "south"))}
+	if good.get("kind") != "seat": return fallback
+	var reachable := _door_flood()
+	var best := {}
+	var best_score := -1
+	for facing in ["south", "north", "east", "west"]:
+		var origin := cell - (Seats.size(good, facing) - Vector2i.ONE) / 2
+		var piece := {"kind": "seat", "inventory_id": inventory_id, "x": origin.x, "y": origin.y, "facing": facing}
+		if best.is_empty(): fallback = piece
+		if not _editor_cell_rejection(piece).is_empty(): continue
+		var score := 0
+		var cells := _occupancy()
+		for chair in Seats.chairs(piece):
+			# Looking at the belt first, then reaching it, then a way in.
+			if cells.get(chair.cell + Seats.SIDES[chair.faces], {}).get("kind") == "belt": score += 100
+			if not _reached_belts(piece, int(chair.index)).is_empty(): score += 10
+			if Seats.ways(piece, int(chair.index)).any(func(way): return reachable.has(way.tile)): score += 1
+		if score > best_score:
+			best = piece
+			best_score = score
+	if best.is_empty(): best = fallback
+	return {"x": best.x, "y": best.y, "facing": best.facing}
+
+## The overlay of a seat that is not placed yet (a ghost): its chairs' reach and
+## entrances against the room as it stands (#109).
+func seat_preview(piece: Dictionary) -> Dictionary:
+	if Seats.spec(piece).is_empty(): return {}
+	return _seat_view(piece, _occupancy(), _door_flood())
+
+## Where a seat's top-left goes when it turns to `facing`, keeping its centre.
+static func _turned_origin(object: Dictionary, facing: String) -> Vector2i:
+	var good := Seats.spec(object)
+	if good.is_empty(): return Vector2i(int(object.x), int(object.y))
+	var centre := Seats.centre(object)
+	var turned := Seats.size(good, facing)
+	return Vector2i((centre - Vector2(turned - Vector2i.ONE) * 0.5).floor())
 
 ## Places (buys), moves, turns or removes (sells) a piece. The loop and the
 ## chutes are part of the room (#89) and never change.
@@ -2211,14 +2484,32 @@ func _editor_change(request: Dictionary) -> Dictionary:
 			return _editor_fail("unknown_object")
 	if _room_fixture(object) or stock.get("kind") == "belt":
 		return _editor_fail("fixed_loop")
-	if type in ["editor_move", "editor_place"]:
-		var reason := _editor_cell_rejection(request, str(object.get("id", "")))
-		if not reason.is_empty():
-			return _editor_fail(reason)
 	if type == "editor_place" and request.has("facing") and not DIRECTIONS.has(request.facing):
 		return _editor_fail("invalid_facing")
 	if type == "editor_rotate" and request.has("clockwise") and not request.clockwise is bool:
 		return _editor_fail("invalid_rotation")
+	if type in ["editor_move", "editor_place"]:
+		var piece := object.duplicate() if type == "editor_move" else {"kind": stock.kind, "inventory_id": stock.id, "facing": request.get("facing", stock.facing)}
+		piece.x = request.get("x")
+		piece.y = request.get("y")
+		var reason := _editor_cell_rejection(piece, str(object.get("id", "")))
+		if not reason.is_empty():
+			return _editor_fail(reason)
+	var turn := {}
+	if type == "editor_rotate":
+		# A turn goes on to the next facing whose tiles are free. A seat may face
+		# away from the belt (user, 2026-12-16); its guests then have no plates.
+		var facings := ["north", "east", "south", "west"]
+		var step := 1 if request.get("clockwise", true) else -1
+		for count in range(1, 4):
+			var facing: String = facings[posmod(facings.find(object.facing) + step * count, facings.size())]
+			var origin := _turned_origin(object, facing)
+			var piece := object.duplicate()
+			piece.merge({"facing": facing, "x": origin.x, "y": origin.y}, true)
+			if _editor_cell_rejection(piece, str(object.id)).is_empty():
+				turn = {"facing": facing, "x": origin.x, "y": origin.y}
+				break
+		if turn.is_empty(): return _editor_fail("no_turn")
 	var before: Dictionary = _state.duplicate(true)
 	if type == "editor_place":
 		while not _object_by_id("editor-object-%s" % _state.next_object_id).is_empty():
@@ -2238,8 +2529,7 @@ func _editor_change(request: Dictionary) -> Dictionary:
 		object.x = int(request.x)
 		object.y = int(request.y)
 	elif type == "editor_rotate":
-		var facings := ["north", "east", "south", "west"]
-		object.facing = facings[posmod(facings.find(object.facing) + (1 if request.get("clockwise", true) else -1), facings.size())]
+		object.merge(turn, true)
 	else:
 		# Selling refunds everything spent (#90).
 		var bought := BuildPalette.good_for(object)
@@ -2331,11 +2621,13 @@ func _stand_customer(customer: Dictionary) -> void:
 	_clear_seated_route(customer)
 	_set_visual(customer, "walk" if customer.phase == "leaving" else "stand")
 
-func _seat_customer(customer: Dictionary, seat: Dictionary) -> void:
+func _seat_customer(customer: Dictionary, seat: Dictionary, chair := 0) -> void:
 	customer.seat_id = seat.id
-	customer.x = float(seat.x)
-	customer.y = float(seat.y)
-	customer.facing = seat.facing
+	customer.chair = chair
+	var cell: Vector2i = Seats.chairs(seat)[chair].cell
+	customer.x = float(cell.x)
+	customer.y = float(cell.y)
+	customer.facing = _chair_facing(customer)
 	customer.render_offset_x = 0.0
 	customer.render_offset_y = 0.0
 	customer.standing_elapsed = 0.0
@@ -2362,19 +2654,22 @@ func _carry_or_release_seat(object: Dictionary, type: String) -> void:
 		if customer.seat_id != object.id: continue
 		if customer.phase in ["waiting", "eating"] or customer.visual_phase == "stand-up":
 			# The action and all visit/meal clocks remain on their current frame.
-			customer.x = float(object.x)
-			customer.y = float(object.y)
-			customer.facing = object.facing
+			var cell: Vector2i = Seats.chairs(object)[int(customer.chair)].cell
+			customer.x = float(cell.x)
+			customer.y = float(cell.y)
+			customer.facing = _chair_facing(customer)
 			customer.render_offset_x = 0.0
 			customer.render_offset_y = 0.0
 
 func _resolve_customer_overlaps(object: Dictionary) -> bool:
 	for customer in _customers():
-		if not _customer_touches(customer, _point(object)): continue
+		var touched: Array = Seats.tiles(object).filter(func(cell): return _customer_touches(customer, cell))
+		if touched.is_empty(): continue
 		if customer.seat_id == object.id and (customer.phase in ["waiting", "eating"] or customer.visual_phase == "stand-up"): continue
 		if not _customer_displaceable(customer): return false
-		if object.kind == "seat" and not _seat_reserved(object.id, customer.id) and _facing_object(object).get("kind") == "belt":
-			_seat_customer(customer, object)
+		var chair := _free_chair(object, customer, touched[0])
+		if chair >= 0:
+			_seat_customer(customer, object, chair)
 			customer.layout_pending = true
 			continue
 		var cell := _nearest_customer_cell(customer)
@@ -2391,7 +2686,8 @@ func _editor_customer_change(request: Dictionary) -> Dictionary:
 	var cell := _point(request)
 	if cell == _point(_configuration.floor.entrance): return _editor_fail("entrance")
 	var object := _object_at(cell)
-	if not object.is_empty() and (object.kind != "seat" or _seat_reserved(object.id, customer.id)): return _editor_fail("occupied")
+	var chair := _free_chair(object, customer, cell)
+	if not object.is_empty() and chair < 0: return _editor_fail("occupied")
 	if _customers().any(func(guest): return guest.id != customer.id and _customer_touches(guest, cell)): return _editor_fail("customer_busy")
 	var before := _state.duplicate(true)
 	customer.erase("street_walk")
@@ -2403,7 +2699,7 @@ func _editor_customer_change(request: Dictionary) -> Dictionary:
 	customer.standing_elapsed = 0.0
 	customer.entrance_wait_elapsed = 0.0
 	if not object.is_empty():
-		_seat_customer(customer, object)
+		_seat_customer(customer, object, chair)
 	elif customer.phase in ["standing", "waiting", "eating", "entrance_wait"] or customer.visual_phase == "stand-up":
 		_stand_customer(customer)
 		if customer.phase == "leaving": _replan_navigation(customer)
@@ -2415,13 +2711,31 @@ func _editor_customer_change(request: Dictionary) -> Dictionary:
 		return _editor_fail("invalid_state")
 	return {"ok": true, "id": customer.id}
 
+## A chair of `seat` a guest put down near `cell` can take: free and reaching
+## a belt; the chair on `cell` first. -1 if none.
+func _free_chair(seat: Dictionary, customer: Dictionary, cell: Vector2i) -> int:
+	if seat.get("kind") != "seat": return -1
+	var order: Array = Seats.chairs(seat).duplicate()
+	order.sort_custom(func(a, b): return a.cell == cell and b.cell != cell)
+	for chair in order:
+		if _chair_holder(seat.id, int(chair.index), customer.id).is_empty() and not _reached_belts(seat, int(chair.index)).is_empty():
+			return int(chair.index)
+	return -1
+
 func _try_reseat(customer: Dictionary) -> bool:
 	var best := {}
 	var best_route := {}
+	var best_chair := 0
 	var length := INF
+	var keep := {"seat_id": customer.seat_id, "chair": customer.chair}
 	for seat in _objects():
-		if seat.kind != "seat" or _seat_reserved(seat.id) or _facing_object(seat).get("kind") != "belt": continue
-		var route := _route_from_position(customer, _point(seat), seat.id)
+		var chair := _free_chair(seat, customer, Vector2i(-99, -99))
+		if chair < 0: continue
+		customer.seat_id = seat.id
+		customer.chair = chair
+		var route := _seat_route(customer, true)
+		customer.seat_id = keep.seat_id
+		customer.chair = keep.chair
 		if route.is_empty(): continue
 		var distance := 0.0
 		var previous := Vector2(float(customer.x), float(customer.y))
@@ -2432,12 +2746,14 @@ func _try_reseat(customer: Dictionary) -> bool:
 		if distance < length:
 			best = seat
 			best_route = route
+			best_chair = chair
 			length = distance
 	if best.is_empty(): return false
 	if best_route.path.is_empty():
-		_seat_customer(customer, best)
+		_seat_customer(customer, best, best_chair)
 	else:
 		customer.seat_id = best.id
+		customer.chair = best_chair
 		customer.phase = "walking"
 		customer.navigation_mode = "goal"
 		customer.navigation_retry_elapsed = 0.0
@@ -2546,7 +2862,8 @@ func _sweep_cash() -> Array:
 
 func _valid_cash(state: Dictionary, config: Dictionary) -> bool:
 	var occupied := {}
-	for object in state.objects: occupied[_point(object)] = true
+	for object in state.objects:
+		for cell in Seats.tiles(object): occupied[cell] = true
 	for pile in state.tips.cash:
 		var cell := Vector2i(int(pile.x), int(pile.y))
 		if occupied.has(cell) or not _inside(cell, config.floor): return false

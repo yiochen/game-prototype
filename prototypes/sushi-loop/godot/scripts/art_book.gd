@@ -14,6 +14,12 @@ const TIPS_DIRECTORY := "res://assets/tips/"
 ## #89 guest room walls, door, hatches and street, synced by tools/sync_room_kit.py.
 const ROOM_MANIFEST := "res://assets/room/manifest.json"
 const ROOM_DIRECTORY := "res://assets/room/"
+## #109 seat layers and the belt kit (body, animated deck, rails), synced by
+## tools/sync_seat_kit.py. Their kit.json says how the view composes them.
+const SEATS_MANIFEST := "res://assets/seats/manifest.json"
+const SEATS_DIRECTORY := "res://assets/seats/"
+const BELT_MANIFEST := "res://assets/belt/manifest.json"
+const BELT_DIRECTORY := "res://assets/belt/"
 const PICK_ALPHA := 0.1
 ## Android builds trim, downscale and repack every frame (tools/pack_runtime_sprites.gd)
 ## and describe the result here. Approved manifests stay byte-identical.
@@ -56,7 +62,7 @@ func reload() -> void:
 	_registrations.clear()
 	_clips.clear()
 	texture_scale = 1.0
-	for directory in [DIRECTORY, MEAL_DIRECTORY, FEEDBACK_DIRECTORY, TIPS_DIRECTORY, ROOM_DIRECTORY]:
+	for directory in [DIRECTORY, MEAL_DIRECTORY, FEEDBACK_DIRECTORY, TIPS_DIRECTORY, ROOM_DIRECTORY, SEATS_DIRECTORY, BELT_DIRECTORY]:
 		_load_pack(directory)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
 	if data is Dictionary:
@@ -72,11 +78,12 @@ func reload() -> void:
 		for identity in tips.get("objects", {}):
 			if not objects.has(identity): objects[identity] = tips.objects[identity].duplicate(true)
 	_merge_variants(TIPS_MANIFEST, TIPS_DIRECTORY)
-	var room: Variant = JSON.parse_string(FileAccess.get_file_as_string(ROOM_MANIFEST))
-	if room is Dictionary:
-		for identity in room.get("objects", {}):
-			if not objects.has(identity): objects[identity] = room.objects[identity].duplicate(true)
-	_merge_variants(ROOM_MANIFEST, ROOM_DIRECTORY)
+	for kit in [[ROOM_MANIFEST, ROOM_DIRECTORY], [SEATS_MANIFEST, SEATS_DIRECTORY], [BELT_MANIFEST, BELT_DIRECTORY]]:
+		var data_kit: Variant = JSON.parse_string(FileAccess.get_file_as_string(kit[0]))
+		if data_kit is Dictionary:
+			for identity in data_kit.get("objects", {}):
+				if not objects.has(identity): objects[identity] = data_kit.objects[identity].duplicate(true)
+		_merge_variants(kit[0], kit[1])
 
 func _merge_variants(path: String, directory: String) -> void:
 	var variants: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

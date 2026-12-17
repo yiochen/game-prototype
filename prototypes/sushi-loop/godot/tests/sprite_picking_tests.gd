@@ -97,7 +97,8 @@ func _raw_owner(world, point: Vector2) -> String:
 
 func _record(world, owner: String, art_id: String) -> Dictionary:
 	for record in world.sprite_hits():
-		if str(record.owner_id) == owner and str(record.art_id) == art_id: return record
+		# A seat draws as several kit layers (#109): match its identity prefix.
+		if str(record.owner_id) == owner and str(record.art_id).begins_with(art_id): return record
 	return {}
 
 func _point(world, owner: String, art_id := "", above := INF, app = null) -> Vector2:
@@ -207,7 +208,7 @@ func _test_painter_order_and_blockers(world) -> void:
 	var seat := {"id": "back-seat", "kind": "seat", "x": 3, "y": 5, "facing": "south"}
 	var barrel := {"id": "front-barrel", "kind": "decor", "art_id": "barrel-wood", "x": 3, "y": 6, "facing": "south"}
 	_fixture(world, [barrel, seat]) # Intentionally reverse state order.
-	var back := _record(world, "back-seat", "stool-wood")
+	var back := _record(world, "back-seat", "seat-stool-seat")
 	var front := _record(world, "front-barrel", "barrel-wood")
 	var opaque := _overlap(world, back, front, true)
 	var clear := _overlap(world, back, front, false)
@@ -217,7 +218,7 @@ func _test_painter_order_and_blockers(world) -> void:
 	probes.overlap_transparent = str(clear)
 	var visitor := {"id": "visitor", "art_id": "customer-rosa", "x": 3, "y": 5, "facing": "south", "phase": "waiting", "visual_phase": "seated-wait-empty", "render_offset_y": 0.0, "elapsed": 0.0, "preference_phase": "active", "preferred_recipe": "salmon_nigiri", "restless": false}
 	_fixture(world, [seat], [visitor])
-	back = _record(world, "back-seat", "stool-wood")
+	back = _record(world, "back-seat", "seat-stool-seat")
 	front = _record(world, "visitor", "customer-rosa")
 	opaque = _overlap(world, back, front, true)
 	_expect(opaque.is_finite() and world.object_at(opaque).get("id") == "visitor", "An opaque guest's body picks the guest (#90), not the stool hidden behind it")

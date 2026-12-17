@@ -838,8 +838,9 @@ func _input(event: InputEvent) -> void:
 					editor_ui.reject("invalid_position")
 			elif gesture_kind == "inventory":
 				if _floor_drop(local):
-					var coordinate := _cell_at(local)
-					var result := _editor_command({"type": "editor_place", "inventory_id": gesture_item.id, "x": coordinate.x, "y": coordinate.y})
+					# A seat lands centred on the finger, turned to the belt (#109).
+					var spot: Dictionary = session.best_placement(str(gesture_item.id), _cell_at(local))
+					var result := _editor_command({"type": "editor_place", "inventory_id": gesture_item.id, "x": spot.x, "y": spot.y, "facing": spot.facing})
 					if result.get("ok", false):
 						armed_item.clear()
 						editor_ui.active_item = ""
@@ -880,10 +881,22 @@ func _update_preview(at: Vector2) -> void:
 	# the real drop. A green ghost therefore includes the guest checks,
 	# rather than merely looking for an empty cell.
 	var probe = Session.new()
-	var candidate := {"type": "editor_move", "id": gesture_object, "x": coordinate.x, "y": coordinate.y} if not gesture_object.is_empty() else {"type": "editor_place", "inventory_id": gesture_item.id, "x": coordinate.x, "y": coordinate.y}
-	var valid: bool = _floor_drop(at) and probe.restore(session.save_data()) and probe.command(candidate).get("ok", false)
+	var candidate := {"type": "editor_move", "id": gesture_object, "x": coordinate.x, "y": coordinate.y}
 	var source: Dictionary = gesture_item if gesture_kind == "inventory" else _selected_object()
-	world.editor_preview = {"x": coordinate.x, "y": coordinate.y, "valid": valid, "source": source}
+	if gesture_object.is_empty():
+		var spot: Dictionary = session.best_placement(str(gesture_item.id), _cell_at(at))
+		candidate = {"type": "editor_place", "inventory_id": gesture_item.id, "x": spot.x, "y": spot.y, "facing": spot.facing}
+		coordinate = Vector2i(int(spot.x), int(spot.y))
+	var result: Dictionary = probe.command(candidate) if _floor_drop(at) and probe.restore(session.save_data()) else {}
+	var valid: bool = result.get("ok", false)
+	var facing := str(candidate.get("facing", source.get("facing", "south")))
+	world.editor_preview = {"x": coordinate.x, "y": coordinate.y, "valid": valid, "source": source, "facing": facing}
+	# A seat shows its reach and entrances where it would stand (#109).
+	if source.get("kind") == "seat":
+		var piece := {"kind": "seat", "inventory_id": str(source.id) if gesture_kind == "inventory" else str(source.get("inventory_id", "stool-plain")), "x": coordinate.x, "y": coordinate.y, "facing": facing}
+		var placed: Array = probe.snapshot().get("objects", []).filter(func(o): return o.id == str(result.get("id", ""))) if valid else []
+		world.editor_preview.seat = placed[0] if not placed.is_empty() else session.seat_preview(piece)
+		world.editor_preview.piece = piece
 	if gesture_lifted:
 		var ground := _world_position(at) - gesture_grab_offset * world.cell
 		var camera: Dictionary = session.snapshot().camera

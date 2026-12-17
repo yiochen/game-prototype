@@ -49,6 +49,18 @@ func card(id: String) -> Button:
 		if str(c.get_meta("entry").id) == id: return c
 	return null
 
+## Swipes the palette left with real touches until `good` is wholly on screen.
+func reveal(good: Button) -> void:
+	var width: float = app.get_viewport_rect().size.x
+	for i in 8:
+		if good == null or good.get_global_rect().end.x <= width - 8.0: return
+		var y := good.get_global_rect().get_center().y
+		var from := Vector2(width * 0.7, y)
+		await touch(from, true)
+		for step in range(1, 9): await move(from + Vector2(-width * 0.04 * step, 0))
+		await touch(from + Vector2(-width * 0.32, 0), false)
+		await live(3)
+
 ## A free floor cell where a crate may be placed, asked of a copy of the game.
 func free_cell() -> Vector2i:
 	for y in [6, 7, 5, 8, 4]:
@@ -87,8 +99,9 @@ func run() -> void:
 	app.session.advance(1.0)
 	check(float(snap().elapsed) > elapsed, "the room keeps running while the palette is out")
 	if snap().editor.layer != "layout": await tap(app.editor_ui.layers["layout"]); await live(3)
-	check(app.editor_ui.cards.size() == 5 and card("tip-jar") != null and card("belt-tile") == null, "the palette lists the five goods and no belt")
+	check(app.editor_ui.cards.size() == 8 and card("tip-jar") != null and card("booth") != null and card("belt-tile") == null, "the palette lists the eight goods, seats first, and no belt")
 	var crate := card("crate-wood")
+	await reveal(crate)
 	check(crate != null and not crate.disabled and crate.has_meta("price_chip"), "the crate carries a price chip")
 	# Buy on place.
 	var cell := free_cell()
