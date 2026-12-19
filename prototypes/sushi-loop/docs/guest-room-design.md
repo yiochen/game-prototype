@@ -47,11 +47,11 @@ Each guest takes a whole tile, as in the game. The user chose option B: seats ar
 
 A seat has to touch the belt somewhere.
 
-- **Parties** of 1, 2 or 4 need a seat their size. A party of four can sit only at a booth.
+- Every guest comes alone. Each chair, booths and glass rooms included, seats one guest.
 
 ### Traffic, appeal and coherence
 
-- Parties per minute = base + Appeal × perAppeal.
+- Guests per minute = base + Appeal × perAppeal.
 - **Appeal** is the room's total charm multiplied by **coherence**, the share of pieces in the room's main style.
   - The styles are Zen wood, Lantern night and Ocean.
   - A room all in one style gets ×1.4. A mix of three gets about ×0.87.
@@ -60,11 +60,10 @@ A seat has to touch the belt somewhere.
 - In the room grid, how far pieces can be upgraded is gated by **reputation** (guests served).
 - Selling refunds everything spent on a piece.
 
-### Capacity and queue
+### Seats are the limit
 
-- Room **capacity** is how many people may be inside at all. It is upgradable.
-- Once the room is full, parties queue at the door, up to a limit. They give up when their patience runs out.
-- The status line names the current limit: kitchen speed, capacity, seats, or guests.
+- There is no separate room capacity: the room holds as many guests as it has free chairs. To serve more guests at once, add seats.
+- Arrivals grow with appeal (above). A guest who arrives to a full room waits briefly at the door, then leaves.
 
 ### Keeping guests longer
 
