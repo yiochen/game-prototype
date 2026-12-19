@@ -3,11 +3,13 @@
 The kitchen's room, connectors and belt editing in the live view, for approval before Godot. Rules: `engine.js` (pure; tests `tests/kitchen-100.test.js`); tuning: `balance.js`.
 
 - **Room.** 7×7 on a plot, drawn like the #89 guest room (7 tiles plus a 0.42-tile wall strip each side, boardwalk street fading into night), with no guest door. Connectors come from the plot (`?plot=3/1` · `3/2` · `4/1` · `3/3`, or `?conn=W2in,N4in,E5in,S2out`): `layoutErrors` refuses two on one floor tile and an inlet straight across from an outlet.
-- **Belt.** Build opens the palette: **Belt** ($5 a tile) and **Erase** (refunds in full). With Belt, drag out of an inlet or along belt already laid; the belt flows the way it was drawn, and a stroke ends in an outlet. A stroke from bare floor, against the flow or into an inlet is refused with a tip.
+- **Belt: tap to build** (user, 2026-12-19; replaces drag to paint). Build makes one head **active**: tap an inlet or a belt tile (one not under a ghost); tap empty floor to clear it, or the active one again. The active head shows tinted **ghosts** forward, left and right of the way plates arrive (`ghostsOf`): cyan on floor lays a $5 tile and makes it active; amber on belt already there **joins** it (a merge or a junction) and ends the run; a cyan ring in an outlet's hatch **runs into the outlet**. With nothing active, each unconnected inlet shows the ghost of its first tile. There is no turn control: the ghost you tap sets the way.
+- **Passing vs connecting.** Belt on an inlet's or outlet's mouth tile is not connected to it. An outlet is joined only through its hatch ghost; an inlet with belt already on its mouth joins it through its (amber) ghost after tapping the inlet.
+- **Remove** (sheet) takes up the active tile, refunded in full, and the selection steps back to what fed it (`feederOf`), so repeated Remove walks the line back. **Reverse** (sheet) reverses the closed loop the active tile is on.
 - **Plates** move one tile per tick (0.45 s), one plate per tile. An inlet sends a plated ingredient every 2 ticks while its mouth is free.
 - **Junctions** (3 or 4 links) take turns between their ways out and prefer a free tile; a tile two plates want takes them in turn. Nothing looks at the plate. A packed loop still turns.
 - **Loose ends** (belt with no way out) show the red warning bubble; plates stack up against them.
-- **Taps** (palette out or not): an inlet opens "This inlet sends" (unlocked ingredients or Nothing); an outlet switches **Serving** ↔ **Clearing the line**; a closed loop reverses.
+- **Taps outside Build**: an inlet opens "This inlet sends" (unlocked ingredients or Nothing); an outlet switches **Serving** ↔ **Clearing the line**; a closed loop reverses.
 - Review bar: plot picker, Starter line (inlet → belt → outlet), Junctions/loop/loose end showcase, Empty room. `?fresh` resets, `?empty` starts with no belt.
 
 ## Art (new, for approval)

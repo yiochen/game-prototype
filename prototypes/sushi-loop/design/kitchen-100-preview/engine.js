@@ -145,6 +145,46 @@ export function erase(state, k) {
   return { ok: true, refund: B.beltPrice };
 }
 
+// ---------------------------------------------------------------- ghosts
+// What the player can lay next from the active head: one ghost per way the belt can go.
+// From an inlet: its mouth tile. From a tile: forward, left and right of the way plates
+// arrive (every free side for belt nothing feeds). A ghost on floor lays a new tile
+// ('build'); on belt it joins the two ('joint'); in an outlet's hatch it connects the
+// belt to the outlet ('outlet'). Belt passing an inlet or outlet is not connected to it
+// until one of these is tapped.
+export function ghostsOf(state, head) {
+  if (head == null) return [];
+  if (typeof head === 'object') {
+    if (head.kind !== 'in') return [];
+    const m = mouthOf(head), b = belt(state, m.tile);
+    if (b && linksOf(b).includes(m.side)) return [];
+    return [{ to: m.tile, side: m.side, kind: b ? 'joint' : 'build' }];
+  }
+  const b = belt(state, head);
+  if (!b) return [];
+  const out = [];
+  for (const s of SIDES) {
+    if (b.ins.includes(s) || b.outs.includes(s)) continue;
+    if (toWall(head, s)) {
+      const c = connectorAt(state, head, s);
+      if (c && c.kind === 'out') out.push({ to: c, side: s, kind: 'outlet' });
+      continue;
+    }
+    const n = step(head, s);
+    out.push({ to: n, side: s, kind: belt(state, n) ? 'joint' : 'build' });
+  }
+  return out;
+}
+// The head before a tile: the belt or inlet that feeds it, if one does. Removing the
+// active tile hands the selection back to it.
+export function feederOf(state, k) {
+  const b = belt(state, k);
+  if (!b || !b.ins.length) return null;
+  const s = b.ins[0];
+  if (toWall(k, s)) return connectorAt(state, k, s) || null;
+  return belt(state, step(k, s)) ? step(k, s) : null;
+}
+
 // ---------------------------------------------------------------- reading the belt
 // A link to a side counts as a connector link when that side is a wall with a connector.
 const toWall = (k, s) => { const [x, y] = xy(step(k, s)); return !inside(x, y); };

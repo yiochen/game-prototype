@@ -29,7 +29,8 @@ const money = (n) => n.toLocaleString('en-US');
 
 // ---------------------------------------------------------------- room geometry (as #89)
 const N = E.N, WALL = 0.42, STREET = 2.5, NIGHT = '#151b3c';
-const canvas = $('#view'), ctx = canvas.getContext('2d');
+const canvas = $('#view');
+let ctx = canvas.getContext('2d');
 const scale = devicePixelRatio || 1;
 canvas.width = 390 * scale; canvas.height = 844 * scale;
 const cell = 390 / (N + 2 * WALL);
@@ -58,7 +59,7 @@ function load() {
 }
 S = load();
 const save = () => localStorage.setItem(SAVE(), JSON.stringify(S));
-let open = false, tool = 'belt', shownCash = S.cash, pickerFor = null;
+let open = false, active = null, shownCash = S.cash, pickerFor = null;
 let tickAt = performance.now(), acc = 0, departing = [];   // plates going into an outlet this tick
 const pointers = {};                                        // junction tile -> drawn pointer angle
 
@@ -69,8 +70,8 @@ const NAME = { N: 'north', E: 'east', S: 'south', W: 'west' };
 const CORNER = { 'south:east': ['belt-corner-n-e', 'S'], 'east:north': ['belt-corner-n-e', 'E'], 'north:west': ['belt-corner-n-e', 'N'], 'west:south': ['belt-corner-n-e', 'W'],
   'west:north': ['belt-corner-e-n', 'S'], 'south:west': ['belt-corner-e-n', 'E'], 'east:south': ['belt-corner-e-n', 'N'], 'north:east': ['belt-corner-e-n', 'W'] };
 // A tile's drawing: a kit shape and direction, or a junction; `still` when the belt has no flow.
-function shapeOf(k) {
-  const b = S.belts[k], links = E.linksOf(b);
+function shapeOf(k, st = S) {
+  const b = st.belts[k], links = E.linksOf(b);
   if (links.length >= 3) return { junction: 'junction-' + E.SIDES.filter((s) => links.includes(s)).join('') };
   let travelIn, travelOut, still = false;
   if (b.ins.length === 1 && b.outs.length === 1) { travelIn = E.OPP[b.ins[0]]; travelOut = b.outs[0]; }
@@ -85,12 +86,12 @@ function shapeOf(k) {
 }
 const S2 = cell / 256;                                    // belt kit pixels per tile
 const [RX, RY] = beltInfo.root, [FW, FH] = beltInfo.frameSize;
-function beltTile(k, at, t) {
-  const sh = shapeOf(k);
+function beltTile(k, at, t, st = S) {
+  const sh = shapeOf(k, st);
   if (sh.junction) {
     const im = img(BELT_ART[sh.junction]);
     if (ready(im)) ctx.drawImage(im, at.x - RX * S2, at.y - RY * S2, FW * S2, FH * S2);
-    turntable(k, at);
+    if (st === S) turntable(k, at);
     return;
   }
   const e = beltInfo.shapes[sh.id][sh.dir];
@@ -170,6 +171,12 @@ function frame(now) {
 
   const items = [], loose = new Set(E.looseEnds(S));
   for (const k of Object.keys(S.belts)) { const [x, y] = E.xy(k); items.push({ y, order: 0, draw: () => beltTile(k, base(x, y), t) }); }
+  if (typeof active === 'string' && !S.belts[active]) active = null;
+  if (typeof active === 'string') { const [x, y] = E.xy(active); items.push({ y, order: 1, draw: () => selected(base(x, y), t) }); }
+  for (const g of currentGhosts()) {
+    if (g.kind === 'outlet') { const c = g.to; items.push({ y: c.wall === 'N' ? -1 : c.wall === 'S' ? N : c.at, order: 4.6, draw: () => ring(hatchAt(c.wall, c.at), TINT.outlet, t) }); continue; }
+    items.push({ y: E.xy(g.to)[1], order: 1.5, draw: () => ghost(g, t) });
+  }
   for (const [k, p] of Object.entries(S.plates)) {
     const at = platePoint(k, p, eased), row = (at.y - origin.y) / cell - 0.5;
     const grow = p.born === S.tick ? Math.min(1, q * 1.6) : 1;
@@ -193,7 +200,7 @@ function frame(now) {
     items.push({ y, order: 4.5, draw: () => {
       kit(`hatch-${kind}-${FACE[c.wall]}`, at);
       if (c.kind === 'in' && c.item) plateAt(c.item, { x: at.x, y: at.y + DECK - 0.24 * cell }, 1);
-      if (pickerFor === c) ring(at);
+      if (pickerFor === c || active === c) ring(at);
     } });
   }
   items.sort((a, b) => a.y - b.y || a.order - b.order);
@@ -201,21 +208,48 @@ function frame(now) {
 
   // Loose ends: a red warning bubble over the tile, bobbing.
   for (const k of loose) {
+    if (open && k === active) continue;            // the active end is being built on
     const b = base(...E.xy(k)), bob = Math.sin(t * 3 + b.x) * 2;
     const w = img(ALERT), g = img(WARN);
     if (ready(w)) ctx.drawImage(w, b.x - 15, b.y - 1.25 * cell + bob - 16, 30, 32);
     if (ready(g)) ctx.drawImage(g, b.x - 9, b.y - 1.25 * cell + bob - 12, 18, 18);
   }
-  if (stroke && stroke.trail.length) {
-    ctx.save(); ctx.strokeStyle = tool === 'erase' ? 'rgba(255,95,72,.8)' : 'rgba(111,224,140,.85)'; ctx.lineWidth = 3; ctx.setLineDash([5, 4]);
-    for (const k of stroke.trail) { const b = base(...E.xy(k)); ctx.strokeRect(b.x - cell / 2 + 3, b.y - cell / 2 + 3, cell - 6, cell - 6); }
-    ctx.restore();
-  }
 }
-function ring(at) {
-  ctx.save(); ctx.strokeStyle = '#6fe0ff'; ctx.lineWidth = 3; ctx.shadowColor = '#6fe0ff'; ctx.shadowBlur = 8;
+function ring(at, color = '#6fe0ff', t = null) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.shadowColor = color; ctx.shadowBlur = 8;
+  if (t != null) ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 4);
   ctx.beginPath(); ctx.ellipse(at.x, at.y - 0.25 * cell, 0.55 * cell, 0.42 * cell, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
 }
+// ---------------------------------------------------------------- ghosts
+// Build mode: the active head (a tile or an inlet) shows tinted ghosts of what it can lay
+// next. With nothing active, every unconnected inlet shows the ghost of its first tile.
+const TINT = { build: '#6fe0ff', joint: '#ffc24a', outlet: '#6fe0ff' };
+function currentGhosts() {
+  if (!open) return [];
+  if (active != null) return E.ghostsOf(S, active).map((g) => ({ ...g, head: active }));
+  return S.connectors.filter((c) => c.kind === 'in').flatMap((c) => E.ghostsOf(S, c).filter((g) => g.kind === 'build').map((g) => ({ ...g, head: c })));
+}
+const gcv = document.createElement('canvas'); gcv.width = 390 * scale; gcv.height = 844 * scale;
+const gctx = gcv.getContext('2d');
+// The tile as it would be after the tap, tinted: a new tile, or the joint on belt already there.
+function ghost(g, t) {
+  const H = { ...S, belts: structuredClone(S.belts), cash: Infinity };
+  if (!E.draw(H, g.head, g.to).ok) return;
+  const at = base(...E.xy(g.to)), keep = ctx;
+  gctx.setTransform(scale, 0, 0, scale, 0, 0); gctx.clearRect(0, 0, 390, 844);
+  ctx = gctx; beltTile(g.to, at, 0, H); ctx = keep;
+  gctx.globalCompositeOperation = 'source-atop'; gctx.globalAlpha = 0.6; gctx.fillStyle = TINT[g.kind]; gctx.fillRect(0, 0, 390, 844);
+  gctx.globalCompositeOperation = 'source-over'; gctx.globalAlpha = 1;
+  ctx.save(); ctx.globalAlpha = 0.62 + 0.18 * Math.sin(t * 4); ctx.drawImage(gcv, 0, 0, 390, 844); ctx.restore();
+}
+// The active tile: a cyan outline round its deck.
+function selected(at, t) {
+  const top = at.y - DECK * 0.62;
+  ctx.save(); ctx.strokeStyle = '#6fe0ff'; ctx.lineWidth = 3; ctx.shadowColor = '#6fe0ff'; ctx.shadowBlur = 10;
+  ctx.globalAlpha = 0.8 + 0.2 * Math.sin(t * 4);
+  ctx.beginPath(); ctx.roundRect(at.x - cell * 0.47, top - cell * 0.47, cell * 0.94, cell * 0.94, 7); ctx.stroke(); ctx.restore();
+}
+
 function step() {
   const events = E.tick(S);
   departing = events.map((ev) => ({ ...ev, side: S.connectors[ev.connector].wall }));
@@ -243,80 +277,52 @@ function tileAtPoint(p) {
   const x = Math.floor((p.x - origin.x) / cell), y = Math.floor((p.y - origin.y) / cell);
   return E.inside(x, y) ? E.key(x, y) : null;
 }
-const targetAt = (p) => connectorAtPoint(p) || tileAtPoint(p);
-let stroke = null;
-canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
-  const p = toView(e), at = targetAt(p);
-  closePicker();
-  stroke = { start: p, at, last: null, moved: false, trail: [], dead: false };
-  if (open && tool === 'erase' && typeof at === 'string') eraseAt(at);
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!stroke) return;
-  const p = toView(e);
-  if (!stroke.moved && Math.hypot(p.x - stroke.start.x, p.y - stroke.start.y) > 8) {
-    stroke.moved = true;
-    if (open && tool === 'belt') {
-      const ok = stroke.at && E.canStartAt(S, stroke.at);
-      if (!ok || !ok.ok) { stroke.dead = true; callout(ok ? ok.why : 'Start at an inlet or on belt you have laid.', stroke.start); }
-      else stroke.last = stroke.at;
-    }
-  }
-  if (!stroke.moved || !open || stroke.dead) return;
-  const at = targetAt(p);
-  if (tool === 'erase') { if (typeof at === 'string') eraseAt(at); return; }
-  extend(at);
-});
-canvas.addEventListener('pointerup', (e) => {
-  const s = stroke; stroke = null;
-  if (!s) return;
-  if (!s.moved) tap(s.at, s.start);
-  if (s.laid) { save(); roll(); }
-});
-canvas.addEventListener('pointercancel', () => { stroke = null; });
-// A stroke steps tile by tile towards the finger, drawing as it goes.
-function extend(target) {
-  if (!target) return;
-  let guard = 0;
-  while (stroke.last !== target && guard++ < 20) {
-    const from = stroke.last, next = nextStep(from, target);
-    if (!next) return;
-    const r = E.draw(S, from, next);
-    if (!r.ok) { stroke.dead = true; callout(r.why, pointFor(next)); return; }
-    if (r.laid) { stroke.laid = true; rise(pointFor(next), -B.beltPrice); }
-    if (typeof next === 'string') stroke.trail.push(next);
-    stroke.last = next;
-    if (typeof next === 'object') { stroke.dead = true; return; }   // a stroke ends in an outlet
-  }
-}
-function nextStep(from, target) {
-  if (typeof from === 'object') return E.mouthOf(from).tile;              // out of an inlet into its mouth
-  if (typeof target === 'object') {
-    const m = E.mouthOf(target).tile;
-    if (m === from) return target;
-    target = m;
-  }
-  const [fx, fy] = E.xy(from), [tx, ty] = E.xy(target), dx = tx - fx, dy = ty - fy;
-  if (!dx && !dy) return null;
-  return Math.abs(dx) >= Math.abs(dy) ? E.key(fx + Math.sign(dx), fy) : E.key(fx, fy + Math.sign(dy));
-}
+let press = null;
+canvas.addEventListener('pointerdown', (e) => { press = toView(e); });
+canvas.addEventListener('pointerup', (e) => { const p = toView(e); if (press && Math.hypot(p.x - press.x, p.y - press.y) < 14) tap(p); press = null; });
+canvas.addEventListener('pointercancel', () => { press = null; });
 const pointFor = (t) => typeof t === 'object' ? hatchAt(t.wall, t.at) : base(...E.xy(t));
-function eraseAt(k) {
-  if (!S.belts[k] || stroke.trail.includes(k)) return;
-  const r = E.erase(S, k);
-  if (r.ok) { stroke.trail.push(k); stroke.laid = true; rise(base(...E.xy(k)), r.refund); delete pointers[k]; }
-}
-function tap(at, p) {
-  if (!at) return;
-  if (typeof at === 'object') {
-    if (at.kind === 'in') return openPicker(at);
-    const r = E.toggleOutlet(S, at.id); save();
-    const h = hatchAt(at.wall, at.at);
-    return callout(r.mode === 'serve' ? 'Serving' : 'Clearing the line', { x: h.x, y: h.y - 0.8 * cell }, r.mode !== 'serve');
+function select(head) { active = head; render(); }
+function tap(p) {
+  closePicker();
+  const hatch = connectorAtPoint(p), k = tileAtPoint(p);
+  if (open) {
+    // A ghost first: it covers whatever is under it.
+    const g = currentGhosts().find((x) => (x.kind === 'outlet' ? x.to === hatch : x.to === k));
+    if (g) return lay1(g);
+    if (hatch) {
+      if (hatch.kind === 'in') return select(active === hatch ? null : hatch);
+      return toggle(hatch);
+    }
+    if (k && S.belts[k]) return select(active === k ? null : k);
+    return select(null);
   }
-  if (!S.belts[at]) return;
-  if (E.loopAt(S, at)) { E.reverseLoop(S, at); save(); return callout('Loop reversed', { x: p.x, y: p.y - 20 }, false); }
+  if (hatch) return hatch.kind === 'in' ? openPicker(hatch) : toggle(hatch);
+  if (k && S.belts[k] && E.loopAt(S, k)) { E.reverseLoop(S, k); save(); return callout('Loop reversed', { x: p.x, y: p.y - 20 }, false); }
+}
+function lay1(g) {
+  const r = E.draw(S, g.head, g.to);
+  if (!r.ok) return callout(r.why, pointFor(g.to));
+  if (r.laid) { rise(pointFor(g.to), -B.beltPrice); roll(); }
+  if (g.kind === 'build') select(g.to);
+  else { select(null); callout(g.kind === 'joint' ? 'Joined' : 'Runs into the outlet', pointFor(g.to), false); }
+  save();
+}
+function toggle(c) {
+  const r = E.toggleOutlet(S, c.id); save();
+  const h = hatchAt(c.wall, c.at);
+  callout(r.mode === 'serve' ? 'Serving' : 'Clearing the line', { x: h.x, y: h.y - 0.8 * cell }, r.mode !== 'serve');
+}
+function removeActive() {
+  if (typeof active !== 'string') return;
+  const back = E.feederOf(S, active), at = pointFor(active), r = E.erase(S, active);
+  if (!r.ok) return;
+  delete pointers[active]; rise(at, r.refund); roll(); save();
+  select(back);
+}
+function reverseActive() {
+  if (typeof active !== 'string' || !E.loopAt(S, active)) return;
+  E.reverseLoop(S, active); save(); callout('Loop reversed', pointFor(active), false); render();
 }
 
 // ---------------------------------------------------------------- inlet picker
@@ -344,34 +350,24 @@ $('#pickerRow').addEventListener('click', (e) => {
 
 // ---------------------------------------------------------------- palette and HUD
 const band = $('#band');
-function beltThumb() {
-  const c = document.createElement('canvas'); c.width = 140; c.height = 140;
-  const g = c.getContext('2d'), e = beltInfo.shapes['belt-straight-e'].S, s = 0.36;
-  for (const f of [e.body, e.deck.image, ...Object.values(e.lips)]) {
-    const im = img(BELT_ART[f.slice(0, -4)]); if (!ready(im)) return null;
-    if (f === e.deck.image) { const [w, h] = e.deck.size; g.drawImage(im, 0, 0, w, h, 70 + (e.deck.at[0] - RX) * s, 105 + (e.deck.at[1] - RY) * s, w * s, h * s); }
-    else g.drawImage(im, 70 - RX * s, 105 - RY * s, FW * s, FH * s);
-  }
-  return c.toDataURL();
-}
-let thumbUrl = null;
+// The build sheet acts on the active tile: take it up (refunded; the selection steps back
+// to what fed it), or reverse the closed loop it is on.
 function renderBand() {
-  thumbUrl ||= beltThumb();
+  const tile = typeof active === 'string' ? active : null, loop = tile && E.loopAt(S, tile);
   const tools = [
-    { id: 'belt', name: 'Belt', face: thumbUrl ? `style="background-image:url(${thumbUrl})"` : '', chip: `<span class="ui-chip"><img src="${CASH}" alt="">${B.beltPrice}/tile</span>`, label: `Belt, $${B.beltPrice} a tile. Drag out of an inlet or along your belt` },
-    { id: 'erase', name: 'Erase', inner: '<span class="ui-glyph g-trash"></span>', chip: '<span class="ui-chip ok">Refunds</span>', label: 'Erase: drag over belt to take it up, refunded in full' },
+    { id: 'remove', name: 'Remove', inner: '<span class="ui-glyph g-trash"></span>', chip: '<span class="ui-chip ok">Refunds</span>', on: !!tile, label: 'Remove the selected belt tile, refunded in full' },
+    { id: 'reverse', name: 'Reverse', inner: '<span class="rev">⟲</span>', chip: '<span class="ui-chip">Loop</span>', on: !!loop, label: 'Reverse the closed loop the selected tile is on' },
   ];
-  band.innerHTML = tools.map((x) => `<button class="good" data-tool="${x.id}" aria-pressed="${tool === x.id}" aria-label="${x.label}"><span class="thumb" ${x.face || ''}>${x.inner || ''}</span><span class="name">${x.name}</span>${x.chip}</button>`).join('');
-  if (!thumbUrl) setTimeout(renderBand, 200);
+  band.innerHTML = tools.map((x) => `<button class="good" data-tool="${x.id}" ${x.on ? '' : 'disabled'} aria-label="${x.label}"><span class="thumb">${x.inner}</span><span class="name">${x.name}</span>${x.chip}</button>`).join('');
 }
-band.addEventListener('click', (e) => { const b = e.target.closest('.good'); if (!b) return; tool = b.dataset.tool; render(); });
+band.addEventListener('click', (e) => { const b = e.target.closest('.good'); if (!b || b.disabled) return; if (b.dataset.tool === 'remove') removeActive(); else reverseActive(); });
 function render() {
   $('#palette').hidden = !open;
-  $('#buildLabel').textContent = open ? 'Hide' : 'Build';
+  $('#buildLabel').textContent = open ? 'Done' : 'Build';
   $('#build').setAttribute('aria-expanded', open);
   const ins = $('#instruction');
   ins.hidden = !open;
-  ins.textContent = tool === 'belt' ? 'drag out of an inlet or your belt' : 'drag over belt to take it up';
+  ins.textContent = active == null ? 'tap an inlet or your belt' : `tap a ghost to lay belt · $${B.beltPrice}`;
   renderBand();
 }
 function roll() {
@@ -399,16 +395,16 @@ function callout(text, at, warn = true) {
   setTimeout(() => el.remove(), 2000);
 }
 $('#cashIcon').src = CASH;
-$('#build').addEventListener('click', () => { open = !open; closePicker(); render(); });
+$('#build').addEventListener('click', () => { open = !open; active = null; closePicker(); render(); });
 $('#pier').addEventListener('click', (e) => { const r = e.currentTarget; callout('The pier is not in this preview', { x: r.offsetLeft + r.offsetWidth / 2 + 40, y: r.offsetTop + 104 }, false); });
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pickerFor) closePicker(); else { open = false; render(); } } });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pickerFor) closePicker(); else if (active != null) select(null); else { open = false; render(); } } });
 
 // ---------------------------------------------------------------- review bar
 const layoutSel = $('#layout');
 layoutSel.innerHTML = Object.keys(B.layouts).map((k) => `<option value="${k}">${k.replace('/', ' in · ')} out — ${B.layouts[k]}</option>`).join('');
 layoutSel.value = layoutName;
-layoutSel.addEventListener('change', () => { params.delete('conn'); layoutName = layoutSel.value; params.set('plot', layoutName); history.replaceState(null, '', '?' + params); S = load(); shownCash = S.cash; $('#cash').textContent = money(S.cash); departing = []; });
-const reset = () => { S = fresh(); shownCash = S.cash; $('#cash').textContent = money(S.cash); departing = []; for (const k in pointers) delete pointers[k]; };
+layoutSel.addEventListener('change', () => { params.delete('conn'); layoutName = layoutSel.value; params.set('plot', layoutName); history.replaceState(null, '', '?' + params); S = load(); active = null; render(); shownCash = S.cash; $('#cash').textContent = money(S.cash); departing = []; });
+const reset = () => { S = fresh(); shownCash = S.cash; $('#cash').textContent = money(S.cash); departing = []; active = null; for (const k in pointers) delete pointers[k]; render(); };
 // Shortest belt from a tile to a tile, over free floor.
 function route(from, to, avoid = new Set()) {
   const prev = new Map([[from, null]]), todo = [from];
@@ -447,7 +443,7 @@ $('#starter').addEventListener('click', starter);
 $('#showcase').addEventListener('click', showcase);
 $('#clearRoom').addEventListener('click', () => { reset(); save(); });
 $('#rich').addEventListener('click', () => { S.cash = Math.max(S.cash, 600); roll(); save(); });
-window.kitchen = { state: () => S, E, starter, showcase, tap, extend: (from, ...pts) => lay(from, ...pts) };
+window.kitchen = { state: () => S, E, starter, showcase, tap, ghosts: currentGhosts, at: (k) => pointFor(k), active: () => active, build: (v = true) => { open = v; active = null; render(); }, extend: (from, ...pts) => lay(from, ...pts) };
 
 function fit() {
   const small = innerWidth < 500, k = small ? Math.min(innerWidth / 390, innerHeight / 844) : 1;

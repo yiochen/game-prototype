@@ -157,3 +157,39 @@ test('inlets choose an ingredient or nothing; outlets switch between serving and
   ticks(s, 12);
   assert.equal(Object.keys(s.plates).length, 0, 'the line empties out');
 });
+
+test('ghosts: forward, left and right of the active tile; a joint on belt; an outlet only when connected', () => {
+  const s = E.createKitchen('W1in,S3out');
+  const inlet = conn(s, 'W1in'), outlet = conn(s, 'S3out');
+  const kinds = (head) => Object.fromEntries(E.ghostsOf(s, head).map((g) => [g.side, g.kind]));
+  assert.deepEqual(E.ghostsOf(s, inlet), [{ to: K(0, 1), side: 'W', kind: 'build' }], 'an inlet lays its mouth tile');
+  stroke(s, inlet, K(0, 1), K(1, 1));
+  assert.deepEqual(E.ghostsOf(s, inlet), [], 'a connected inlet has no ghost');
+  assert.deepEqual(kinds(K(1, 1)), { N: 'build', E: 'build', S: 'build' }, 'never back the way plates came');
+  stroke(s, K(1, 1), K(1, 2), K(2, 2), K(2, 1));
+  assert.deepEqual(kinds(K(2, 1)), { N: 'build', E: 'build', W: 'joint' }, 'belt beside is a joint');
+  ok(E.draw(s, K(2, 1), K(1, 1)));
+  assert.equal(E.isJunction(s, K(1, 1)), true, 'a joint makes a merge');
+  // Passing an outlet's mouth does not connect to it; the outlet ghost does.
+  const t = E.createKitchen('W1in,S3out');
+  stroke(t, conn(t, 'W1in'), K(0, 1), K(1, 1), K(1, 2), K(1, 3), K(1, 4), K(1, 5), K(1, 6), K(2, 6), K(3, 6), K(4, 6));
+  assert.deepEqual(E.exitsOf(t, K(3, 6)).map((e) => e.tile), [K(4, 6)], 'belt passing the outlet goes on by');
+  const g = E.ghostsOf(t, K(3, 6)).find((x) => x.kind === 'outlet');
+  assert.equal(g.to, conn(t, 'S3out'));
+  ok(E.draw(t, K(3, 6), g.to));
+  assert.equal(E.exitsOf(t, K(3, 6)).length, 2, 'now it also runs into the outlet');
+  // An inlet whose mouth already has belt passing it: the ghost joins it.
+  const u = E.createKitchen('W1in,N0in,S3out');
+  stroke(u, conn(u, 'N0in'), K(0, 0), K(0, 1), K(0, 2));
+  assert.deepEqual(E.ghostsOf(u, conn(u, 'W1in')), [{ to: K(0, 1), side: 'W', kind: 'joint' }]);
+});
+
+test('removing the active tile hands the selection back to what fed it', () => {
+  const s = E.createKitchen('W1in,S3out');
+  const inlet = conn(s, 'W1in');
+  stroke(s, inlet, K(0, 1), K(1, 1));
+  assert.equal(E.feederOf(s, K(1, 1)), K(0, 1));
+  assert.equal(E.feederOf(s, K(0, 1)), inlet);
+  ok(E.erase(s, K(1, 1)));
+  assert.equal(E.ghostsOf(s, K(0, 1)).length, 3, 'the end is free to build again');
+});
