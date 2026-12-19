@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151b3c">
+<title>Sushi Loop · #100 Kitchen preview</title>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/kitchen-100-preview-CF_qpmDn.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/manifest-NI-2b9a4.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/belt-BF-g6cL-.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/kitchen-100-preview-CklS3xw2.css">
+  <link rel="stylesheet" crossorigin href="../../../../assets/ui-kit-CQ7lRhMN.css">
+</head>
+<body>
+<div class="review-bar" role="toolbar" aria-label="Review options">
+  <b>#100 Kitchen</b>
+  <label>Plot <select id="layout"></select></label>
+  <button type="button" id="starter">Starter line</button>
+  <button type="button" id="showcase">Junctions, loop, loose end</button>
+  <button type="button" id="clearRoom">Empty room</button>
+  <button type="button" id="rich">Cash $600</button>
+  <span class="hint">Build opens the palette. With Belt, drag out of a blue inlet or along belt you have laid; end in a green outlet. Tap an inlet to choose its ingredient, an outlet to switch serving / clearing, a closed loop to reverse it.</span>
+</div>
+<main class="stage">
+  <div class="phone ui" id="phone">
+    <canvas id="view" width="390" height="844" aria-label="Kitchen"></canvas>
+    <div class="hud" id="hud">
+      <button class="ui-hud" id="pier" aria-label="Back to the pier"><span class="ui-glyph g-back"></span>Pier</button>
+      <div class="ui-hud cash" role="status" aria-live="polite"><img id="cashIcon" alt=""><span id="cash">0</span></div>
+      <button class="ui-hud" id="build" aria-controls="palette" aria-expanded="false"><span class="ui-glyph g-edit"></span><span id="buildLabel">Build</span></button>
+    </div>
+    <p class="instruction" id="instruction" hidden></p>
+    <section class="ui-panel picker" id="picker" role="dialog" aria-label="Inlet ingredient" hidden>
+      <div class="picker-title">This inlet sends</div>
+      <div class="picker-row" id="pickerRow"></div>
+    </section>
+    <section class="ui-sheet palette" id="palette" aria-label="Build palette" hidden>
+      <div class="tabs" role="tablist">
+        <button class="ui-btn maple selected" role="tab" aria-selected="true"><span class="ui-glyph g-layout"></span>Line</button>
+      </div>
+      <div class="ui-catalog band" id="band"></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

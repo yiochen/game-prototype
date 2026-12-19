@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151b3c">
+<title>Sushi Loop · #109 Seats preview</title>
+  <script type="module" crossorigin src="../../../../assets/sushi-loop/design/seats-109-preview-DCrPQZ5Y.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/manifest-NI-2b9a4.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/kit-CqYuGirz.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/belt-BF-g6cL-.js">
+  <link rel="modulepreload" crossorigin href="../../../../assets/manifest-CDacqaCt.js">
+  <link rel="stylesheet" crossorigin href="../../../../assets/seats-109-preview-cYhW_0_l.css">
+  <link rel="stylesheet" crossorigin href="../../../../assets/ui-kit-CQ7lRhMN.css">
+</head>
+<body>
+<div class="review-bar" role="toolbar" aria-label="Review options">
+  <b>#109 Seats</b>
+  <button type="button" id="solo">Party of 1</button>
+  <button type="button" id="pair">Party of 2</button>
+  <button type="button" id="rich">Cash $2,000</button>
+  <button type="button" id="reset">Reset room</button>
+  <label class="toggle"><input type="checkbox" id="always"> Show reach on every seat</label>
+  <span class="hint">Build opens the palette: drag a seat up into the room. While you drag or select a seat, cyan marks the belt it reaches and arrows mark where guests get in. A placed seat opens the belt's rail where it reaches.</span>
+</div>
+<main class="stage">
+  <div class="phone ui" id="phone">
+    <canvas id="view" width="390" height="844" aria-label="Guest room"></canvas>
+    <div class="hud" id="hud">
+      <button class="ui-hud" id="pier" aria-label="Back to the pier"><span class="ui-glyph g-back"></span>Pier</button>
+      <div class="ui-hud cash" role="status" aria-live="polite"><img id="cashIcon" alt=""><span id="cash">0</span></div>
+      <button class="ui-hud" id="build" aria-controls="palette" aria-expanded="false"><span class="ui-glyph g-edit"></span><span id="buildLabel">Build</span></button>
+    </div>
+    <div class="actions" id="actions" hidden>
+      <button class="ui-btn secondary" id="turn">Turn</button>
+      <button class="ui-btn maple" id="sell">Sell&nbsp;<img alt="">0</button>
+    </div>
+    <section class="ui-sheet palette" id="palette" aria-label="Build palette" hidden>
+      <div class="tabs" role="tablist">
+        <button class="ui-btn maple selected" role="tab" aria-selected="true"><span class="ui-glyph g-layout"></span>Layout</button>
+      </div>
+      <div class="ui-catalog band" id="band"></div>
+    </section>
+    <img class="lift" id="lift" alt="" hidden>
+    <div class="ghost-tag" id="ghostTag" hidden></div>
+  </div>
+</main>
+</body>
+</html>
