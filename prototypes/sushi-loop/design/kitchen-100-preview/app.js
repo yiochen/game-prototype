@@ -91,7 +91,6 @@ function beltTile(k, at, t, st = S) {
   if (sh.junction) {
     const im = img(BELT_ART[sh.junction]);
     if (ready(im)) ctx.drawImage(im, at.x - RX * S2, at.y - RY * S2, FW * S2, FH * S2);
-    if (st === S) turntable(k, at);
     return;
   }
   const e = beltInfo.shapes[sh.id][sh.dir];
@@ -207,8 +206,8 @@ function frame(now) {
     const kind = c.kind === 'in' ? 'in' : c.mode === 'serve' ? 'out' : 'clear';
     items.push({ y, order: 4.5, draw: () => {
       kit(`hatch-${kind}-${FACE[c.wall]}`, at);
-      carets(c, at, t);
       if (c.kind === 'in' && c.item) plateAt(c.item, { x: at.x, y: at.y + DECK - 0.24 * cell }, 1);
+      carets(c, `hatch-${kind}-${FACE[c.wall]}`, at, t);
       if (pickerFor === c || active === c) ring(at);
     } });
   }
@@ -270,20 +269,45 @@ function beckon(at, t) {
   ctx.beginPath(); ctx.ellipse(at.x, cy, 0.55 * cell * k, 0.42 * cell * k, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
 }
-// Carets drift across a hatch the way plates go: out into the room from an inlet, into the wall at an outlet.
+// The glass on a hatch's top, found once per sprite from its pixels (the bright, saturated
+// panel), as a box relative to the hatch's root on screen.
+const glassBoxes = {};
+function glassOf(id) {
+  if (id in glassBoxes) return glassBoxes[id];
+  const im = img(KIT[id]); if (!ready(im)) return null;
+  const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const i = (y * c.width + x) * 4, r = d[i], gg = d[i + 1], bb = d[i + 2], a = d[i + 3];
+    const hi = Math.max(r, gg, bb), lo = Math.min(r, gg, bb);
+    if (a > 200 && hi > 150 && hi - lo > 80) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  }
+  // Image pixels to kit frame pixels (the PNG may be stored at another size), then to screen.
+  const piece = kitInfo.pieces[id.replace(/-[NESW]$/, '')], k = cell / kitInfo.cellSize, [rx, ry] = piece.root;
+  const sx = piece.frameSize[0] / c.width, sy = piece.frameSize[1] / c.height;
+  return (glassBoxes[id] = x1 < 0 ? null : { x0: (x0 * sx - rx) * k, y0: (y0 * sy - ry) * k, x1: ((x1 + 1) * sx - rx) * k, y1: ((y1 + 1) * sy - ry) * k });
+}
+// Carets drift across a hatch's top glass the way plates go: out into the room from an
+// inlet, into the wall at an outlet. Clipped to the glass.
 const SCREEN = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
-function carets(c, at, t) {
+function carets(c, id, at, t) {
+  const box = glassOf(id); if (!box) return;
   const into = FACE[c.wall], dir = c.kind === 'in' ? into : E.OPP[into];
-  const [dx, dy] = SCREEN[dir], cx = at.x, cy = at.y - 0.3 * cell, span = 0.34 * cell, w = 0.11 * cell;
-  ctx.save(); ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  for (let i = 0; i < 3; i++) {
-    const f = ((t * 0.8 + i / 3) % 1), o = (f - 0.5) * span * 2, a = Math.sin(f * Math.PI);
-    const x = cx + dx * o, y = cy + dy * o * 0.8;
-    ctx.globalAlpha = a;
+  const [dx, dy] = SCREEN[dir];
+  const L = at.x + box.x0, T = at.y + box.y0, W = box.x1 - box.x0, H = box.y1 - box.y0;
+  const cx = L + W / 2, cy = T + H / 2, along = dx ? W : H, across = dx ? H : W;
+  const w = Math.min(across * 0.22, along * 0.28), span = along / 2 + w;
+  ctx.save(); ctx.beginPath(); ctx.rect(L, T, W, H); ctx.clip();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let i = 0; i < 2; i++) {
+    const f = (t * 0.7 + i / 2) % 1, o = (f - 0.5) * span * 2;
+    const x = cx + dx * o, y = cy + dy * o;
+    ctx.globalAlpha = 0.9 * Math.sin(f * Math.PI);
     ctx.beginPath();
-    ctx.moveTo(x - dx * w - dy * w * 1.3, y - dy * w - dx * w * 1.3); ctx.lineTo(x + dx * w * 0.6, y + dy * w * 0.6); ctx.lineTo(x - dx * w + dy * w * 1.3, y - dy * w + dx * w * 1.3);
-    ctx.strokeStyle = '#1b2a3a'; ctx.lineWidth = 5.5; ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.moveTo(x - dx * w - dy * w * 1.4, y - dy * w - dx * w * 1.4); ctx.lineTo(x + dx * w * 0.5, y + dy * w * 0.5); ctx.lineTo(x - dx * w + dy * w * 1.4, y - dy * w + dx * w * 1.4);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, w * 0.55); ctx.stroke();
   }
   ctx.restore();
 }
