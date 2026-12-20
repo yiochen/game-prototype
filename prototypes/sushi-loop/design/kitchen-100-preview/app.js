@@ -91,6 +91,7 @@ function beltTile(k, at, t, st = S) {
   if (sh.junction) {
     const im = img(BELT_ART[sh.junction]);
     if (ready(im)) ctx.drawImage(im, at.x - RX * S2, at.y - RY * S2, FW * S2, FH * S2);
+    junctionDecks(k, at, t, st);
     return;
   }
   const e = beltInfo.shapes[sh.id][sh.dir];
@@ -106,6 +107,36 @@ function beltTile(k, at, t, st = S) {
     const im = img(BELT_ART[e.lips[p].slice(0, -4)]);
     if (ready(im)) ctx.drawImage(im, at.x - RX * S2, at.y - RY * S2, FW * S2, FH * S2);
   }
+}
+// A junction (user, 2026-12-19): each linked side shows the ordinary moving belt deck,
+// running the way that side runs, cut to its share of the tile. Shares meet at the centre;
+// seams run from there to the corners between two links and to the middle of a closed side,
+// which its two neighbours split.
+const JQ = 0.35, JH = 0.63 * 0.7;                       // deck half width (to the rails), deck height on screen
+const TURN = { N: (x, y) => [x, y], S: (x, y) => [-x, -y], E: (x, y) => [y, -x], W: (x, y) => [-y, x] };
+const RIGHT = { N: 'E', E: 'S', S: 'W', W: 'N' }, LEFT = { N: 'W', E: 'N', S: 'E', W: 'S' };
+function junctionDecks(k, at, t, st) {
+  const b = st.belts[k], links = E.linksOf(b), cy = at.y - JH * cell;
+  const P = (lx, ly) => [at.x + lx * cell, cy - ly * cell];
+  for (const e of links) {
+    const travel = b.ins.includes(e) ? E.OPP[e] : e;
+    const poly = [[0, 0], ...(links.includes(RIGHT[e]) ? [] : [[JQ, 0]]), [JQ, JQ], [JQ, 0.52], [-JQ, 0.52], [-JQ, JQ], ...(links.includes(LEFT[e]) ? [] : [[-JQ, 0]])];
+    const sh = beltInfo.shapes['belt-straight-e'][RUN[travel]], d = sh.deck, deck = img(BELT_ART[d.image.slice(0, -4)]);
+    if (!ready(deck)) continue;
+    ctx.save(); ctx.beginPath();
+    poly.forEach(([x, y], i) => { const [sx, sy] = P(...TURN[e](x, y)); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.closePath(); ctx.clip();
+    const i = st === S ? Math.floor(t * beltInfo.fps) % beltInfo.frames : 0, f = ((d.shift + (d.reverse ? -i : i)) % beltInfo.frames + beltInfo.frames) % beltInfo.frames;
+    const [w, h] = d.size;
+    ctx.drawImage(deck, (f % beltInfo.columns) * w, Math.floor(f / beltInfo.columns) * h, w, h, at.x + (d.at[0] - RX) * S2, at.y + (d.at[1] - RY) * S2, w * S2, h * S2);
+    ctx.restore();
+  }
+  const ends = [];
+  for (const [v, hz] of [['N', 'E'], ['N', 'W'], ['S', 'E'], ['S', 'W']]) if (links.includes(v) && links.includes(hz)) ends.push([hz === 'E' ? JQ : -JQ, v === 'N' ? JQ : -JQ]);
+  for (const e of E.SIDES) if (!links.includes(e)) ends.push(TURN[e](0, JQ));
+  ctx.save(); ctx.strokeStyle = 'rgba(12,14,18,.85)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+  for (const [x, y] of ends) { ctx.beginPath(); ctx.moveTo(...P(0, 0)); ctx.lineTo(...P(x, y)); ctx.stroke(); }
+  ctx.restore();
 }
 // The junction's pointer, flat on its quadrant deck: which way out it sends next. It swings
 // round when the junction takes its turn.

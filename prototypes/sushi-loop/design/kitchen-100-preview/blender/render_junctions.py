@@ -7,7 +7,7 @@ its camera, light and materials, and writes one static sprite per junction shape
 
   junction-<open edges>.png   plinth with the rail closing every edge without a link,
                               short rail stubs on corners between two links, and a
-                              deck of one grooved sector per linked side, seams meeting in the middle
+                              bare deck bed: the game draws the moving decks
 
 The quadrant deck is the junction's deck. It does not move in the sprite: the game draws
 its pointer (which way out the junction sends next) flat on the deck's top face,
@@ -99,35 +99,8 @@ def build(root, links, m):
             obs.append(loft('stub-' + v + h + '-x', root, edge_point[v], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sx < 0, sx > 0)))
             t0, t1 = sorted((sy * INNER_S, sy * (0.5 + NS['EXT'])))
             obs.append(loft('stub-' + v + h + '-y', root, edge_point[h], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sy < 0, sy > 0)))
-    # The junction's deck (user's sketch, 2026-12-19): one sector per linked side, meeting at
-    # the centre. Seams run from the centre to the deck's corners, and to the middle of a
-    # closed side, which its two neighbours share. Each sector carries its arm's belt grooves
-    # (the deck's bowed slats) on into the middle, so every arm reads as running in.
-    q, half = QUAD, 0.5
-    right = {'N': 'E', 'E': 'S', 'S': 'W', 'W': 'N'}; left = {v: k for k, v in right.items()}
-    turn = {'N': lambda x, y: (x, y), 'S': lambda x, y: (-x, -y), 'E': lambda x, y: (y, -x), 'W': lambda x, y: (-y, x)}
-    for e in 'NESW':
-        if e not in links: continue
-        # In e's own frame (its arm to +y): centre, the right side's middle if closed, the
-        # corners and the arm out to the tile edge, the left side's middle if closed.
-        poly = [(0.0, 0.0)] + ([(q, 0.0)] if right[e] not in links else []) + [(q, q), (q, half), (-q, half), (-q, q)] + ([(-q, 0.0)] if left[e] not in links else [])
-        world = lambda pts: [tuple(round(v, 4) for v in turn[e](x, y)) for x, y in pts]   # float32-safe for prism's corner lookup
-        ob = prism('deck-' + e, root, world(poly), 0.62, DISC_Z, m['plate'])
-        ob.modifiers['Bevel'].width = 0.003
-        y = GROOVE_START
-        while y < half - 0.01:
-            band = [(x, y - BOW * (1 - (x / q) ** 2) + GROOVE / 2) for x in [-q + 2 * q * i / 16 for i in range(17)]]
-            band += [(x, yy - GROOVE) for x, yy in reversed(band)]
-            cut = clip(band, poly)
-            if len(cut) >= 3:
-                g = prism('groove-%s-%.3f' % (e, y), root, world(cut), DISC_Z - 0.002, DISC_Z + 0.003, m['groove'])
-                g.modifiers['Bevel'].width = 0.0005
-            y += GROOVE_STEP
-    # the seams: from the centre to each corner between two links, and to the middle of a closed side
-    ends = [(sx * q, sy * q) for sx in (-1, 1) for sy in (-1, 1) if ('E' if sx > 0 else 'W') in links and ('N' if sy > 0 else 'S') in links] + [{'N': (0, q), 'S': (0, -q), 'E': (q, 0), 'W': (-q, 0)}[e] for e in 'NESW' if e not in links]
-    for ex, ey in ends:
-        L = math.hypot(ex, ey); nx, ny = -ey / L * SEAM / 2, ex / L * SEAM / 2
-        prism('seam-%.2f-%.2f' % (ex, ey), root, [tuple(round(v, 4) for v in pt) for pt in [(nx, ny), (ex + nx, ey + ny), (ex - nx, ey - ny), (-nx, -ny)]], DISC_Z - 0.002, DISC_Z + 0.004, m['groove']).modifiers['Bevel'].width = 0.0005
+    # No deck here (user, 2026-12-19): the game draws each linked side's ordinary moving
+    # belt deck over the bed, cut to that side's share of the tile.
     return obs
 
 
