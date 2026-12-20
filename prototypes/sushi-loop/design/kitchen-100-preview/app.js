@@ -309,11 +309,15 @@ function glassOf(id) {
   const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
   const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height).data;
-  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
-    const i = (y * c.width + x) * 4, r = d[i], gg = d[i + 1], bb = d[i + 2], a = d[i + 3];
-    const hi = Math.max(r, gg, bb), lo = Math.min(r, gg, bb);
-    if (a > 200 && hi > 150 && hi - lo > 80) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  // Only the top glass: the first band of glass rows from the top. The frame's top bar
+  // separates it from the front pane below (side hatches show both).
+  const glass = (x, y) => { const i = (y * c.width + x) * 4, hi = Math.max(d[i], d[i + 1], d[i + 2]), lo = Math.min(d[i], d[i + 1], d[i + 2]); return d[i + 3] > 200 && hi > 150 && hi - lo > 80; };
+  let x0 = 1e9, y0 = -1, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) {
+    let n = 0, a = 1e9, b = -1;
+    for (let x = 0; x < c.width; x++) if (glass(x, y)) { n++; a = Math.min(a, x); b = Math.max(b, x); }
+    if (n > 3) { if (y0 < 0) y0 = y; y1 = y; x0 = Math.min(x0, a); x1 = Math.max(x1, b); }
+    else if (y0 >= 0) break;
   }
   // Image pixels to kit frame pixels (the PNG may be stored at another size), then to screen.
   const piece = kitInfo.pieces[id.replace(/-[NESW]$/, '')], k = cell / kitInfo.cellSize, [rx, ry] = piece.root;
