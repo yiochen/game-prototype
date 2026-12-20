@@ -7,7 +7,7 @@ its camera, light and materials, and writes one static sprite per junction shape
 
   junction-<open edges>.png   plinth with the rail closing every edge without a link,
                               short rail stubs on corners between two links, and a
-                              square deck of four quadrant plates
+                              deck split on its diagonals: four slatted trapezoids round a centre square
 
 The quadrant deck is the junction's deck. It does not move in the sprite: the game draws
 its pointer (which way out the junction sends next) flat on the deck's top face,
@@ -27,7 +27,7 @@ loft, prism = NS['loft'], NS['prism']
 HALF, TOP, KICK, INSET = NS['HALF'], NS['TOP'], NS['KICK'], NS['INSET']
 LIP, SLOPE, INNER_S, OUTER_S = NS['LIP'], NS['SLOPE'], NS['INNER_S'], NS['OUTER_S']
 DISC_R, DISC_Z = 0.31, 0.648
-QUAD = 0.36                                   # half the quadrant deck's side
+QUAD, CENTRE, SLATS = 0.35, 0.11, 4           # deck half side (to the rails), centre square half side, slats per arm
 
 SHAPES = {'junction-ESW': 'ESW', 'junction-NSW': 'NSW', 'junction-NEW': 'NEW', 'junction-NES': 'NES', 'junction-NESW': 'NESW'}
 
@@ -72,14 +72,26 @@ def build(root, links, m):
             obs.append(loft('stub-' + v + h + '-x', root, edge_point[v], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sx < 0, sx > 0)))
             t0, t1 = sorted((sy * INNER_S, sy * (0.5 + NS['EXT'])))
             obs.append(loft('stub-' + v + h + '-y', root, edge_point[h], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sy < 0, sy > 0)))
-    # The junction's deck: a square steel frame holding four quadrant plates.
-    q, g = QUAD, 0.022
-    obs.append(prism('quad-frame', root, [(-q - 0.025, -q - 0.025), (q + 0.025, -q - 0.025), (q + 0.025, q + 0.025), (-q - 0.025, q + 0.025)], 0.62, DISC_Z - 0.006, m['steel']))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x0, x1 = sorted((sx * g, sx * q)); y0, y1 = sorted((sy * g, sy * q))
-            ob = prism('quad-%d%d' % (sx, sy), root, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.62, DISC_Z, m['plate'])
-            ob.modifiers['Bevel'].width = 0.01
+    # The junction's deck (user's sketch, 2026-12-19): split along its diagonals into four
+    # trapezoids round a small centre square. A linked side's trapezoid carries slats across
+    # its arm, so each arm's belt runs on into the middle; a closed side's is one plain plate.
+    q, c, gap = QUAD, CENTRE, 0.012
+    obs.append(prism('deck-seams', root, [(-q, -q), (q, -q), (q, q), (-q, q)], 0.62, DISC_Z - 0.004, m['bed']))
+    obs.append(prism('deck-centre', root, [(-c + gap, -c + gap), (c - gap, -c + gap), (c - gap, c - gap), (-c + gap, c - gap)], 0.62, DISC_Z + 0.002, m['hub']))
+    # one strip of the north trapezoid between distances d0 < d1 from the centre, turned to side e
+    turn = {'N': lambda x, y: (x, y), 'S': lambda x, y: (-x, -y), 'E': lambda x, y: (y, -x), 'W': lambda x, y: (-y, x)}
+    for e in 'NESW':
+        cuts = [c + (q - c) * i / SLATS for i in range(SLATS + 1)] if e in links else [c, q]
+        for i in range(len(cuts) - 1):
+            d0, d1 = cuts[i] + gap, cuts[i + 1] - (gap if i < len(cuts) - 2 else 0)
+            pts = [(-d0 + gap * 1.4, d0), (d0 - gap * 1.4, d0), (d1 - gap * 1.4, d1), (-d1 + gap * 1.4, d1)]
+            ob = prism('deck-%s-%d' % (e, i), root, [turn[e](x, y) for x, y in pts], 0.62, DISC_Z, m['plate'])
+            ob.modifiers['Bevel'].width = 0.004
+        if e in links:                          # the arm's belt runs on to the tile edge
+            for d0, d1 in ((q + gap, 0.425 - gap), (0.425 + gap, 0.5)):
+                pts = [(-q + gap, d0), (q - gap, d0), (q - gap, d1), (-q + gap, d1)]
+                ob = prism('deck-%s-arm-%.2f' % (e, d0), root, [turn[e](x, y) for x, y in pts], 0.62, DISC_Z, m['plate'])
+                ob.modifiers['Bevel'].width = 0.004
     return obs
 
 
@@ -96,7 +108,7 @@ def main():
         root.rotation_euler = (0, 0, 0)
         m = {'band': flat('Fascia', (0.9, 0.62, 0.32)), 'wood': flat('Plinth', (0.74, 0.45, 0.21)),
              'foot': flat('Base', (0.24, 0.25, 0.28)), 'bed': flat('Deck bed', (0.05, 0.055, 0.065)),
-             'steel': flat('Rail steel', (0.6, 0.62, 0.66)), 'plate': flat('Turntable', (0.24, 0.25, 0.28))}
+             'steel': flat('Rail steel', (0.6, 0.62, 0.66)), 'plate': flat('Deck slats', (0.15, 0.16, 0.19)), 'hub': flat('Deck centre', (0.22, 0.23, 0.27))}
         for o in [o for o in scene.objects if o.type == 'MESH']: bpy.data.objects.remove(o)
         build(root, links, m)
         bpy.context.view_layer.update()

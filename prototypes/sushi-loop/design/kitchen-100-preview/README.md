@@ -16,7 +16,7 @@ The kitchen's room, connectors and belt editing in the live view, for approval b
 ## Art (new, for approval)
 
 - `blender/kitchen_kit.py` (Blender MCP) → `kit/`: pale ceramic **floor** tile; **walls** of gray stone blocks under the guest room's maple posts and rail (the grid view's kitchen is gray stone under a slate roof); a **back wall** of white tiles in a maple frame with a steel rail; steel **hatches** with the guest room's glass colours: blue inlet, green outlet serving, red outlet clearing (a dark chute inside). Hatches are empty: the inlet's ingredient is drawn inside. Plated ingredients (salmon, tuna, rice, egg) at the dish-salmon plate size.
-- `blender/render_junctions.py` (`blender -b --python …`) → `kit/belt/junction-*.png`: junction tiles in the #109 belt family (same plinth, rail profile and colours) with a square deck of four steel quadrant plates (user, 2026-12-19: not a round turntable). The yellow pointer is drawn flat on the deck's top face and swings to the way out the junction sends next.
+- `blender/render_junctions.py` (`blender -b --python …`) → `kit/belt/junction-*.png`: junction tiles in the #109 belt family (same plinth, rail profile and colours) with its deck split on the diagonals into four trapezoids round a small centre square (user sketch, 2026-12-19: not a round turntable); a linked side carries slats across its arm so that belt runs into the middle, a closed side is one plain plate. The yellow pointer is drawn flat on the deck's top face and swings to the way out the junction sends next.
 - Straights, turns, loose-end caps and inlet starts reuse the approved #109 belt kit (`../seats-109-preview/kit/belt`). The roof is the game's backdrop.
 
 Captures: `review/` (390×844 at 2×).
