@@ -2,7 +2,7 @@
 export const BALANCE = {
   tickSeconds: 0.45,   // plates move one tile per tick
   feedTicks: 2,        // an inlet sends one plate every this many ticks while its mouth is free
-  beltPrice: 5,        // a tile of belt; erasing refunds it in full
+  beltPrice: 0,        // a tile of belt: free (user, 2026-12-19); erasing refunds it in full
   startCash: 600,
   // Ingredients an inlet can send (the ones this kitchen has unlocked). `value` is what a
   // plate of it alone earns at a serving outlet in this preview.

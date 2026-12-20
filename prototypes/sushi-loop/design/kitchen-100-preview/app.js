@@ -3,7 +3,7 @@
 //
 // World art: this preview's kit (blender/kitchen_kit.py: floor, stone walls, the tiled
 // back wall, steel hatches, plated ingredients; blender/render_junctions.py: junction
-// tiles with a turntable) and the approved #109 belt kit for straights, turns and ends.
+// tiles with a quadrant deck) and the approved #109 belt kit for straights, turns and ends.
 // The roof over the back wall is the game's backdrop.
 import manifest from '../../godot/assets/catalog/manifest.json';
 import kitInfo from './kit/kit.json';
@@ -108,7 +108,7 @@ function beltTile(k, at, t, st = S) {
     if (ready(im)) ctx.drawImage(im, at.x - RX * S2, at.y - RY * S2, FW * S2, FH * S2);
   }
 }
-// The junction's pointer, flat on its turntable: which way out it sends next. It swings
+// The junction's pointer, flat on its quadrant deck: which way out it sends next. It swings
 // round when the junction takes its turn.
 const ANGLE = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 };
 function turntable(k, at) {
@@ -127,6 +127,7 @@ function turntable(k, at) {
 
 // ---------------------------------------------------------------- drawing helpers
 function sprite(id, at, { t = 0 } = {}) {
+  ctx.save(); ctx.globalAlpha *= dimmer;
   const o = manifest.objects[id], c = Object.values(o.clips)[0], d = c.directions.S || Object.values(c.directions)[0];
   const im = img(files[`../../godot/assets/catalog/${d.image}`]); if (!ready(im)) return;
   const k = cell / manifest.cellSize, frameSize = d.frameSize || o.frameSize, root = d.root || o.root;
@@ -134,12 +135,13 @@ function sprite(id, at, { t = 0 } = {}) {
   const fw = atlas[0] / cols, fh = atlas[1] / rows;
   const frame = c.static || !c.frames ? 0 : Math.floor(t * (c.fps || 12)) % c.frames;
   ctx.drawImage(im, (frame % cols) * fw, Math.floor(frame / cols) * fh, fw, fh, at.x - root[0] * k, at.y - root[1] * k, frameSize[0] * k, frameSize[1] * k);
+  ctx.restore();
 }
 function kit(id, at, alpha = 1, grow = 1) {
   const im = img(KIT[id]); if (!ready(im)) return;
   const piece = kitInfo.pieces[id.replace(/-[NESW]$/, '')];
   const k = cell / kitInfo.cellSize * grow, [fw, fh] = piece.frameSize, [rx, ry] = piece.root;
-  ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(im, at.x - rx * k, at.y - ry * k, fw * k, fh * k); ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha * dimmer; ctx.drawImage(im, at.x - rx * k, at.y - ry * k, fw * k, fh * k); ctx.restore();
 }
 const plateAt = (item, at, alpha = 1) => kit(`plate-${B.ingredients[item].art}-S`, { x: at.x, y: at.y - DECK }, alpha);
 // A plate's point on screen: between the tile it came from and the one it is on.
@@ -151,6 +153,10 @@ function platePoint(k, p, q) {
 }
 
 // ---------------------------------------------------------------- frame
+// While building, everything but belt and connectors fades back (eased in and out).
+let dimmer = 1, dimNow = 1;
+const DIM = 0.38;
+function faded(fn) { const keep = dimmer; dimmer = dimNow; fn(); dimmer = keep; }
 let lastT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -158,47 +164,50 @@ function frame(now) {
   acc += dt;
   while (acc >= B.tickSeconds) { acc -= B.tickSeconds; step(now); }
   const q = Math.min(1, acc / B.tickSeconds), eased = q * q * (3 - 2 * q);
+  dimNow += ((open ? DIM : 1) - dimNow) * Math.min(1, dt * 10);
 
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.fillStyle = NIGHT; ctx.fillRect(0, 0, 390, 844);
-  for (let y = N - 1; y <= N + Math.ceil(STREET); y++) for (let x = -1; x <= N; x++) kit('boardwalk-S', base(x, y));
+  faded(() => { for (let y = N - 1; y <= N + Math.ceil(STREET); y++) for (let x = -1; x <= N; x++) kit('boardwalk-S', base(x, y)); });
   const fadeTop = origin.y + (N + STREET - 1.1) * cell, fadeEnd = origin.y + (N + STREET + 0.2) * cell;
   const fade = ctx.createLinearGradient(0, fadeTop, 0, fadeEnd);
   fade.addColorStop(0, 'rgba(21,27,60,0)'); fade.addColorStop(1, NIGHT);
   ctx.fillStyle = fade; ctx.fillRect(0, fadeTop, 390, 844 - fadeTop);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) kit('floor-S', base(x, y));
-  for (let x = -1; x <= N; x++) { sprite('backdrop-wall', base(x, -0.5)); kit('north-wall-S', base(x, -0.5)); }
+  faded(() => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) kit('floor-S', base(x, y));
+    for (let x = -1; x <= N; x++) { sprite('backdrop-wall', base(x, -0.5)); kit('north-wall-S', base(x, -0.5)); }
+  });
 
   const items = [], loose = new Set(E.looseEnds(S));
   for (const k of Object.keys(S.belts)) { const [x, y] = E.xy(k); items.push({ y, order: 0, draw: () => beltTile(k, base(x, y), t) }); }
   if (typeof active === 'string' && !S.belts[active]) active = null;
-  if (typeof active === 'string') { const [x, y] = E.xy(active); items.push({ y, order: 1, draw: () => selected(base(x, y), t) }); }
   for (const g of currentGhosts()) {
-    if (g.kind === 'outlet') { const c = g.to; items.push({ y: c.wall === 'N' ? -1 : c.wall === 'S' ? N : c.at, order: 4.6, draw: () => ring(hatchAt(c.wall, c.at), TINT.outlet, t) }); continue; }
+    if (g.kind === 'outlet') { const c = g.to; items.push({ y: c.wall === 'N' ? -1 : c.wall === 'S' ? N : c.at, order: 4.6, draw: () => beckon(hatchAt(c.wall, c.at), t) }); continue; }
     items.push({ y: E.xy(g.to)[1], order: 1.5, draw: () => ghost(g, t) });
   }
   for (const [k, p] of Object.entries(S.plates)) {
     const at = platePoint(k, p, eased), row = (at.y - origin.y) / cell - 0.5;
     const grow = p.born === S.tick ? Math.min(1, q * 1.6) : 1;
-    items.push({ y: Math.round(row), order: 2, draw: () => plateAt(p.item, at, grow) });
+    items.push({ y: Math.round(row), order: 2, draw: () => faded(() => plateAt(p.item, at, grow)) });
   }
   for (const d of departing) {
     const from = base(...E.xy(d.tile)), to = wallPoint(d.tile, d.side, 0.75);
     const at = { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased };
-    if (q < 1) items.push({ y: E.xy(d.tile)[1], order: 2, draw: () => plateAt(d.item, at, 1 - q * 0.6) });
+    if (q < 1) items.push({ y: E.xy(d.tile)[1], order: 2, draw: () => faded(() => plateAt(d.item, at, 1 - q * 0.6)) });
   }
   for (let y = 0; y < N; y++) for (const side of ['W', 'E']) {
     const at = { x: side === 'W' ? westX : eastX, y: base(0, y).y };
-    items.push({ y, order: 4, draw: () => kit(y % 2 ? 'wall-E' : 'wall-post-E', at) });
+    items.push({ y, order: 4, draw: () => faded(() => kit(y % 2 ? 'wall-E' : 'wall-post-E', at)) });
   }
   const southHatch = (x) => S.connectors.some((c) => c.wall === 'S' && c.at === x);
-  for (let x = 0; x < N; x++) if (!southHatch(x)) items.push({ y: N, order: 4, draw: () => kit(x % 2 ? 'wall-S' : 'wall-post-S', base(x, SOUTH)) });
-  items.push({ y: N, order: 4, draw: () => { kit('corner-S', { x: westX, y: base(0, SOUTH).y }); kit('corner-S', { x: eastX, y: base(0, SOUTH).y }); } });
+  for (let x = 0; x < N; x++) if (!southHatch(x)) items.push({ y: N, order: 4, draw: () => faded(() => kit(x % 2 ? 'wall-S' : 'wall-post-S', base(x, SOUTH))) });
+  items.push({ y: N, order: 4, draw: () => faded(() => { kit('corner-S', { x: westX, y: base(0, SOUTH).y }); kit('corner-S', { x: eastX, y: base(0, SOUTH).y }); }) });
   for (const c of S.connectors) {
     const y = c.wall === 'N' ? -1 : c.wall === 'S' ? N : c.at, at = hatchAt(c.wall, c.at);
     const kind = c.kind === 'in' ? 'in' : c.mode === 'serve' ? 'out' : 'clear';
     items.push({ y, order: 4.5, draw: () => {
       kit(`hatch-${kind}-${FACE[c.wall]}`, at);
+      carets(c, at, t);
       if (c.kind === 'in' && c.item) plateAt(c.item, { x: at.x, y: at.y + DECK - 0.24 * cell }, 1);
       if (pickerFor === c || active === c) ring(at);
     } });
@@ -206,6 +215,7 @@ function frame(now) {
   items.sort((a, b) => a.y - b.y || a.order - b.order);
   for (const it of items) it.draw();
 
+  if (typeof active === 'string') selected(base(...E.xy(active)), t);
   // Loose ends: a red warning bubble over the tile, bobbing.
   for (const k of loose) {
     if (open && k === active) continue;            // the active end is being built on
@@ -242,12 +252,40 @@ function ghost(g, t) {
   gctx.globalCompositeOperation = 'source-over'; gctx.globalAlpha = 1;
   ctx.save(); ctx.globalAlpha = 0.62 + 0.18 * Math.sin(t * 4); ctx.drawImage(gcv, 0, 0, 390, 844); ctx.restore();
 }
-// The active tile: a cyan outline round its deck.
+// The active tile: a cyan outline round the whole belt piece (deck and front face),
+// drawn over the scene so the tile in front never hides its lower edge.
 function selected(at, t) {
-  const top = at.y - DECK * 0.62;
+  const top = at.y - DECK - cell * 0.5, bottom = at.y + cell * 0.5;
   ctx.save(); ctx.strokeStyle = '#6fe0ff'; ctx.lineWidth = 3; ctx.shadowColor = '#6fe0ff'; ctx.shadowBlur = 10;
   ctx.globalAlpha = 0.8 + 0.2 * Math.sin(t * 4);
-  ctx.beginPath(); ctx.roundRect(at.x - cell * 0.47, top - cell * 0.47, cell * 0.94, cell * 0.94, 7); ctx.stroke(); ctx.restore();
+  ctx.beginPath(); ctx.roundRect(at.x - cell * 0.5, top, cell, bottom - top, 8); ctx.stroke(); ctx.restore();
+}
+// An outlet the active tile can run into: a steady ring and one closing in on it, again and again.
+function beckon(at, t) {
+  const f = (t * 0.9) % 1, cy = at.y - 0.25 * cell;
+  ctx.save(); ctx.strokeStyle = TINT.outlet; ctx.shadowColor = TINT.outlet; ctx.shadowBlur = 8;
+  ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(at.x, cy, 0.55 * cell, 0.42 * cell, 0, 0, Math.PI * 2); ctx.stroke();
+  const k = 1 + 1.1 * (1 - f) * (1 - f);
+  ctx.globalAlpha = Math.min(1, f * 3) * (1 - f * 0.3); ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(at.x, cy, 0.55 * cell * k, 0.42 * cell * k, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+// Carets drift across a hatch the way plates go: out into the room from an inlet, into the wall at an outlet.
+const SCREEN = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
+function carets(c, at, t) {
+  const into = FACE[c.wall], dir = c.kind === 'in' ? into : E.OPP[into];
+  const [dx, dy] = SCREEN[dir], cx = at.x, cy = at.y - 0.3 * cell, span = 0.34 * cell, w = 0.11 * cell;
+  ctx.save(); ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let i = 0; i < 3; i++) {
+    const f = ((t * 0.8 + i / 3) % 1), o = (f - 0.5) * span * 2, a = Math.sin(f * Math.PI);
+    const x = cx + dx * o, y = cy + dy * o * 0.8;
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.moveTo(x - dx * w - dy * w * 1.3, y - dy * w - dx * w * 1.3); ctx.lineTo(x + dx * w * 0.6, y + dy * w * 0.6); ctx.lineTo(x - dx * w + dy * w * 1.3, y - dy * w + dx * w * 1.3);
+    ctx.strokeStyle = '#1b2a3a'; ctx.lineWidth = 5.5; ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function step() {
@@ -283,27 +321,38 @@ canvas.addEventListener('pointerup', (e) => { const p = toView(e); if (press && 
 canvas.addEventListener('pointercancel', () => { press = null; });
 const pointFor = (t) => typeof t === 'object' ? hatchAt(t.wall, t.at) : base(...E.xy(t));
 function select(head) { active = head; render(); }
+// A tile's raised piece covers its floor tile and reaches DECK above it, over the floor
+// tile behind: a point names the raised tile first, then the floor tile.
+const pieceTiles = (p) => [...new Set([tileAtPoint({ x: p.x, y: p.y + DECK }), tileAtPoint(p)])].filter(Boolean);
+function ghostAt(p, hatch) {
+  const gs = currentGhosts();
+  for (const k of pieceTiles(p)) { const g = gs.find((x) => x.kind !== 'outlet' && x.to === k); if (g) return g; }
+  return gs.find((x) => x.kind === 'outlet' && x.to === hatch) || null;
+}
+const beltAt = (p) => pieceTiles(p).find((k) => S.belts[k]) || null;
 function tap(p) {
   closePicker();
   const hatch = connectorAtPoint(p), k = tileAtPoint(p);
   if (open) {
     // A ghost first: it covers whatever is under it.
-    const g = currentGhosts().find((x) => (x.kind === 'outlet' ? x.to === hatch : x.to === k));
+    const g = ghostAt(p, hatch);
     if (g) return lay1(g);
     if (hatch) {
       if (hatch.kind === 'in') return select(active === hatch ? null : hatch);
       return toggle(hatch);
     }
-    if (k && S.belts[k]) return select(active === k ? null : k);
+    const piece = beltAt(p);
+    if (piece) return select(active === piece ? null : piece);
     return select(null);
   }
   if (hatch) return hatch.kind === 'in' ? openPicker(hatch) : toggle(hatch);
-  if (k && S.belts[k] && E.loopAt(S, k)) { E.reverseLoop(S, k); save(); return callout('Loop reversed', { x: p.x, y: p.y - 20 }, false); }
+  const piece = beltAt(p);
+  if (piece && E.loopAt(S, piece)) { const k = piece; E.reverseLoop(S, k); save(); return callout('Loop reversed', { x: p.x, y: p.y - 20 }, false); }
 }
 function lay1(g) {
   const r = E.draw(S, g.head, g.to);
   if (!r.ok) return callout(r.why, pointFor(g.to));
-  if (r.laid) { rise(pointFor(g.to), -B.beltPrice); roll(); }
+  if (r.laid && B.beltPrice) { rise(pointFor(g.to), -B.beltPrice); roll(); }
   if (g.kind === 'build') select(g.to);
   else { select(null); callout(g.kind === 'joint' ? 'Joined' : 'Runs into the outlet', pointFor(g.to), false); }
   save();
@@ -317,7 +366,7 @@ function removeActive() {
   if (typeof active !== 'string') return;
   const back = E.feederOf(S, active), at = pointFor(active), r = E.erase(S, active);
   if (!r.ok) return;
-  delete pointers[active]; rise(at, r.refund); roll(); save();
+  delete pointers[active]; if (r.refund) { rise(at, r.refund); roll(); } save();
   select(back);
 }
 function reverseActive() {
@@ -355,8 +404,8 @@ const band = $('#band');
 function renderBand() {
   const tile = typeof active === 'string' ? active : null, loop = tile && E.loopAt(S, tile);
   const tools = [
-    { id: 'remove', name: 'Remove', inner: '<span class="ui-glyph g-trash"></span>', chip: '<span class="ui-chip ok">Refunds</span>', on: !!tile, label: 'Remove the selected belt tile, refunded in full' },
-    { id: 'reverse', name: 'Reverse', inner: '<span class="rev">⟲</span>', chip: '<span class="ui-chip">Loop</span>', on: !!loop, label: 'Reverse the closed loop the selected tile is on' },
+    { id: 'remove', name: 'Remove', inner: '<span class="ui-glyph g-trash"></span>', chip: B.beltPrice ? '<span class="ui-chip ok">Refunds</span>' : '', on: !!tile, label: 'Remove the selected belt tile, refunded in full' },
+    { id: 'reverse', name: 'Reverse', inner: '<span class="rev">⟲</span>', chip: '', on: !!loop, label: 'Reverse the closed loop the selected tile is on' },
   ];
   band.innerHTML = tools.map((x) => `<button class="good" data-tool="${x.id}" ${x.on ? '' : 'disabled'} aria-label="${x.label}"><span class="thumb">${x.inner}</span><span class="name">${x.name}</span>${x.chip}</button>`).join('');
 }
@@ -367,7 +416,7 @@ function render() {
   $('#build').setAttribute('aria-expanded', open);
   const ins = $('#instruction');
   ins.hidden = !open;
-  ins.textContent = active == null ? 'tap an inlet or your belt' : `tap a ghost to lay belt · $${B.beltPrice}`;
+  ins.textContent = active == null ? 'tap an inlet or your belt' : (B.beltPrice ? `tap a ghost to lay belt · $${B.beltPrice}` : 'tap a ghost to lay belt');
   renderBand();
 }
 function roll() {

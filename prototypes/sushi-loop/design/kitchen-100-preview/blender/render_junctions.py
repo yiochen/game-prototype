@@ -7,12 +7,12 @@ its camera, light and materials, and writes one static sprite per junction shape
 
   junction-<open edges>.png   plinth with the rail closing every edge without a link,
                               short rail stubs on corners between two links, and a
-                              round steel turntable in the middle
+                              square deck of four quadrant plates
 
-The turntable is the junction's deck. It does not move in the sprite: the game draws
-its pointer (which way out the junction sends next) flat on the turntable's top face,
+The quadrant deck is the junction's deck. It does not move in the sprite: the game draws
+its pointer (which way out the junction sends next) flat on the deck's top face,
 so it can swing round as the junction takes turns. ../kit/junctions.json maps each
-shape to its file with the turntable's centre and top height.
+shape to its file with the deck's centre and top height.
 """
 import bpy, bmesh, json, math, os
 
@@ -27,6 +27,7 @@ loft, prism = NS['loft'], NS['prism']
 HALF, TOP, KICK, INSET = NS['HALF'], NS['TOP'], NS['KICK'], NS['INSET']
 LIP, SLOPE, INNER_S, OUTER_S = NS['LIP'], NS['SLOPE'], NS['INNER_S'], NS['OUTER_S']
 DISC_R, DISC_Z = 0.31, 0.648
+QUAD = 0.36                                   # half the quadrant deck's side
 
 SHAPES = {'junction-ESW': 'ESW', 'junction-NSW': 'NSW', 'junction-NEW': 'NEW', 'junction-NES': 'NES', 'junction-NESW': 'NESW'}
 
@@ -71,15 +72,20 @@ def build(root, links, m):
             obs.append(loft('stub-' + v + h + '-x', root, edge_point[v], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sx < 0, sx > 0)))
             t0, t1 = sorted((sy * INNER_S, sy * (0.5 + NS['EXT'])))
             obs.append(loft('stub-' + v + h + '-y', root, edge_point[h], t0, t1, 1, bumper(INNER_S, OUTER_S), m['steel'], 0.038, (sy < 0, sy > 0)))
-    obs.append(disc('turntable-rim', root, DISC_R + 0.03, 0.62, DISC_Z - 0.006, m['steel']))
-    obs.append(disc('turntable', root, DISC_R, 0.62, DISC_Z, m['plate']))
-    obs.append(disc('hub', root, 0.05, DISC_Z - 0.004, DISC_Z + 0.008, m['steel'], 16))
+    # The junction's deck: a square steel frame holding four quadrant plates.
+    q, g = QUAD, 0.022
+    obs.append(prism('quad-frame', root, [(-q - 0.025, -q - 0.025), (q + 0.025, -q - 0.025), (q + 0.025, q + 0.025), (-q - 0.025, q + 0.025)], 0.62, DISC_Z - 0.006, m['steel']))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x0, x1 = sorted((sx * g, sx * q)); y0, y1 = sorted((sy * g, sy * q))
+            ob = prism('quad-%d%d' % (sx, sy), root, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.62, DISC_Z, m['plate'])
+            ob.modifiers['Bevel'].width = 0.01
     return obs
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    info = {'frameSize': None, 'root': [192, 496], 'disc': {'centre': [0, 0], 'radius': DISC_R, 'height': DISC_Z}, 'shapes': {}}
+    info = {'frameSize': None, 'root': [192, 496], 'disc': {'centre': [0, 0], 'radius': DISC_R, 'height': DISC_Z, 'quad': QUAD}, 'shapes': {}}
     for shape, links in SHAPES.items():
         bpy.ops.wm.open_mainfile(filepath=NS['SRC'] + 'belt-straight-e/source/round-01.blend')
         scene = bpy.context.scene
