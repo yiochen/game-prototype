@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 12
+const SAVE_VERSION := 14
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -21,16 +21,19 @@ const Grid = preload("res://scripts/grid/grid.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
 const BuildPalette = preload("res://scripts/features/build_palette.gd")
 const Seats = preload("res://scripts/features/seats.gd")
+const Kitchen = preload("res://scripts/features/kitchen.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
-const SLICES := {"recipe_book": 1, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1}
-const BeltRoutes = preload("res://scripts/belt_routes.gd")
-const EDITOR_LAYERS := ["layout", "floor"]
+const SLICES := {"recipe_book": 1, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1, "kitchens": 1}
+const EDITOR_LAYERS := ["layout", "floor", "belt"]
 const DECOR_ART_IDS := ["plant-angular", "crate-wood", "barrel-wood", "tip-jar"]
 const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## Guest room (#89): Collect on the room's grid tile, and DEV cheats. A request
 ## may name another room by plot key (`room`); it runs bound to that room.
+## Kitchens (#100): belt drawn in a kitchen plot's room, its inlets and outlets.
+## Every request names the kitchen by plot key (`kitchen`).
+const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet", "kitchen_toggle_outlet"]
 const ROOM_COMMANDS := ["room_collect", "room_cheat_pipe", "room_cheat_fill_notes", "room_cheat_fill"]
 ## Rooms as worlds (#87): see `_world` below.
 const ROOM_WORLD_PREFIX := "room:"
@@ -92,6 +95,8 @@ var _cells_memo: Array = [null, {}]
 var _sales_cash := 0
 ## The latest time-away credit, for the DEV Away report.
 var away_report: Dictionary = {}
+## Kitchen events since the kitchen screen last read them: {plot key: [events]} (#100).
+var kitchen_events: Dictionary = {}
 
 ## A new game: one guest room (content/guest_room.json). `configuration`
 ## overrides content values (tests tune service, customers and the room's
@@ -181,8 +186,9 @@ static func _slices_written(type: String) -> Array:
 	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "recipe_book", "away"]
 	if type in AWAY_COMMANDS: return ["away"]
 	# Building or demolishing a guest room creates or drops its world (#87).
-	if type in Grid.COMMANDS: return ["grid"]
+	if type in Grid.COMMANDS: return ["grid", "kitchens"]
 	if type == "room_enter": return ["editor"]
+	if type in KITCHEN_COMMANDS: return ["kitchens"]
 	if type in ROOM_COMMANDS: return ["room", "tips"]
 	if type.begins_with("editor_"): return ["editor", "tips"]
 	if type in TIP_COMMANDS: return ["tips"]
@@ -237,10 +243,13 @@ func _command(request: Dictionary) -> Dictionary:
 		if request.type == "grid_demolish" and not _rooms.is_empty() and Grid.key(int(request.get("c", -1)), int(request.get("r", -1))) == open_room():
 			return {"ok": false, "reason": "room_open"}
 		var built := Grid.command(_state, request)
-		if built.get("ok", false) and request.type in ["grid_build", "grid_demolish"]: _sync_rooms()
+		if built.get("ok", false) and request.type in ["grid_build", "grid_demolish"]:
+			_sync_rooms()
+			_sync_kitchens()
 		return built
 	if request.get("type") == "room_enter": return _enter_room(str(request.get("room", "")))
 	if request.get("type") in ROOM_COMMANDS: return _room_command(request)
+	if request.get("type") in KITCHEN_COMMANDS: return _kitchen_command(request)
 	# A cheat (the floating menu offers it under --cheats only).
 	if request.get("type") == "cheat_cash":
 		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
@@ -298,6 +307,7 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 		count = max_steps
 		_remainder = 0.0
 	if count <= 0: return events
+	_step_kitchens(count)
 	# Every room runs every step, in plot-key order, whichever is open, so no
 	# room's results depend on which one is on screen. Rooms share nothing a
 	# step reads (sales only add to the shared cash), so each room runs its
@@ -387,6 +397,8 @@ func snapshot() -> Dictionary:
 		# Every guest room's grid readout (#87).
 		"rooms": _rooms_view(),
 		"open_room": open_room(),
+		# Every kitchen's belt, plates and connectors (#100).
+		"kitchens": _state.get("kitchens", {}).duplicate(true),
 		# What the build palette sells and what each piece costs (#90).
 		"palette": BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", ""))),
 	}
@@ -403,6 +415,8 @@ func snapshot() -> Dictionary:
 		for chair in entry.chairs:
 			for reach in chair.reach:
 				if reach.belt_id != "": rails.get_or_add(reach.belt_id, []).append(Seats.OPPOSITE[reach.side])
+	var loose := {}
+	for k in Kitchen.loose_ends(room_line()): loose[k] = true
 	for original in _objects():
 		var object: Dictionary = original.duplicate(true)
 		if object.kind == "seat":
@@ -411,10 +425,9 @@ func snapshot() -> Dictionary:
 			object.inactive_reason = service.reason
 			object.merge(seats[original.id], true)
 		elif object.kind == "belt":
-			object.travel_progress = clampf(float(object.travel_elapsed) / float(_configuration.service.belt_seconds_per_cell), 0.0, 1.0)
-			object.incoming_id = str(index.upstream.get(object.id, [{}])[0].get("id", ""))
-			object.erase("travel_elapsed")
+			object = _belt_view(original)
 			object.open_rails = rails.get(object.id, [])
+			object.loose = loose.has(_room_tile_key(original))
 		result.objects.append(object)
 	for customer in _customers():
 		var visible := {
@@ -580,6 +593,12 @@ func restore(data: Dictionary) -> bool:
 func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, state: Dictionary, rooms: Array) -> bool:
 	if rooms.is_empty() or not _derive(state, store, configuration): return false
 	if not state.get("grid") is Dictionary or not state.get("open_room") in rooms: return false
+	# One kitchen record per kitchen plot (#100).
+	if not state.get("kitchens") is Dictionary: return false
+	for key in state.grid.get("plots", {}):
+		if Grid.is_room(state.grid, key, "kitchen") != state.kitchens.has(key): return false
+	for key in state.kitchens:
+		if not Kitchen.valid(state.kitchens[key]): return false
 	for key in state.grid.get("plots", {}):
 		if Grid.is_room(state.grid, key, "guest") != (key in rooms): return false
 	for key in rooms:
@@ -642,6 +661,7 @@ func _normalize_restored_numbers() -> void:
 	WorkshopBook.normalize(_state)
 	Away.normalize(_state)
 	Grid.normalize(_state)
+	for kitchen in _state.get("kitchens", {}).values(): Kitchen.normalize(kitchen)
 	GuestRoom.normalize(_state)
 	# A pour sheet is not saved: a guest saved mid-pour is asking again.
 	for customer in Customers.rows(_store, _world):
@@ -689,6 +709,7 @@ func _start() -> void:
 	_state.workshop = WorkshopBook.initial()
 	_state.away = Away.initial()
 	_state.grid = Grid.initial(_seed)
+	_state.kitchens = {}
 	_state.room = GuestRoom.initial()
 	_store = _new_store()
 	_rooms = {}
@@ -720,58 +741,76 @@ func _set_visual(actor: Dictionary, phase: String) -> void:
 		actor.visual_phase = phase
 		actor.visual_elapsed = 0.0
 
+## The room's belt runs the #100 kitchen's rules (room belts, 2026-12-24): each
+## tick of `belt_seconds_per_cell` every plate moves one tile, junctions take
+## turns, loose ends stack, and an outlet sends plates back to the kitchen.
 func _step_belts(delta: float, events: Array) -> void:
+	if not _state.get("room") is Dictionary: return
 	var duration := float(_configuration.service.belt_seconds_per_cell)
-	var transfers: Array = []
-	var moving := {}
-	for tile in _objects():
-		if tile.kind == "belt" and tile.dish != null and not tile.next_id.is_empty(): moving[tile.id] = true
-	moving = BeltRoutes.vacating_tiles(_objects(), moving)
-	var ready := {}
-	# A free endpoint releases its upstream train; a closed occupied cycle can
-	# advance as one train. A blocked endpoint freezes its complete queue.
-	for tile in _objects():
-		if tile.kind != "belt" or tile.dish == null:
-			continue
-		if tile.next_id.is_empty():
-			continue
-		if not moving.get(tile.id, false): continue
-		tile.travel_elapsed = minf(duration, _clock_advance(float(tile.travel_elapsed), delta))
-		if float(tile.travel_elapsed) + 0.000000001 >= duration: ready[tile.id] = true
-	ready = BeltRoutes.vacating_tiles(_objects(), ready)
-	for tile in _objects():
-		if tile.kind == "belt" and ready.get(tile.id, false):
-			transfers.append({"from": tile, "to": _object_by_id(tile.next_id), "dish": tile.dish})
-	# Clear every source before assigning any destination, including cycles.
-	for transfer in transfers:
-		var source: Dictionary = transfer.from
-		source.dish = null
-		source.travel_elapsed = 0.0
-	for transfer in transfers:
-		var destination: Dictionary = transfer.to
-		destination.dish = transfer.dish
-		destination.travel_elapsed = 0.0
-		events.append({"type": "belt_moved", "dish_id": destination.dish.id, "from_id": transfer.from.id, "to_id": destination.id})
-	_step_merges(delta, events)
+	var data: Dictionary = _state.room
+	data.belt_elapsed = _clock_advance(float(data.belt_elapsed), delta)
+	while float(data.belt_elapsed) + 0.000000001 >= duration:
+		data.belt_elapsed = maxf(0.0, _clock_advance(float(data.belt_elapsed), -duration))
+		data.belt_tick = int(data.belt_tick) + 1
+		var line := room_line(true)
+		var by_tile := {}
+		for object in _objects():
+			if object.kind == "belt": by_tile[_room_tile_key(object)] = object
+		for e in Kitchen.tick(line):
+			data.returned = int(data.returned) + 1
+			var tile: Dictionary = by_tile.get(str(e.tile), {})
+			events.append({"type": "plate_returned", "hatch_id": "hatch-%s%d" % [line.connectors[int(e.connector)].wall, line.connectors[int(e.connector)].at], "belt_id": str(tile.get("id", "")), "dish_id": "dish-%d" % int(e.plate)})
+		for k in by_tile:
+			var object: Dictionary = by_tile[k]
+			var plate: Variant = line.plates.get(k)
+			var b: Dictionary = line.belts[k]
+			object.turn = int(b.turn)
+			object.take = int(b.take)
+			if plate == null:
+				object.dish = null
+				object.from = ""
+				continue
+			var moved: bool = str(plate.from) != k
+			object.dish = plate.dish
+			object.from = str(plate.from)
+			if moved: events.append({"type": "belt_moved", "dish_id": object.dish.id, "from_id": str(by_tile.get(str(plate.from), {}).get("id", "")), "to_id": object.id})
 
-## A chute's last tile feeds a loop tile that already has the ring as its
-## input (#89). Plates on the loop go first: a chute plate joins only when its
-## loop tile is free and no ring plate is about to arrive there. Until then the chute queue waits; nothing drops.
-func _step_merges(delta: float, events: Array) -> void:
+## A belt tile as the view draws it: its links, a junction's links as `joint`,
+## and where its plate is coming from (`from_x`, `from_y`, floor cells) with the
+## tick's progress (`travel_progress`).
+func _belt_view(original: Dictionary) -> Dictionary:
+	var object: Dictionary = original.duplicate(true)
 	var duration := float(_configuration.service.belt_seconds_per_cell)
-	for inlet in _room_inlets().all:
-		var end := _object_by_id(inlet.end_id)
-		var target := _object_by_id(inlet.loop_id)
-		if end.is_empty() or target.is_empty() or end.dish == null: continue
-		end.travel_elapsed = minf(duration, _clock_advance(float(end.travel_elapsed), delta))
-		if float(end.travel_elapsed) + 0.000000001 < duration: continue
-		var ring := BeltRoutes.incoming(_objects(), str(target.id))
-		if target.dish != null or (not ring.is_empty() and ring.dish != null): continue
-		target.dish = end.dish
-		target.travel_elapsed = 0.0
-		end.dish = null
-		end.travel_elapsed = 0.0
-		events.append({"type": "belt_moved", "dish_id": target.dish.id, "from_id": end.id, "to_id": target.id})
+	object.travel_progress = clampf(float(_state.room.get("belt_elapsed", 0.0)) / duration, 0.0, 1.0) if _state.get("room") is Dictionary else 0.0
+	var links: Array = object.get("ins", []) + object.get("outs", [])
+	if links.size() >= 3: object.joint = {"ins": object.ins.duplicate(), "outs": object.outs.duplicate()}
+	var from := str(object.get("from", ""))
+	var at := Vector2(float(object.x), float(object.y))
+	if from.begins_with("wall:"): at += Vector2(Kitchen.VEC[from.trim_prefix("wall:")]) * 0.62
+	elif from != "":
+		var tile := Kitchen.xy(from)
+		at = Vector2(float(tile.x), float(tile.y + int(_configuration.floor.get("backdrop_rows", 0))))
+	object.from_x = at.x
+	object.from_y = at.y
+	return object
+
+## A belt tile's room tile as a kitchen key ("x,y", y from the room's top row).
+func _room_tile_key(object: Dictionary) -> String:
+	return Kitchen.key(int(object.x), int(object.y) - int(_configuration.floor.get("backdrop_rows", 0)))
+
+## The bound room's belt as a kitchen record (scripts/features/kitchen.gd): its
+## hatches as connectors and every belt tile's links; with `plates`, each dish
+## as a plate (`id` the dish number, `dish` the dish).
+func room_line(plates := false) -> Dictionary:
+	var line := {"tick": int(_state.room.get("belt_tick", 0)) if _state.get("room") is Dictionary else 0, "connectors": GuestRoom.connectors(_configuration.room),
+		"belts": {}, "plates": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
+	for object in _objects():
+		if object.kind != "belt": continue
+		var k := _room_tile_key(object)
+		line.belts[k] = {"ins": object.get("ins", []).duplicate(), "outs": object.get("outs", []).duplicate(), "turn": int(object.get("turn", 0)), "take": int(object.get("take", 0))}
+		if plates and object.dish != null:
+			line.plates[k] = {"id": _id_index(object.dish.id, "dish-"), "item": str(object.dish.recipe_id), "dish": object.dish, "from": k}
+	return line
 
 ## Market plates and piped plates arriving at the room's inlets (#89).
 func _step_room(delta: float, events: Array) -> void:
@@ -805,10 +844,12 @@ func _room_view() -> Dictionary:
 	var room: Dictionary = _configuration.room
 	var notes := Tips.total(_state.tips.cash)
 	return {"key": _bound, "door": GuestRoom.parse_slot(room.door), "hatches": GuestRoom.hatches(room), "inlets": GuestRoom.inlets(room),
-		"market_inlet": str(GuestRoom.market_inlet(room).get("id", "")), "piped_inlet": str(GuestRoom.piped_inlet(room).get("id", "")),
+		"market_inlet": str(_room_inlets().market.get("id", "")), "piped_inlet": str(_room_inlets().piped.get("id", "")),
 		"drops": int(_state.room.drops), "signal": GuestRoom.signal_on(_state, room), "piped": _room_piped(),
 		"notes": notes, "piles": _state.tips.cash.size(), "piles_max": int(room.get("tip_piles_max", 6)),
-		"per_minute": room_rate(_bound), "total": int(_rooms.get(_bound, {}).get("total", 0))}
+		"per_minute": room_rate(_bound), "total": int(_rooms.get(_bound, {}).get("total", 0)),
+		# The belt as the #100 rules see it, for the Belt tab's ghosts and taps.
+		"line": room_line()}
 
 # ---------------------------------------------------------------- rooms as worlds (#87)
 
@@ -847,9 +888,8 @@ func _create_room(key: String) -> void:
 	var objects: Array = _configuration.objects.duplicate(true)
 	for object in objects:
 		if object.kind == "belt":
-			object.travel_elapsed = 0.0
+			object.from = ""
 			object.dish = null
-	BeltRoutes.initialize(objects)
 	for object in objects: _store.set_row(world, "layout", str(object.id), object)
 	var random := RandomNumberGenerator.new()
 	random.seed = _room_seed(key, "service")
@@ -900,11 +940,20 @@ func _park_room() -> void:
 		context.walkable_key = _walkable_key
 	_bound = ""
 
+## The room's inlets, and which one market plates and piped plates come out of:
+## the first and the last inlet the belt starts from (the authored first and
+## last when no belt does), so a player's belt decides (room belts, 2026-12-24).
 func _room_inlets() -> Dictionary:
 	if not is_same(_inlets_cache.get("for"), _configuration.room):
 		_inlets_cache = {"for": _configuration.room, "all": GuestRoom.inlets(_configuration.room),
 			"market": GuestRoom.market_inlet(_configuration.room), "piped": GuestRoom.piped_inlet(_configuration.room)}
-	return _inlets_cache
+	var connected: Array = _inlets_cache.all.filter(func(inlet): return _inlet_fed(inlet))
+	if connected.is_empty(): return _inlets_cache
+	return {"for": _inlets_cache.for, "all": _inlets_cache.all, "market": connected[0], "piped": connected[connected.size() - 1]}
+
+## Whether belt starts from an inlet (its mouth tile takes plates from the wall).
+func _inlet_fed(inlet: Dictionary) -> bool:
+	return _object_by_id(GuestRoom.belt_id(Vector2i(int(inlet.mouth_x), int(inlet.mouth_y)))).get("ins", []).has(str(inlet.side))
 
 ## Floor paint in a guest room (#90): every pattern is in the palette, and a
 ## stroke pays each pattern's price for every tile it changes. A room keeps its
@@ -947,10 +996,9 @@ func _room_floor(request: Dictionary) -> Dictionary:
 			return {"ok": true, "changed": spent > 0 or brush == "cream", "spent": spent, "short": short}
 	return {"ok": false, "reason": "unknown_command"}
 
-## The fixed loop and chutes of a guest room: part of the room, not goods.
+## Belt is part of the room, not goods: it is drawn on the Belt tab, free (room belts, 2026-12-24).
 static func _room_fixture(object: Dictionary) -> bool:
-	var id := str(object.get("id", ""))
-	return id.begins_with("loop-") or id.begins_with("hatch-")
+	return object.get("kind") == "belt"
 
 ## Binds the open room again (after stepping or a command on another room).
 func _bind_open() -> void:
@@ -965,7 +1013,7 @@ func _store_random_states() -> void:
 
 ## Brings the rooms in line with the grid after a grid command: every guest
 ## room plot has a world, and a plot that is no longer a guest room drops its
-## world. Kitchens and the dock have no room rules yet (#100 on). Every piece
+## world. Kitchens keep their own records (`_sync_kitchens`, #100). Every piece
 ## in a dropped room (its stools, decor) sells for its full price (#90), and a
 ## sold jar pays out what it held.
 func _sync_rooms() -> void:
@@ -1087,11 +1135,12 @@ func _room_piped() -> bool:
 		key = Grid.key(int(start[0]), int(start[1]))
 	return _state.get("grid") is Dictionary and not Grid.inbound(_state.grid, key).is_empty()
 
+## A plate onto an inlet's mouth tile, if belt there starts from the inlet and is free.
 func _place_plate(inlet: Dictionary, recipe_id: String, source: String, events: Array) -> bool:
-	var tile := _object_by_id(str(inlet.start_id))
-	if tile.is_empty() or tile.dish != null: return false
+	var tile := _object_by_id(GuestRoom.belt_id(Vector2i(int(inlet.mouth_x), int(inlet.mouth_y))))
+	if tile.is_empty() or tile.dish != null or not tile.get("ins", []).has(str(inlet.side)): return false
 	tile.dish = {"id": "dish-%s" % _state.next_dish_id, "recipe_id": recipe_id}
-	tile.travel_elapsed = 0.0
+	tile.from = "wall:" + str(inlet.side)
 	_state.next_dish_id += 1
 	events.append({"type": "plate_in", "source": source, "hatch_id": inlet.id, "belt_id": tile.id, "dish_id": tile.dish.id})
 	return true
@@ -1133,11 +1182,14 @@ func _service_index() -> Dictionary:
 	# One pass serves a batch of read-only service queries: cell occupancy and
 	# reverse belt links, replacing a linear lookup per cell and route step.
 	var upstream := {}
+	var cells := _occupancy()
 	for object in _objects():
-		if object.kind == "belt" and not str(object.get("next_id", "")).is_empty():
-			if not upstream.has(object.next_id): upstream[object.next_id] = []
-			upstream[object.next_id].append(object)
-	return {"cells": _occupancy(), "upstream": upstream}
+		if object.kind != "belt": continue
+		for side in object.get("outs", []):
+			var target: Variant = cells.get(Vector2i(int(object.x), int(object.y)) + Kitchen.VEC[side])
+			if target is Dictionary and target.kind == "belt" and target.get("ins", []).has(Kitchen.OPP[side]):
+				upstream.get_or_add(str(target.id), []).append(object)
+	return {"cells": cells, "upstream": upstream}
 
 ## The belt tiles a chair takes plates from: its reach sides that touch belt (#109).
 func _reached_belts(seat: Dictionary, chair: int, cells := {}) -> Array:
@@ -1200,7 +1252,8 @@ func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 				result.ready.append(object.dish.recipe_id)
 	# The market hatch is the room's menu: it always has nigiri coming.
 	var market: Dictionary = _room_inlets().market
-	if not market.is_empty() and reaching.has(market.loop_id) and not result.menu.has(_configuration.room.market.recipe_id):
+	var market_tile := _object_by_id(GuestRoom.belt_id(Vector2i(int(market.get("mouth_x", -1)), int(market.get("mouth_y", -1))))) if not market.is_empty() else {}
+	if not market_tile.is_empty() and market_tile.get("ins", []).has(str(market.side)) and reaching.has(market_tile.id) and not result.menu.has(_configuration.room.market.recipe_id):
 		result.menu.append(str(_configuration.room.market.recipe_id))
 	result.active = not result.ready.is_empty() or not result.menu.is_empty()
 	result.reason = "" if result.active else "no_supply"
@@ -1565,10 +1618,9 @@ func _take_dish(customer: Dictionary, seat: Dictionary, tile: Dictionary, events
 		events.append(_customer_event("preference_matched", customer))
 	elif not customer.preference_phase in ["satisfied", "expired"]:
 		_set_preference(customer, "complete")
-	var source_belt := tile.duplicate(true)
-	source_belt.travel_progress = clampf(float(tile.travel_elapsed)/float(_configuration.service.belt_seconds_per_cell),0,1)
+	var source_belt := _belt_view(tile)
 	tile.dish = null
-	tile.travel_elapsed = 0.0
+	tile.from = ""
 	events.append({"type": "eating_started", "customer_id": customer.id, "dish_id": customer.meal_dish.id, "recipe_id": customer.meal_dish.recipe_id, "seat_id": seat.id, "source_belt":source_belt, "taken_at":float(_state.elapsed)})
 
 ## The way a guest looks once in their chair.
@@ -2010,6 +2062,28 @@ func _valid_objects(objects: Array, config: Dictionary) -> bool:
 		ids[object.id] = true
 	return true
 
+## Room belt links (#100 rules): sides are N/E/S/W, a tile never runs both ways
+## on one side, and a link to a neighbour is matched on that neighbour.
+func _valid_belt_links(objects: Array, config: Dictionary) -> bool:
+	var belts := {}
+	for object in objects:
+		if object.get("kind") == "belt": belts[Vector2i(int(object.x), int(object.y))] = object
+	for at in belts:
+		var b: Dictionary = belts[at]
+		if not b.get("ins") is Array or not b.get("outs") is Array or not _nonnegative_integer(b.get("turn")) or not _nonnegative_integer(b.get("take")): return false
+		var seen := {}
+		for side in b.ins + b.outs:
+			if not side in Kitchen.SIDES or seen.has(side): return false
+			seen[side] = true
+			var n: Vector2i = at + Kitchen.VEC[side]
+			if belts.has(n):
+				var other: Dictionary = belts[n]
+				var back: String = Kitchen.OPP[side]
+				if b.ins.has(side) and not other.get("outs", []).has(back): return false
+				if b.outs.has(side) and not other.get("ins", []).has(back): return false
+			elif _inside(n, config.floor) and int(n.y) >= int(config.floor.get("backdrop_rows", 0)): return false
+	return true
+
 func _valid_point(value: Variant, floor_data: Dictionary) -> bool:
 	if not value is Dictionary or not _nonnegative_integer(value.get("x")) or not _nonnegative_integer(value.get("y")):
 		return false
@@ -2070,9 +2144,7 @@ func _valid_saved_state(state: Dictionary, config: Dictionary, store: Store) -> 
 		if object.kind == "belt":
 			if not object.has("dish") or not _valid_dish(object.dish, config.recipes, dish_ids):
 				return false
-			if not _finite_number(object.get("travel_elapsed")) or float(object.travel_elapsed) < 0.0 or float(object.travel_elapsed) > float(config.service.belt_seconds_per_cell):
-				return false
-			if object.dish == null and float(object.travel_elapsed) != 0.0:
+			if not object.get("from") is String or (object.dish == null and object.from != ""):
 				return false
 		elif object.kind == "seat":
 			seats[object.id] = object
@@ -2328,7 +2400,7 @@ func _valid_editor_state(state: Dictionary, config: Dictionary, store: Store = n
 			var offset: Variant = editor.scrolls[layer]
 			if not layer in EDITOR_LAYERS or not (offset is float or offset is int) or not is_finite(float(offset)) or offset<0 or offset>100000: return false
 	var objects: Variant = state.get("objects")
-	if not objects is Array or not _valid_objects(objects, config) or not BeltRoutes.valid(objects): return false
+	if not objects is Array or not _valid_objects(objects, config) or not _valid_belt_links(objects, config): return false
 	var placed: Dictionary = {}
 	for object in objects:
 		placed[object.id] = object
@@ -2382,13 +2454,95 @@ func _editor_command(request: Dictionary) -> Dictionary:
 				return {"ok": true}
 			if _object_by_id(identity).is_empty():
 				return _editor_fail("unknown_object")
+			# Belt is edited on the Belt tab, never selected as a piece.
+			if _object_by_id(identity).kind == "belt": return _editor_fail("belt_tab")
 			_state.editor.selected_id = identity
 			_state.editor.layer = _editor_layer_for(_object_by_id(identity))
 			return {"ok": true}
 		"editor_move", "editor_rotate", "editor_remove", "editor_place":
 			if not _customer_by_id(str(request.get("id", ""))).is_empty(): return _editor_customer_change(request)
 			return _editor_change(request)
+		"editor_belt_draw", "editor_belt_erase":
+			return _editor_belt(request)
 	return _editor_fail("unknown_command")
+
+# ---------------------------------------------------------------- room belt (room belts, 2026-12-24)
+## The Belt tab's commands, the #100 kitchen's rules on the room's belt tiles.
+## Heads and targets are room tiles ("x,y", 0..6 from the room's top row) or a
+## hatch's connector index (GuestRoom.connectors). Belt is free. New belt never
+## goes on a piece, the doorstep or where a guest stands; guests never walk on belt.
+##   editor_belt_draw {from, to}: one step, as Kitchen.draw; {ok, laid}
+##   editor_belt_erase {tile}: takes the tile up (its plate goes with it)
+func _editor_belt(request: Dictionary) -> Dictionary:
+	if not _state.get("room") is Dictionary: return _editor_fail("no_room")
+	var line := room_line(true)
+	var result := {"ok": true}
+	match request.type:
+		"editor_belt_draw":
+			var from: Variant = _belt_head(request.get("from"), line)
+			var to: Variant = _belt_head(request.get("to"), line)
+			if from == null or to == null: return _editor_fail("invalid_belt")
+			if to is String and not line.belts.has(to):
+				var blocked := belt_blocked(to)
+				if blocked != "": return {"ok": false, "reason": "belt_blocked", "why": blocked}
+			var drawn := Kitchen.draw(line, from, to)
+			if not drawn.ok: return {"ok": false, "reason": "belt_refused", "why": drawn.why}
+			result.laid = drawn.get("laid", false)
+		"editor_belt_erase":
+			var tile: Variant = _belt_head(request.get("tile"), line)
+			if not tile is String or not line.belts.has(tile): return _editor_fail("no_belt")
+			if line.plates.has(tile): _state.discarded_dishes = int(_state.discarded_dishes) + 1
+			Kitchen.erase(line, tile)
+	_apply_line(line)
+	_rebuild_access()
+	return result
+
+## A head or target: a room tile key, or a connector index (JSON numbers arrive as floats).
+func _belt_head(value: Variant, line: Dictionary) -> Variant:
+	if value is String:
+		var parts: PackedStringArray = value.split(",")
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int(): return null
+		var tile := Vector2i(int(parts[0]), int(parts[1]))
+		return Kitchen.key(tile.x, tile.y) if Kitchen.inside(tile) else null
+	if (value is int or value is float) and float(value) == floorf(float(value)) and int(value) >= 0 and int(value) < line.connectors.size(): return int(value)
+	return null
+
+## Why new belt cannot go on room tile `k` ("" when it can), as the Belt tab says it.
+func belt_blocked(k: String) -> String:
+	var tile := Kitchen.xy(k)
+	var cell := Vector2i(tile.x, tile.y + int(_configuration.floor.get("backdrop_rows", 0)))
+	if cell == _point(_configuration.floor.entrance): return "Keep the doorway clear"
+	var object: Variant = _occupancy().get(cell)
+	if object is Dictionary and not object.is_empty() and object.kind != "belt": return "Belt can't go under pieces"
+	for customer in _customers():
+		if Vector2i(roundi(float(customer.x)), roundi(float(customer.y))) == cell: return "A guest is standing here"
+	return ""
+
+## Writes a kitchen record's belts back onto the room's belt tiles: new tiles
+## become rows, taken-up tiles go, and every tile keeps its dish.
+func _apply_line(line: Dictionary) -> void:
+	var backdrop := int(_configuration.floor.get("backdrop_rows", 0))
+	var existing := {}
+	for object in _objects():
+		if object.kind == "belt": existing[_room_tile_key(object)] = object
+	for k in existing:
+		if not line.belts.has(k): _store.delete(_world, str(existing[k].id))
+	for k in line.belts:
+		var links: Dictionary = line.belts[k]
+		var row: Dictionary = existing.get(k, {})
+		var fresh := GuestRoom.belt_row(Kitchen.xy(k), links, backdrop)
+		if row.is_empty():
+			row = fresh
+			row.dish = null
+			row.from = ""
+			_store.set_row(_world, "layout", str(row.id), row)
+		else:
+			for field in ["ins", "outs", "turn", "take", "facing"]: row[field] = fresh[field]
+		var plate: Variant = line.plates.get(k)
+		if plate is Dictionary and row.dish != null:
+			row.from = "" if str(plate.from) == k else str(plate.from)
+	_objects_cache = null
+	_occupancy_cache = null
 
 ## Why `piece` (an object as it would stand: kind, inventory_id, x, y, facing)
 ## cannot go there, or "". Every tile of a seat's footprint must be free floor,
@@ -3043,3 +3197,77 @@ func run_steps(count: int) -> Array:
 ## Sale cash from every room since this session was built.
 func sales_cash() -> int:
 	return _sales_cash
+
+# ---------------------------------------------------------------- kitchens (#100)
+
+## Every kitchen plot has a kitchen record; a plot that is no longer a kitchen
+## drops its record. A new kitchen's connectors follow the plot's counts.
+func _sync_kitchens() -> void:
+	if not _state.get("kitchens") is Dictionary: _state.kitchens = {}
+	var kitchens: Dictionary = _state.kitchens
+	for key in kitchens.keys():
+		if not Grid.is_room(_state.grid, key, "kitchen"): kitchens.erase(key)
+	for key in _state.grid.plots:
+		if not Grid.is_room(_state.grid, key, "kitchen") or kitchens.has(key): continue
+		var cell := Grid.cell(key)
+		var shape := Grid.shape(cell.x, cell.y)
+		kitchens[key] = Kitchen.create(Kitchen.layout_for(int(shape["in"]), int(shape.out)))
+
+## Kitchens tick on their own clock (Kitchen tick_seconds), every kitchen every
+## step, open or not. What they serve is paid at once.
+func _step_kitchens(count: int) -> void:
+	var kitchens: Variant = _state.get("kitchens")
+	if not kitchens is Dictionary or kitchens.is_empty(): return
+	var per_tick := maxi(1, roundi(float(Kitchen.balance().tick_seconds) / float(_configuration.service.step_seconds)))
+	for key in kitchens:
+		var kitchen: Dictionary = kitchens[key]
+		kitchen.steps = int(kitchen.steps) + count
+		while int(kitchen.steps) >= per_tick:
+			kitchen.steps = int(kitchen.steps) - per_tick
+			var events := Kitchen.tick(kitchen)
+			for event in events: _state.coins = mini(MAX_EXACT_INTEGER, int(_state.coins) + int(event.value))
+			var list: Array = kitchen_events.get_or_add(key, [])
+			list.append({"kind": "tick", "tick": int(kitchen.tick)})
+			list.append_array(events)
+			if list.size() > ROOM_EVENT_LIMIT: kitchen_events[key] = list.slice(list.size() - ROOM_EVENT_LIMIT)
+
+## A head or target in a request: a tile key "x,y", or a connector id.
+static func _kitchen_point(value: Variant) -> Variant:
+	if value is String: return value
+	if value is int or value is float: return int(value)
+	return null
+
+func _kitchen_command(request: Dictionary) -> Dictionary:
+	var kitchen: Variant = _state.get("kitchens", {}).get(str(request.get("kitchen", "")))
+	if not kitchen is Dictionary: return {"ok": false, "reason": "not_kitchen"}
+	var price := int(Kitchen.balance().belt_price)
+	match request.type:
+		"kitchen_draw":
+			var from: Variant = _kitchen_point(request.get("from"))
+			var to: Variant = _kitchen_point(request.get("to"))
+			if from == null or to == null or (to is String and not Kitchen.inside(Kitchen.xy(to))): return {"ok": false, "reason": "invalid_tile"}
+			if to is String and Kitchen.belt(kitchen, to) == null and int(_state.coins) < price: return {"ok": false, "reason": "no_cash"}
+			var drawn := Kitchen.draw(kitchen, from, to)
+			if not drawn.ok: return {"ok": false, "reason": "refused", "why": drawn.why}
+			if drawn.laid: _state.coins = int(_state.coins) - price
+			return {"ok": true, "changed": true, "laid": drawn.laid}
+		"kitchen_erase":
+			var erased := Kitchen.erase(kitchen, str(request.get("tile", "")))
+			if not erased.ok: return {"ok": false, "reason": "refused", "why": erased.why}
+			_state.coins = int(_state.coins) + price
+			return {"ok": true, "changed": true}
+		"kitchen_set_inlet":
+			var item: Variant = request.get("item")
+			var set := Kitchen.set_inlet(kitchen, int(request.get("id", -1)), item if item is String else null)
+			return {"ok": true, "changed": true} if set.ok else {"ok": false, "reason": "refused", "why": set.why}
+		"kitchen_toggle_outlet":
+			var toggled := Kitchen.toggle_outlet(kitchen, int(request.get("id", -1)))
+			return {"ok": true, "changed": true, "mode": toggled.mode} if toggled.ok else {"ok": false, "reason": "refused", "why": toggled.why}
+	return {"ok": false, "reason": "unknown_command"}
+
+## The side of tile `a` that neighbouring tile `b` is on: "N", "E", "S" or "W".
+static func _side_to(a: Dictionary, b: Dictionary) -> String:
+	var delta := Vector2i(int(b.x) - int(a.x), int(b.y) - int(a.y))
+	for side in Kitchen.SIDES:
+		if Kitchen.VEC[side] == delta: return side
+	return ""

@@ -111,7 +111,7 @@ test('a merge takes turns between its ways in', () => {
   assert.ok(Math.abs(salmon * 2 - served.length) <= 2, `salmon ${salmon} of ${served.length}`);
 });
 
-test('a closed loop keeps turning when packed, and tapping it reverses it', () => {
+test('a closed loop keeps turning when packed', () => {
   const s = E.createKitchen('W1in,S5out', { items: { 0: 'rice' } });
   // A 2×3 ring fed from the inlet through a junction would not be a closed loop, so
   // build the ring on its own, then fill it by hand.
@@ -124,10 +124,8 @@ test('a closed loop keeps turning when packed, and tapping it reverses it', () =
   const before = ring.map((k) => s.plates[k].id);
   E.tick(s);
   assert.deepEqual(ring.map((k) => s.plates[k].id), [before[5], ...before.slice(0, 5)], 'every plate moved one tile on');
-  ok(E.reverseLoop(s, K(4, 3)));
-  E.tick(s); E.tick(s);
-  assert.deepEqual(ring.map((k) => s.plates[k].id), before.slice(1).concat(before[0]), 'now running the other way');
-  assert.equal(E.reverseLoop(s, K(0, 1)).ok, false, 'belt from an inlet is not a loop');
+  assert.equal(E.loopAt(s, K(0, 1)), null, 'belt from an inlet is not a loop');
+  assert.equal(E.reverseLoop, undefined, 'no reversing');
 });
 
 test('erasing refunds in full and removes the links to the tile', () => {

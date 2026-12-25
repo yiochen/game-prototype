@@ -1,9 +1,11 @@
 extends SceneTree
-## Guest room (#89) rules, headless: room data, loop and chutes, market plates,
-## merges, piped drops and the signal, the tip-pile cap, saves and time away.
+## Guest room (#89) rules, headless: room data, the starter belt, market plates,
+## junction turns, piped drops and the signal, the tip-pile cap, saves, time
+## away, and editing the room's belt (room belts, 2026-12-24).
 const Session = preload("res://scripts/session.gd")
 const Away = preload("res://scripts/features/away.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
+const Kitchen = preload("res://scripts/features/kitchen.gd")
 var count := 0
 var failures: Array[String] = []
 
@@ -26,8 +28,9 @@ func run() -> void:
 	room_data()
 	layout()
 	market_plates_reach_guests()
-	merge_waits_for_ring()
+	junction_takes_turns()
 	piped_drops()
+	belt_editing()
 	tip_cap()
 	save_round_trip()
 	time_away()
@@ -54,16 +57,16 @@ func layout() -> void:
 	var objects: Array = session._objects()
 	var belts := objects.filter(func(o): return o.kind == "belt")
 	var seats := objects.filter(func(o): return o.kind == "seat")
-	check(belts.size() == 12 + 3, "12 loop tiles plus three chute tiles (W2, W3, W4): %d" % belts.size())
+	check(belts.size() == 12 + 1, "the starter belt is the 12-tile loop and the first inlet's tile: %d" % belts.size())
 	check(seats.size() == 4, "the room starts with four stools: %d" % seats.size())
 	check(session._configuration.floor.entrance == {"x": 3, "y": 9}, "the south door S3 admits on room tile (3,6)")
 	check(not session._configuration.floor.has("world_columns") or int(session._configuration.floor.world_columns) == 7, "no floor expansion")
-	var loop: Array = belts.filter(func(o): return str(o.id).begins_with("loop-"))
-	check(loop.all(func(o): return not str(o.next_id).is_empty()), "the loop is closed")
-	var w_end := session._object_by_id("hatch-W2-0")
-	check(not w_end.is_empty() and str(w_end.next_id).is_empty(), "a chute's last tile merges rather than links")
-	var north := Session.new_session(7, {"room": {"hatches": ["N3in", "W3in"]}})
-	check(north._object_by_id("hatch-N3-0").next_id == "hatch-N3-1", "a two-tile chute links along itself")
+	var line := session.room_line()
+	check(line.belts.has("0,2") and line.belts["0,2"].ins == ["W"] and line.belts["0,2"].outs == ["E"], "W2 sends plates onto (0,2), which runs into the loop")
+	check(line.belts["1,2"].ins.size() == 2 and line.belts["1,2"].outs == ["E"], "the inlet joins the loop at a junction on (1,2)")
+	check(not line.belts.has("0,3") and not line.belts.has("0,4"), "the outlet (W3) and the other inlet (W4) start unconnected")
+	check(Kitchen.loose_ends(line).is_empty(), "the starter belt has no loose ends")
+	check(session._valid_belt_links(session._objects(), session._configuration), "the starter belt's links agree")
 	for seat in session._objects().filter(func(o): return o.kind == "seat"):
 		check(session._seat_reachable(seat), "%s is reachable from the door" % seat.id)
 	check(objects.all(func(o): return o.kind != "chef"), "no chefs in the room")
@@ -86,46 +89,41 @@ func market_plates_reach_guests() -> void:
 			check(not per_tile.has(o.dish.id), "a plate is on one tile only")
 			per_tile[o.dish.id] = true
 
-func merge_waits_for_ring() -> void:
+## The inlet's plate and the loop's plate both want the junction (1,2): it takes
+## them in turn, and nothing drops (#100 rules).
+func junction_takes_turns() -> void:
 	var session := room_session()
 	session._state.entrance_open = false
-	var market := GuestRoom.market_inlet(session._configuration.room)
-	var target := session._object_by_id(market.loop_id)
-	var ring := session._object_by_id("loop-11") if market.loop_id == "loop-0" else {}
-	# Hold a plate on the ring tile just before the merge: the chute must wait.
-	for o in session._objects():
-		if o.id == market.loop_id: continue
-	var before := BeltRoutesHelper.incoming(session._objects(), str(target.id))
-	before.dish = {"id": "dish-900", "recipe_id": "market_nigiri"}
-	before.travel_elapsed = 0.0
-	var end := session._object_by_id(market.end_id)
-	end.dish = {"id": "dish-901", "recipe_id": "market_nigiri"}
-	end.travel_elapsed = float(session._configuration.service.belt_seconds_per_cell)
-	session.advance(0.05)
-	check(end.dish != null and end.dish.id == "dish-901", "a chute plate waits while a ring plate is about to arrive")
-	session.advance(3.0)
+	var ring := session._object_by_id("belt-1-3")
+	var feed := session._object_by_id("belt-0-2")
+	ring.dish = {"id": "dish-900", "recipe_id": "market_nigiri"}
+	feed.dish = {"id": "dish-901", "recipe_id": "market_nigiri"}
+	var duration := float(session._configuration.service.belt_seconds_per_cell)
+	session._state.room.market_elapsed = 0.0
+	session.advance(duration)
+	var junction := session._object_by_id("belt-1-2")
+	var first := str(junction.dish.id) if junction.dish != null else ""
+	check(first in ["dish-900", "dish-901"], "one of the two plates takes the junction: %s" % first)
+	var waiting := feed if first == "dish-900" else ring
+	check(waiting.dish != null and str(waiting.dish.id) != first, "the other waits its turn")
+	session.advance(duration * 2.0)
 	var seen := 0
 	for o in session._objects():
 		if o.kind == "belt" and o.dish != null and o.dish.id in ["dish-900", "dish-901"]: seen += 1
-	check(seen == 2, "both plates stay on the belts after the merge")
-	check(ring is Dictionary, "ring tile lookup")
+	check(seen == 2, "both plates stay on the belt after the merge")
 
 func piped_drops() -> void:
 	var session := room_session()
 	session._state.entrance_open = false
-	var piped := GuestRoom.piped_inlet(session._configuration.room)
-	check(piped.id == "hatch-W4", "the pipe feeds the last inlet: %s" % piped.get("id"))
-	# Block the inlet tile so every piped plate is dropped.
-	var start := session._object_by_id(piped.start_id)
-	start.dish = {"id": "dish-950", "recipe_id": "salmon_nigiri"}
-	session._object_by_id(piped.end_id).dish = {"id": "dish-951", "recipe_id": "salmon_nigiri"}
-	var target := session._object_by_id(piped.loop_id)
-	var ring := BeltRoutesHelper.incoming(session._objects(), str(target.id))
-	ring.dish = {"id": "dish-952", "recipe_id": "salmon_nigiri"}
-	session._state.room.piped = true
-	# Freeze the ring so the chute cannot drain.
+	var piped: Dictionary = session._room_inlets().piped
+	check(piped.id == "hatch-W2", "the pipe feeds the last inlet the belt starts from: %s" % piped.get("id"))
+	# Fill the belt so every piped plate is dropped.
+	var n := 950
 	for o in session._objects():
-		if str(o.id).begins_with("loop-"): o.dish = {"id": "dish-%d" % (960 + int(str(o.id).substr(5))), "recipe_id": "salmon_nigiri"}
+		if o.kind == "belt":
+			o.dish = {"id": "dish-%d" % n, "recipe_id": "salmon_nigiri"}
+			n += 1
+	session._state.room.piped = true
 	var drops := 0
 	for i in range(10):
 		for event in session.advance(1.0):
@@ -136,6 +134,50 @@ func piped_drops() -> void:
 	check(GuestRoom.signal_on(session._state, session._configuration.room), "the drop signal shows after a drop")
 	session.advance(11.0)
 	check(not GuestRoom.signal_on(session._state, session._configuration.room), "the signal clears 10 s after the last drop")
+
+## The Belt tab's commands: tap-ghost steps, joins, the outlet, taking belt up,
+## what belt may not go on; guests never cross it.
+func belt_editing() -> void:
+	var session := room_session()
+	session._state.entrance_open = false
+	check(session.command({"type": "editor_layer", "layer": "belt"}).ok, "the palette has a Belt tab")
+	var bad := session.command({"type": "editor_select", "id": "belt-1-2"})
+	check(not bad.ok and bad.reason == "belt_tab", "belt is never selected as a piece")
+	var laid := session.command({"type": "editor_belt_draw", "from": "1,3", "to": "0,3"})
+	check(laid.ok and laid.laid, "belt draws from the loop onto free floor: %s" % laid)
+	var line := session.room_line()
+	check(line.belts["1,3"].outs.size() == 2 and line.belts["0,3"].ins == ["E"], "the loop tile becomes a junction feeding the new tile")
+	check(Kitchen.loose_ends(line) == ["0,3"], "the new tile is a loose end until it goes somewhere")
+	var outlet := session.command({"type": "editor_belt_draw", "from": "0,3", "to": 1})
+	check(outlet.ok and session.room_line().belts["0,3"].outs == ["W"], "the tile runs into the outlet W3 (connector 1)")
+	var returned := 0
+	for i in range(40):
+		for event in session.advance(1.0):
+			if event.type == "plate_returned": returned += 1
+	check(returned > 0 and int(session._state.room.returned) == returned, "the outlet takes plates back to the kitchen: %d" % returned)
+	var seat := session._object_by_id("seat-1")
+	var under := session.command({"type": "editor_belt_draw", "from": "1,2", "to": "%d,%d" % [int(seat.x), int(seat.y) - 3 - 0]})
+	check(not under.ok and under.get("why", "") == "Belt can't go under pieces", "belt never goes under a piece: %s" % under)
+	var stool := session.command({"type": "editor_move", "id": "seat-1", "x": 0, "y": 6})
+	check(not stool.ok, "a piece never goes on belt: %s" % stool)
+	# Belt up to the doorstep is refused.
+	check(session.command({"type": "editor_belt_draw", "from": "3,4", "to": "3,5"}).ok, "belt goes down from the loop's bottom row")
+	var door := session.command({"type": "editor_belt_draw", "from": "3,5", "to": "3,6"})
+	check(not door.ok and door.get("why", "") == "Keep the doorway clear", "belt never goes on the doorstep: %s" % door)
+	var flood := session._door_flood()
+	check(not flood.has(Vector2i(3, 8)), "guests never walk on belt")
+	var erased := session.command({"type": "editor_belt_erase", "tile": "3,5"})
+	check(erased.ok and not session.room_line().belts.has("3,5") and session.room_line().belts["3,4"].outs.size() == 1, "taking a tile up removes it and its links")
+	check(session._door_flood().has(Vector2i(3, 8)), "the floor is walkable again")
+	check(session.command({"type": "editor_belt_reverse", "tile": "3,2"}).reason == "unknown_command", "there is no reversing (user, 2026-12-25)")
+	# A second inlet joined to the belt: the pipe now feeds it.
+	var w4 := session.command({"type": "editor_belt_draw", "from": 2, "to": "0,4"})
+	var joined := session.command({"type": "editor_belt_draw", "from": "0,4", "to": "1,4"})
+	check(w4.ok and joined.ok and session._room_inlets().piped.id == "hatch-W4", "joining W4 makes it the piped inlet")
+	check(session._valid_store(session._store, session._configuration), "the edited room is valid")
+	var restored := Session.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(session.save_data()))), "an edited belt saves and loads")
+	check(restored.room_line().belts.has("0,4"), "the edited belt survives the save")
 
 func tip_cap() -> void:
 	var session := room_session()
@@ -184,10 +226,10 @@ func commands_and_locks() -> void:
 	check(snap.palette.goods.all(func(g): return g.kind != "belt"), "the palette sells no belts")
 	check(not session.command({"type": "staff_place", "inventory_id": "chef-1", "x": 3, "y": 4}).ok, "there are no chefs to place")
 	check(session.command({"type": "set_mode", "mode": "edit"}).ok, "Edit opens")
-	var moved := session.command({"type": "editor_move", "id": "loop-0", "x": 0, "y": 3})
-	check(not moved.ok and moved.reason == "fixed_loop", "the loop cannot be moved: %s" % moved)
-	var removed := session.command({"type": "editor_remove", "id": "hatch-W2-0"})
-	check(not removed.ok and removed.reason == "fixed_loop", "a chute cannot be removed")
+	var moved := session.command({"type": "editor_move", "id": "belt-1-4", "x": 0, "y": 3})
+	check(not moved.ok and moved.reason == "fixed_loop", "belt is not moved as a piece: %s" % moved)
+	var removed := session.command({"type": "editor_remove", "id": "belt-0-2"})
+	check(not removed.ok and removed.reason == "fixed_loop", "belt is not sold as a piece")
 	var stool := session.command({"type": "editor_move", "id": "seat-1", "x": 2, "y": 4})
 	check(stool.ok, "stools still move: %s" % stool)
 
@@ -247,12 +289,6 @@ func street_walk() -> void:
 	var west := Session.new_session(7, {"room": {"door": "W5"}})
 	check(GuestRoom.outward(west._configuration.room) == Vector2.LEFT, "a west door walks guests out to the west")
 	check(not GuestRoom.street_walks({"door": "N3"}), "a north door has no street walk")
-
-class BeltRoutesHelper:
-	static func incoming(objects: Array, identity: String) -> Dictionary:
-		for tile in objects:
-			if tile.kind == "belt" and tile.get("next_id", "") == identity: return tile
-		return {}
 
 ## A room with only the far stool (seat-1, top left) and a guest walking up the
 ## east corridor towards it.

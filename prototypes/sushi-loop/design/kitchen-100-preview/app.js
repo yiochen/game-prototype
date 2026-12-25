@@ -406,7 +406,6 @@ function tap(p) {
   }
   if (hatch) return hatch.kind === 'in' ? openPicker(hatch) : toggle(hatch);
   const piece = beltAt(p);
-  if (piece && E.loopAt(S, piece)) { const k = piece; E.reverseLoop(S, k); save(); return callout('Loop reversed', { x: p.x, y: p.y - 20 }, false); }
 }
 function lay1(g) {
   const r = E.draw(S, g.head, g.to);
@@ -427,10 +426,6 @@ function removeActive() {
   if (!r.ok) return;
   delete pointers[active]; if (r.refund) { rise(at, r.refund); roll(); } save();
   select(back);
-}
-function reverseActive() {
-  if (typeof active !== 'string' || !E.loopAt(S, active)) return;
-  E.reverseLoop(S, active); save(); callout('Loop reversed', pointFor(active), false); render();
 }
 
 // ---------------------------------------------------------------- inlet picker
@@ -459,23 +454,22 @@ $('#pickerRow').addEventListener('click', (e) => {
 // ---------------------------------------------------------------- palette and HUD
 const band = $('#band');
 // The build sheet acts on the active tile: take it up (refunded; the selection steps back
-// to what fed it), or reverse the closed loop it is on.
+// to what fed it). No Reverse: it gets complicated with joins and splitters.
 function renderBand() {
-  const tile = typeof active === 'string' ? active : null, loop = tile && E.loopAt(S, tile);
+  const tile = typeof active === 'string' ? active : null;
   const tools = [
     { id: 'remove', name: 'Remove', inner: '<span class="ui-glyph g-trash"></span>', chip: B.beltPrice ? '<span class="ui-chip ok">Refunds</span>' : '', on: !!tile, label: 'Remove the selected belt tile, refunded in full' },
-    { id: 'reverse', name: 'Reverse', inner: '<span class="rev">⟲</span>', chip: '', on: !!loop, label: 'Reverse the closed loop the selected tile is on' },
   ];
   band.innerHTML = tools.map((x) => `<button class="good" data-tool="${x.id}" ${x.on ? '' : 'disabled'} aria-label="${x.label}"><span class="thumb">${x.inner}</span><span class="name">${x.name}</span>${x.chip}</button>`).join('');
 }
-band.addEventListener('click', (e) => { const b = e.target.closest('.good'); if (!b || b.disabled) return; if (b.dataset.tool === 'remove') removeActive(); else reverseActive(); });
+band.addEventListener('click', (e) => { const b = e.target.closest('.good'); if (!b || b.disabled) return; if (b.dataset.tool === 'remove') removeActive(); });
 function render() {
   $('#palette').hidden = !open;
   $('#buildLabel').textContent = open ? 'Done' : 'Build';
   $('#build').setAttribute('aria-expanded', open);
   const ins = $('#instruction');
   ins.hidden = !open;
-  ins.textContent = active == null ? 'tap an inlet or your belt' : (B.beltPrice ? `tap a ghost to lay belt · $${B.beltPrice}` : 'tap a ghost to lay belt');
+  ins.textContent = active == null ? 'tap an inlet or your belt' : (B.beltPrice ? `tap a lit tile to lay belt · $${B.beltPrice}` : 'tap a lit tile to lay belt');
   renderBand();
 }
 function roll() {

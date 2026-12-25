@@ -4,10 +4,14 @@ const FloorPresentation = preload("res://scripts/floor_presentation.gd")
 const BuildPalette = preload("res://scripts/features/build_palette.gd")
 ## Room grid (#86): a plain stand-in screen until the real home screen (#88).
 const GridScreen = preload("res://scripts/grid/grid_screen.gd")
+const KitchenScreenScript = preload("res://scripts/kitchen/kitchen_screen.gd")
+const Kitchen = preload("res://scripts/features/kitchen.gd")
 const UiPlayground = preload("res://scripts/ui/ui_playground.gd")
 const Cheats = preload("res://scripts/cheats.gd")
 const CheatMenu = preload("res://scripts/cheat_menu.gd")
 const GridRules = preload("res://scripts/grid/grid.gd")
+## The Belt tab's active head: a room tile key, an inlet's connector id, or null.
+var belt_head: Variant = null
 var grid_screen: GridScreen
 ## ‹ Pier: in a guest room, back to the grid (#88).
 var pier_button: UiHud
@@ -35,6 +39,8 @@ const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const WorkshopPresentation = preload("res://scripts/workshop_presentation.gd")
 const SceneTransition = preload("res://scripts/scene_transition.gd")
 var workshop_ui: WorkshopPresentation
+## A kitchen's room (#100), over the grid.
+var kitchen_ui: KitchenScreenScript
 var transition: SceneTransition
 const CashFlights = preload("res://scripts/cash_flights.gd")
 const AwayNotice = preload("res://scripts/away_notice.gd")
@@ -214,6 +220,14 @@ func _make_grid_screen() -> void:
 		_refresh()
 		world.grab_focus())
 	grid_screen.enter_room_requested.connect(_enter_room)
+	grid_screen.enter_kitchen_requested.connect(_enter_kitchen)
+	kitchen_ui = KitchenScreenScript.new()
+	kitchen_ui.art = world.art
+	kitchen_ui.dispatch = _kitchen_command
+	kitchen_ui.tapped.connect(func(): audio.play_cue("click"))
+	kitchen_ui.leave_requested.connect(_leave_kitchen)
+	add_child(kitchen_ui)
+	move_child(kitchen_ui, grid_screen.get_index() + 1)
 	grid_screen.dock_requested.connect(_open_landmark)
 	_open_grid.call_deferred()
 	pier_button = UiHud.new()
@@ -245,6 +259,31 @@ func _enter_room(key: String) -> void:
 		_refresh()
 		world.update_layout()
 		world.grab_focus(), func(): return world.get_global_rect().get_center() if world.portrait.size == Vector2.ZERO else world.portrait.get_center())
+
+## Enter a kitchen from the grid (#100): the iris closes on its plot and reopens on the kitchen.
+func _enter_kitchen(key: String) -> void:
+	if save_blocked or backgrounded or transition.busy or kitchen_ui.visible: return
+	if not session.snapshot().get("kitchens", {}).has(key): return
+	transition.play(grid_screen.plot_point(key), func():
+		session.kitchen_events.erase(key)
+		kitchen_ui.reduced_motion = world.reduced_motion
+		kitchen_ui.open(key, session.snapshot())
+		_refresh(), func(): return kitchen_ui.area.get_center())
+
+## ‹ Pier or Back in a kitchen: back to the grid with the kitchen selected.
+func _leave_kitchen() -> void:
+	if save_blocked or backgrounded or transition.busy or not kitchen_ui.visible: return
+	var key := kitchen_ui.key
+	transition.play(kitchen_ui.pier.get_global_rect().get_center(), func():
+		kitchen_ui.hide()
+		_open_grid(key), func(): return grid_screen.plot_point(key))
+
+## A kitchen screen command: run, refresh the screen, save.
+func _kitchen_command(request: Dictionary) -> Dictionary:
+	if save_blocked or backgrounded: return {"ok": false, "reason": "blocked"}
+	var result := dispatch(request)
+	_refresh()
+	return result
 
 ## ‹ Pier or system Back in a room: back to the grid with that room still selected.
 func _leave_room() -> void:
@@ -487,8 +526,9 @@ func _layout_for_safe_top(top_inset: float) -> void:
 	if expedition_ui != null:
 		expedition_ui.safe_top = maxf(top_inset, world.diagnostic_header_height)
 		expedition_ui.layout(scene_area)
-	if workshop_ui != null: workshop_ui.layout(scene_area, maxf(top_inset, world.diagnostic_header_height))
+	if workshop_ui != null: workshop_ui.layout(scene_area, maxf(top_inset, world.diagnostic_header_height), world.sky_height)
 	_layout_grid(scene_area, maxf(top_inset, world.diagnostic_header_height))
+	if kitchen_ui != null: kitchen_ui.layout(scene_area, maxf(top_inset, world.diagnostic_header_height), world.sky_height)
 	_layout_hud(area, unit)
 	# Editor controls share the same contained portrait and root input coordinates.
 	editor_ui.size = size
@@ -591,6 +631,9 @@ func _refresh() -> void:
 		workshop_ui.refresh(world.state)
 	if transition != null: transition.reduced_motion = world.reduced_motion
 	if grid_screen != null and grid_screen.visible: grid_screen.refresh(world.state)
+	if kitchen_ui != null and kitchen_ui.visible:
+		kitchen_ui.refresh(world.state, session.kitchen_events.get(kitchen_ui.key, []))
+		session.kitchen_events.erase(kitchen_ui.key)
 	var on_room := grid_screen != null and not grid_screen.visible
 	world.prune_dish_flights()
 	var editing: bool = world.state.get("mode", "live") == "edit"
@@ -605,6 +648,7 @@ func _refresh() -> void:
 			edit_pill.position.x = world.hud_area().end.x - 10.0 * _hud_unit - edit_pill.size.x
 		if cash_pill.amount != _shown_coins(): cash_pill.set_amount(_shown_coins())
 	if world.state.editor.layer == "floor": editor_ui.active_item = str(world.state.editor.get("floor_brush",""))
+	_settle_belt_head()
 	editor_ui.reduced_motion = world.reduced_motion
 	editor_ui.pickup_active = gesture_lifted
 	editor_ui.set_state(world.state, world.hud_area())
@@ -662,11 +706,13 @@ func _selected_object(scene: Dictionary = {}) -> Dictionary:
 
 func _editor_command(value: Dictionary) -> Dictionary:
 	if save_blocked: return {"ok": false, "reason": "save_blocked"}
+	if value.type == "belt_tool": return _belt_tool(str(value.get("tool", "")))
 	var result := dispatch(value)
 	if result.get("ok", false):
 		if value.type in ["set_mode", "editor_layer", "editor_remove"]:
 			armed_item.clear()
 			editor_ui.active_item = ""
+		if value.type in ["set_mode", "editor_layer"]: belt_head = null
 		if value.type == "set_mode":
 			_cancel_gesture()
 		audio.play_cue("click")
@@ -753,6 +799,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	gesture_started_in_tray = false
 	if _painting_floor():
 		gesture_kind="floor_paint";tap_object="";_paint_floor_segment(local,local);get_viewport().set_input_as_handled();return
+	# The Belt tab: a tap builds, a drag pans (room belts, 2026-12-24).
+	if world.belt_building():
+		gesture_kind = "belt"; tap_object = ""; get_viewport().set_input_as_handled(); return
 	# Cash, the jar and tea requests take taps first, even behind furniture.
 	tap_tip = world.tip_target_at(_world_position(local))
 	if not tap_tip.is_empty():
@@ -810,7 +859,7 @@ func _input(event: InputEvent) -> void:
 			gesture_dragged = true
 		if gesture_kind == "inventory_scroll":
 			editor_ui.scroll_by(-change.x)
-		elif gesture_kind == "pan" and gesture_dragged:
+		elif gesture_kind in ["pan", "belt"] and gesture_dragged:
 			_pan(change)
 		elif (gesture_dragged or gesture_lifted) and gesture_kind in ["inventory","object"]:
 			if gesture_kind == "object": gesture_lifted = true
@@ -823,6 +872,8 @@ func _input(event: InputEvent) -> void:
 				editor_ui.commit_scroll()
 			elif gesture_kind == "inventory_pending" and not gesture_dragged and _pickup_allowed():
 				_arm_item(gesture_item)
+			elif gesture_kind == "belt" and not gesture_dragged:
+				belt_tap(_world_position(local))
 			elif gesture_kind == "pan" and not gesture_dragged and not tap_tip.is_empty():
 				_tip_tap(tap_tip)
 			elif gesture_kind == "pan" and not gesture_dragged and not tap_object.is_empty():
@@ -986,6 +1037,9 @@ func _notification(what: int) -> void:
 			_cancel_gesture()
 			_editor_command({"type": "editor_select", "id": null})
 			return
+		if what == NOTIFICATION_WM_GO_BACK_REQUEST and kitchen_ui != null and kitchen_ui.visible:
+			if not kitchen_ui.back(): _leave_kitchen()
+			return
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST and grid_screen != null and grid_screen.visible and grid_screen.back(): return
 		# Back hides the build palette, then leaves the room for the pier.
 		if what == NOTIFICATION_WM_GO_BACK_REQUEST and grid_screen != null and not grid_screen.visible and session.snapshot().get("mode", "live") == "edit":
@@ -1077,7 +1131,7 @@ func _music_scene() -> String:
 
 ## A full-screen scene (Workshop room, expedition) hides the restaurant.
 func _restaurant_covered() -> bool:
-	return (workshop_ui != null and workshop_ui.visible) or (expedition_ui != null and expedition_ui.visible)
+	return (workshop_ui != null and workshop_ui.visible) or (expedition_ui != null and expedition_ui.visible) or (kitchen_ui != null and kitchen_ui.visible)
 
 func _wall_clock() -> float:
 	return frozen_clock if frozen_clock >= 0.0 else Time.get_unix_time_from_system()
@@ -1416,3 +1470,61 @@ func _present_tip_event(event: Dictionary) -> void:
 					world.tip_effects.append({"kind": "hint", "start": world.time})
 				"lost":
 					world.tip_effects.append({"kind": "lost", "x": from.x, "y": from.y, "start": world.time})
+
+
+# ---------------------------------------------------------------- Belt tab (room belts, 2026-12-24)
+## The active head stays on what still exists: a tile taken up elsewhere drops it.
+func _settle_belt_head() -> void:
+	var line: Dictionary = world.belt_line() if world.belt_building() else {}
+	if line.is_empty(): belt_head = null
+	elif belt_head is String and not line.belts.has(belt_head): belt_head = null
+	world.belt_head = belt_head
+	editor_ui.set_belt_tools(belt_head is String, belt_head != null)
+
+func _select_belt(head: Variant) -> void:
+	belt_head = head
+	_refresh()
+
+## One tap on the room in the Belt tab, in the room view's coordinates: the kitchen's rules.
+func belt_tap(p: Vector2) -> void:
+	var hatch: int = world.belt_connector_at(p)
+	var line: Dictionary = world.belt_line()
+	var g: Dictionary = world.belt_ghost_at(p, hatch)
+	if not g.is_empty():
+		var result := _editor_command({"type": "editor_belt_draw", "from": g.head, "to": g.to})
+		if not result.get("ok", false):
+			editor_ui.say(str(result.get("why", "Belt can't go there")), true)
+			return
+		if g.kind == "build": _select_belt(g.to)
+		else:
+			_select_belt(null)
+			editor_ui.say("Joined" if g.kind == "joint" else "Runs into the outlet", false)
+		return
+	if hatch >= 0:
+		if Kitchen.connector(line, hatch).kind == "in": _select_belt(null if belt_head is int and int(belt_head) == hatch else hatch)
+		else: editor_ui.say("Plates here go back to the kitchen", false)
+		return
+	var piece: String = world.belt_at(p)
+	if piece != "":
+		_select_belt(null if belt_head is String and belt_head == piece else piece)
+		return
+	# A piece on the tapped floor: say why belt cannot go there.
+	var tile: Array = world.belt_tiles_at(p)
+	if not tile.is_empty():
+		var why: String = session.belt_blocked(str(tile[-1]))
+		if why != "":
+			editor_ui.say(why, true)
+			return
+	_select_belt(null)
+
+func _belt_tool(tool: String) -> Dictionary:
+	if not belt_head is String: return {"ok": false, "reason": "no_belt"}
+	var head: String = belt_head
+	var result := {"ok": false}
+	if tool == "remove":
+		var back: Variant = Kitchen.feeder_of(world.belt_line(), head)
+		result = dispatch({"type": "editor_belt_erase", "tile": head})
+		if result.get("ok", false): belt_head = back
+	if result.get("ok", false): audio.play_cue("click")
+	_refresh()
+	return result

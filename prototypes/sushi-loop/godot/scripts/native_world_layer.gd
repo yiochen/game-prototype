@@ -53,6 +53,7 @@ func sync() -> void:
 	native_view.ground_shadows_enabled = source_view.ground_shadows_enabled
 	native_view.editor_preview = source_view.editor_preview
 	native_view.editor_selection_alpha = source_view.editor_selection_alpha
+	native_view.belt_head = source_view.belt_head
 	# Transform the authoritative layout once. Re-running its aspect-ratio min()
 	# at float native dimensions can turn a256px cell into255.99998px.
 	native_view.portrait = Rect2(Vector2.ZERO, native_view.size)

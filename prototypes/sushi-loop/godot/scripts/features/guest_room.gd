@@ -1,9 +1,12 @@
 extends RefCounted
-## Guest room (#89): one 7x7 room on the room grid. The belt loop is fixed; the
-## door and the pipe hatches are data (`room.door` "S3", `room.hatches`
-## ["W3in", ...]), and the chutes, the stools they replace, the entrance and
-## the merges into the loop all follow from them. Approved preview:
-## design/guest-room-89-preview/. Content: content/guest_room.json.
+## Guest room (#89): one 7x7 room on the room grid. The door and the pipe
+## hatches are data (`room.door` "S3", `room.hatches` ["W2in", ...]). The belt is
+## the player's (room belts, approved 2026-12-24, design/room-belt-preview/): it
+## follows the #100 kitchen's rules (scripts/features/kitchen.gd) on the room's
+## belt tiles, which carry the kitchen's links (`ins`, `outs`, `turn`, `take`).
+## A new room starts with its first inlet feeding the 5x3 loop; every other
+## hatch starts unconnected. Approved room art: design/guest-room-89-preview/.
+## Content: content/guest_room.json.
 ##
 ## Room tiles are (x, y) in 0..size-1; floor cells add the backdrop rows.
 ## Owns the `room` slice:
@@ -21,13 +24,19 @@ const STEP := {"north": Vector2i.UP, "east": Vector2i.RIGHT, "south": Vector2i.D
 ## Facing into the room from each wall.
 const INWARD := {"N": "south", "S": "north", "W": "east", "E": "west"}
 const OPPOSITE := {"north": "south", "south": "north", "east": "west", "west": "east"}
+const Kitchen = preload("res://scripts/features/kitchen.gd")
+## A kitchen side letter to a layout facing.
+const NAME := {"N": "north", "E": "east", "S": "south", "W": "west"}
 
 static func content() -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(PATH))
 
 static func initial() -> Dictionary:
 	# `painted`: this room's floor tiles, "x,y" to a pattern id (#90).
-	return {"market_elapsed": 0.0, "piped": false, "piped_elapsed": 0.0, "drops": 0, "since_drop": null, "painted": {}}
+	# `belt_elapsed`: seconds into the belt's tick (one tile per tick, #100 rules).
+	# `belt_tick`, `returned`: belt ticks run, plates sent back through outlets.
+	return {"market_elapsed": 0.0, "piped": false, "piped_elapsed": 0.0, "drops": 0, "since_drop": null, "painted": {},
+		"belt_elapsed": 0.0, "belt_tick": 0, "returned": 0}
 
 # ---------------------------------------------------------------- slots
 
@@ -43,8 +52,8 @@ static func parse_hatch(text: Variant) -> Dictionary:
 	slot.kind = kind
 	return slot
 
-## A hatch needs a straight chute into the loop: beside rows 2-4 on the side
-## walls, above or below columns 1-5 on the north and south walls.
+## Where a hatch may sit: beside rows 2-4 on the side walls, above or below
+## columns 1-5 on the north and south walls (the #89 slots).
 static func hatch_slot(wall: String, at: int) -> bool:
 	return at >= 2 and at <= 4 if wall in ["W", "E"] else at >= 1 and at <= 5
 
@@ -85,15 +94,6 @@ static func loop_tiles() -> Array:
 	ring.append(Vector2i(1, 3))
 	return ring
 
-## Chute tiles from the wall inward.
-static func chute_tiles(hatch: Dictionary) -> Array:
-	var at := int(hatch.at)
-	match hatch.wall:
-		"W": return [Vector2i(0, at)]
-		"E": return [Vector2i(6, at)]
-		"N": return [Vector2i(at, 0), Vector2i(at, 1)]
-		_: return [Vector2i(at, 6), Vector2i(at, 5)]
-
 static func hatch_id(hatch: Dictionary) -> String:
 	return "hatch-%s%d" % [hatch.wall, hatch.at]
 
@@ -112,24 +112,64 @@ static func _direction(from: Vector2i, to: Vector2i) -> String:
 		if STEP[key] == to - from: return key
 	return ""
 
-## Layout rows for a new room: the loop first (so its ring links before any
-## chute), then the chutes wall-to-loop for inlets and loop-to-wall for
-## outlets, then the starting stools (minus any a chute took).
-static func objects(room: Dictionary, backdrop: int) -> Array:
-	var rows: Array = []
+## The room's hatches as kitchen connectors (index = id): inlets send nothing
+## on their own (the market and pipes place plates), outlets take plates back
+## to the kitchen ("clear").
+static func connectors(room: Dictionary) -> Array:
+	var result: Array = []
+	for hatch in hatches(room):
+		result.append({"id": result.size(), "wall": hatch.wall, "at": int(hatch.at), "kind": hatch.kind, "item": null,
+			"mode": "clear" if hatch.kind == "out" else null, "feed": 0})
+	return result
+
+## A belt tile's layout id, from its room tile.
+static func belt_id(tile: Vector2i) -> String:
+	return "belt-%d-%d" % [tile.x, tile.y]
+
+## A belt layout row for room tile `tile` with kitchen links `links`.
+static func belt_row(tile: Vector2i, links: Dictionary, backdrop: int) -> Dictionary:
+	var outs: Array = links.outs
+	var ins: Array = links.ins
+	var facing := "east"
+	if not outs.is_empty(): facing = NAME[outs[0]]
+	elif not ins.is_empty(): facing = NAME[Kitchen.OPP[ins[0]]]
+	return {"id": belt_id(tile), "kind": "belt", "x": tile.x, "y": tile.y + backdrop, "facing": facing,
+		"ins": ins.duplicate(), "outs": outs.duplicate(), "turn": int(links.get("turn", 0)), "take": int(links.get("take", 0))}
+
+## The starter belt: the first inlet into the 5x3 loop (user, 2026-12-24).
+static func starter_line(room: Dictionary) -> Dictionary:
+	var line := {"tick": 0, "connectors": connectors(room), "belts": {}, "plates": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
 	var ring := loop_tiles()
-	var taken := {}
 	for i in ring.size():
 		var cell: Vector2i = ring[i]
-		rows.append({"id": "loop-%d" % i, "kind": "belt", "x": cell.x, "y": cell.y + backdrop, "facing": _direction(cell, ring[(i + 1) % ring.size()])})
-		taken[cell] = true
-	for hatch in hatches(room):
-		var cells := chute_tiles(hatch)
-		var facing: String = INWARD[hatch.wall] if hatch.kind == "in" else OPPOSITE[INWARD[hatch.wall]]
-		for i in cells.size():
-			var cell: Vector2i = cells[i]
-			rows.append({"id": "%s-%d" % [hatch_id(hatch), i], "kind": "belt", "x": cell.x, "y": cell.y + backdrop, "facing": facing})
-			taken[cell] = true
+		var next: Vector2i = ring[(i + 1) % ring.size()]
+		var from := Kitchen.key(cell.x, cell.y)
+		if not line.belts.has(from): line.belts[from] = {"ins": [], "outs": [], "turn": 0, "take": 0}
+		Kitchen.draw(line, from, Kitchen.key(next.x, next.y))
+	for c in line.connectors:
+		if c.kind != "in": continue
+		var mouth: String = Kitchen.mouth_of(c).tile
+		Kitchen.draw(line, int(c.id), mouth)
+		for s in Kitchen.SIDES:
+			var n := Kitchen.step(mouth, s)
+			if n != mouth and line.belts.has(n) and Kitchen.links_of(line.belts[n]).size() > 0 and ring.has(Kitchen.xy(n)):
+				Kitchen.draw(line, mouth, n)
+				break
+		break
+	return line
+
+## Layout rows for a new room: the starter belt, then the starting stools (minus
+## any on belt).
+static func objects(room: Dictionary, backdrop: int) -> Array:
+	var rows: Array = []
+	var line := starter_line(room)
+	var taken := {}
+	var keys: Array = line.belts.keys()
+	keys.sort()
+	for k in keys:
+		var tile := Kitchen.xy(k)
+		rows.append(belt_row(tile, line.belts[k], backdrop))
+		taken[tile] = true
 	var stools := 0
 	for value in room.get("stools", []):
 		var cell := Vector2i(int(value[0]), int(value[1]))
@@ -138,18 +178,13 @@ static func objects(room: Dictionary, backdrop: int) -> Array:
 		rows.append({"id": "seat-%d" % stools, "kind": "seat", "x": cell.x, "y": cell.y + backdrop, "facing": "south" if cell.y < 3 else "north", "inventory_id": "stool-plain"})
 	return rows
 
-## Inlets in order, each with the chute tile plates appear on (`start_id`),
-## its last tile (`end_id`) and the loop tile it feeds (`loop_id`).
+## Inlets in order: hatch id, connector index and mouth tile (room tile).
 static func inlets(room: Dictionary) -> Array:
 	var result: Array = []
-	var ring := loop_tiles()
-	for hatch in hatches(room):
-		if hatch.kind != "in": continue
-		var cells := chute_tiles(hatch)
-		var last: Vector2i = cells[cells.size() - 1]
-		var feeds: Vector2i = last + STEP[INWARD[hatch.wall]]
-		result.append({"id": hatch_id(hatch), "wall": hatch.wall, "at": hatch.at, "start_id": "%s-0" % hatch_id(hatch),
-			"end_id": "%s-%d" % [hatch_id(hatch), cells.size() - 1], "loop_id": "loop-%d" % ring.find(feeds)})
+	for c in connectors(room):
+		if c.kind != "in": continue
+		var mouth := Kitchen.xy(Kitchen.mouth_of(c).tile)
+		result.append({"id": "hatch-%s%d" % [c.wall, c.at], "wall": c.wall, "at": c.at, "connector": int(c.id), "mouth_x": mouth.x, "mouth_y": mouth.y, "side": c.wall})
 	return result
 
 ## The inlet market plates come out of (the first), and the one a pipe feeds
@@ -177,11 +212,12 @@ static func valid(state: Dictionary) -> bool:
 	var data: Variant = state.get("room")
 	if data == null: return true
 	if not data is Dictionary: return false
-	for key in ["market_elapsed", "piped_elapsed"]:
+	for key in ["market_elapsed", "piped_elapsed", "belt_elapsed"]:
 		if not (data.get(key) is float or data.get(key) is int) or float(data[key]) < 0.0: return false
 	if not data.get("piped") is bool: return false
-	var drops: Variant = data.get("drops")
-	if not (drops is float or drops is int) or float(drops) < 0.0 or float(drops) != floorf(float(drops)): return false
+	for key in ["drops", "belt_tick", "returned"]:
+		var count: Variant = data.get(key)
+		if not (count is float or count is int) or float(count) < 0.0 or float(count) != floorf(float(count)): return false
 	var since: Variant = data.get("since_drop")
 	if not (since == null or ((since is float or since is int) and float(since) >= 0.0)): return false
 	var painted: Variant = data.get("painted")
@@ -194,7 +230,7 @@ static func valid(state: Dictionary) -> bool:
 static func normalize(state: Dictionary) -> void:
 	var data: Variant = state.get("room")
 	if not data is Dictionary: return
-	data.drops = int(data.drops)
+	for key in ["drops", "belt_tick", "returned"]: data[key] = int(data[key])
 
 ## Whether the drop signal (⚠) shows: within the signal window of the last drop.
 static func signal_on(state: Dictionary, room: Dictionary) -> bool:

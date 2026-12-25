@@ -8,7 +8,7 @@
 //   way out (a junction) takes turns between them and prefers a free tile over a
 //   taken one. Nothing looks at a plate to decide where it goes.
 // - A tile with no way out is a loose end: plates stack up against it.
-// - Tapping a closed loop reverses it. Erasing refunds in full.
+// - Erasing refunds in full. No reversing (it gets complicated with joins and splitters).
 // The Godot port follows this file; tests: tests/kitchen-100.test.js.
 import { BALANCE as B } from './balance.js';
 
@@ -210,14 +210,6 @@ export function loopAt(state, k) {
     at = step(at, b.outs[0]);
   }
   return at === k ? tiles : null;
-}
-export function reverseLoop(state, k) {
-  const tiles = loopAt(state, k);
-  if (!tiles) return fail('Only a closed loop can be reversed.');
-  for (const t of tiles) { const b = state.belts[t]; [b.ins, b.outs] = [b.outs, b.ins]; b.turn = 0; b.take = 0; }
-  // Plates keep their tiles; their next step follows the new direction.
-  for (const t of tiles) if (state.plates[t]) state.plates[t].from = t;
-  return { ok: true, tiles };
 }
 
 // ---------------------------------------------------------------- connectors in play

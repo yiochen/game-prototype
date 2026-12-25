@@ -73,6 +73,7 @@ var _signature := ""
 ## is the way out (user, 2026-12-13: no tag): its noren sways and a cyan interactable glow
 ## (#61) breathes round the opening; a press flaps the curtain.
 class RoomArt extends Control:
+	const RoomView = preload("res://scripts/restaurant_view.gd")
 	const OPENING := Rect2(53, 296, 152, 234)
 	const CURTAIN_TOP := 301.0
 	const CURTAIN_BOTTOM := 393.0
@@ -80,6 +81,8 @@ class RoomArt extends Control:
 	const NIGHT := Color("1b2137")
 	var texture: Texture2D
 	var rect := Rect2()
+	## The guest room's night-sky band over the safe area (user, 2026-12-19).
+	var sky := 0.0
 	var reduced := false
 	var t := 0.0
 	var gust := 0.0
@@ -96,6 +99,7 @@ class RoomArt extends Control:
 			draw_texture_rect(texture, Rect2((size - ROOM_SIZE * scale) * .5, ROOM_SIZE * scale), false, Color(.62, .58, .55))
 		draw_texture_rect(texture, rect, false)
 		_draw_door()
+		RoomView.draw_night_sky(self, Rect2(0, 0, size.x, sky))
 	func _draw_door() -> void:
 		if reduced and gust <= 0.0: return
 		var s := rect.size.x / ROOM_SIZE.x
@@ -422,7 +426,7 @@ func _text(label: Label, bounds: Rect2, pixels: float) -> void:
 func _string_width(face: Font, text: String, pixels: float) -> float:
 	return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(1, int(pixels * unit))).x / unit
 
-func layout(value: Rect2, inset := 0.0) -> void:
+func layout(value: Rect2, inset := 0.0, sky := 0.0) -> void:
 	area = value; safe_top = inset
 	if tray == null or value.size.x <= 0: return
 	var physical := maxf(.001, get_viewport_transform().get_scale().x)
@@ -433,8 +437,8 @@ func layout(value: Rect2, inset := 0.0) -> void:
 	# Room: anchored to the top and cover-fitted; capped on wide windows.
 	var room_w := H * .62 if W > H * .62 else maxf(W, H * ROOM_SIZE.x / ROOM_SIZE.y)
 	var scale := room_w / ROOM_SIZE.x
-	room_rect = Rect2(Vector2((W - room_w) * .5, 0), ROOM_SIZE * scale)
-	room.position = origin; room.size = value.size; room.rect = room_rect; room.queue_redraw()
+	room_rect = Rect2(Vector2((W - room_w) * .5, sky), ROOM_SIZE * scale)
+	room.position = origin; room.size = value.size; room.rect = room_rect; room.sky = sky; room.queue_redraw()
 	var to_room := func(r: Array) -> Rect2: return Rect2(origin + room_rect.position + Vector2(r[0], r[1]) * scale, Vector2(r[2] - r[0], r[3] - r[1]) * scale)
 	var sign_rect: Rect2 = to_room.call([283, 323, 547, 420])
 	sign_label.position = sign_rect.position; sign_label.size = sign_rect.size
@@ -453,7 +457,7 @@ func layout(value: Rect2, inset := 0.0) -> void:
 		var well := UiKit.catalog(); well.fill = Color.TRANSPARENT
 		catalog_shade.configure(well, k)
 	# Salvage balance, top right in the shared HUD pill (10 kit px in, as on the grid home).
-	salvage_pill.position = origin + Vector2(W - salvage_pill.size.x - 10.0 * k, maxf(inset - origin.y, 0.0) + 30 * unit)
+	salvage_pill.position = origin + Vector2(W - salvage_pill.size.x - 10.0 * k, maxf(sky, maxf(inset - origin.y, 0.0)) + 60 * unit - salvage_pill.size.y * 0.5)
 	# Tray: tabs over the beige catalog, rows compact on short screens.
 	var short := H < W * 1.75
 	var row_h := _row_height(group, short)

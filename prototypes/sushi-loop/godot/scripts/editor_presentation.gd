@@ -159,9 +159,9 @@ func _ready() -> void:
 	category_rod = Panel.new()
 	category_rod.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	category_rail.add_child(category_rod)
-	for key in ["layout", "floor"]:
+	for key in ["layout", "floor", "belt"]:
 		var name_text: String = str(key).capitalize()
-		var button := _button(name_text, "tab-idle", str(key), name_text + " layer", category_rail)
+		var button := _button(name_text, "tab-idle", "edit" if key == "belt" else str(key), name_text + " layer", category_rail)
 		button.toggle_mode = true
 		_add_button_visual(button)
 		button.pressed.connect(func(): command_requested.emit({"type": "editor_toggle_tray"} if str(state.get("editor", {}).get("layer", "")) == key else {"type": "editor_layer", "layer": key}))

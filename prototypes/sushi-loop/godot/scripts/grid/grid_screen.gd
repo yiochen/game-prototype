@@ -16,6 +16,8 @@ signal close_requested
 signal tapped
 ## Enter a guest room (single Enter, or a double tap), with its plot key.
 signal enter_room_requested(room: String)
+## Enter on a kitchen plot (#100).
+signal enter_kitchen_requested(kitchen: String)
 ## The submarine's Dive or the Workshop, by the game's landmark names ("Submarine", "Workshop").
 signal dock_requested(destination: String)
 const GridRules = preload("res://scripts/grid/grid.gd")
@@ -468,7 +470,7 @@ func _enter(key: String) -> void:
 	match str(p.get("kind", "")):
 		"guest":
 			if _rooms.has(key): enter_room_requested.emit(key)
-		"kitchen": say("The kitchen line isn't built yet", false, _art.centre(key) - Vector2(0, 2.0 * _art.k))
+		"kitchen": enter_kitchen_requested.emit(key)
 
 ## Where the iris closes when entering a plot, or reopens on returning to it (screen px).
 func plot_point(key: String) -> Vector2:
@@ -926,7 +928,7 @@ func _actions(p: Dictionary) -> Array:
 						list.append(_collect)
 				"kitchen":
 					var enter := _button("Enter", GameButton.Tone.PRIMARY, 120.0); enter.set_meta("grow", true)
-					_guard(enter, "The kitchen line isn't built yet", Callable())
+					_guard(enter, "", func(): tapped.emit(); _enter(p.key))
 					list.append(enter)
 	return list
 

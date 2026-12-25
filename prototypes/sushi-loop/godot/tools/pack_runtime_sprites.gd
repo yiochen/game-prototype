@@ -11,7 +11,7 @@ const SCALE := 0.875
 ## Transparent gutter keeps bilinear sampling from bleeding between frames.
 const GUTTER := 2
 const MAX_WIDTH := 4096
-const DIRECTORIES := ["res://assets/catalog/", "res://assets/recipe-variants/", "res://assets/feedback-variants/", "res://assets/tips/", "res://assets/room/", "res://assets/seats/", "res://assets/belt/"]
+const DIRECTORIES := ["res://assets/catalog/", "res://assets/recipe-variants/", "res://assets/feedback-variants/", "res://assets/tips/", "res://assets/room/", "res://assets/seats/", "res://assets/belt/", "res://assets/kitchen/"]
 ## Objects sampled by absolute authored coordinates stay unpacked (none now).
 const UNPACKED: Array[String] = []
 
