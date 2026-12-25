@@ -1,0 +1,24 @@
+{
+  "_comment": "Kitchen (#100) tuning, ported from design/kitchen-100-preview/balance.js. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
+  "size": 7,
+  "tick_seconds": 0.45,
+  "feed_ticks": 2,
+  "belt_price": 0,
+  "ingredients": {
+    "salmon": {"name": "Salmon", "value": 6},
+    "tuna": {"name": "Tuna", "value": 8},
+    "rice": {"name": "Rice", "value": 2},
+    "egg": {"name": "Egg", "value": 4}
+  },
+  "layouts": {
+    "1/1": "W3in,N5out",
+    "1/2": "W2in,E4out,S5out",
+    "2/1": "W2in,N4in,S2out",
+    "2/2": "W2in,N4in,E1out,S5out",
+    "3/1": "W2in,N4in,E5in,S2out",
+    "3/2": "W1in,N5in,S4in,E2out,W5out",
+    "3/3": "W2in,N3in,E5in,E1out,S5out,W4out",
+    "4/1": "N1in,N5in,W4in,E4in,S3out",
+    "4/2": "N1in,N5in,W4in,E4in,S3out,W1out"
+  }
+}

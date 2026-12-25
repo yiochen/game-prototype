@@ -7,10 +7,9 @@ extends RefCounted
 const WORLD := "restaurant"
 
 static func define(store) -> void:
-	# Removing a belt clears every link to it. Chef stations and seat claims
-	# refer to layout rows by id as well; their owners handle those removals.
-	# Placement order decides junction inputs, so rows are saved in order.
-	store.define_component("layout", {"owner": "layout", "ordered": true, "refs": {"next_id": {"to": "layout", "on_delete": "clear"}}})
+	# Belt tiles link to neighbours by side (`ins`, `outs`, #100 rules), not by
+	# id. Seat claims refer to layout rows by id; their owners handle removals.
+	store.define_component("layout", {"owner": "layout", "ordered": true})
 
 ## Live rows in placement order; the order decides junction inputs.
 static func rows(store, world := WORLD) -> Array:

@@ -8,6 +8,7 @@ const WoodSkin = preload("res://scripts/wood_skin.gd")
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
 const GameButton = preload("res://scripts/game_button.gd")
 const UiChip = preload("res://scripts/ui/ui_chip.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const WOOD_INK := Color("592c10")
 const TAB_CREAM := Color("fff1d3")
 var wood = WoodSkin.new()
@@ -22,6 +23,11 @@ var keyboard_navigation := false
 ## the palette is hidden.
 var palette_open := false
 var _palette_signature := ""
+## The Belt tab's sheet (room belts, 2026-12-24): Remove takes up the active
+## tile; the hint says what a tap does. No Reverse (user, 2026-12-25).
+var belt_remove: GameButton
+var belt_hint: Label
+var _belt_head := false
 
 func set_state(value: Dictionary, portrait: Rect2) -> void:
 	super.set_state(value, portrait)
@@ -67,12 +73,50 @@ func _ready() -> void:
 	add_child(backdrop)
 	backdrop.shade = PopupSkin.inner_shadow(backdrop)
 	move_child(backdrop,0)
+	belt_remove = _belt_button("Remove", "trash", "Remove the selected belt tile", "remove")
+	belt_hint = Label.new()
+	belt_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	belt_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	belt_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	belt_hint.add_theme_font_override("font", UiKit.font(900))
+	belt_hint.add_theme_color_override("font_color", UiKit.CREAM)
+	add_child(belt_hint)
 	rail.clip_contents = true
 	rail.mouse_filter = Control.MOUSE_FILTER_STOP
 	rail.gui_input.connect(func(event: InputEvent):
 		_tray_input(event)
 		if event is InputEventScreenTouch and event.pressed: item_pointer.emit({},event))
 	refresh_layout()
+
+func _belt_button(text_value: String, glyph_name: String, accessible: String, tool: String) -> GameButton:
+	var button := GameButton.new()
+	button.text = text_value
+	button.tone = GameButton.Tone.SECONDARY
+	button.caption_px = 17.0
+	button.radius = 999.0
+	button.grain_width = 390.0
+	button.accessibility_name = accessible
+	if glyph_name != "": button.glyph = UiKit.glyph(glyph_name)
+	button.pressed.connect(func(): command_requested.emit({"type": "belt_tool", "tool": tool}))
+	tray.add_child(button)
+	return button
+
+## What the active Belt-tab head allows: Remove a tile.
+func set_belt_tools(remove_on: bool, has_head: bool) -> void:
+	if belt_remove == null: return
+	belt_remove.disabled = not remove_on
+	_belt_head = has_head
+	var text_value := "tap a lit tile to lay belt" if has_head else "tap an inlet or your belt"
+	if belt_hint.text != text_value:
+		belt_hint.text = text_value
+		refresh_layout()
+
+## A short word about a Belt-tab tap, in the palette's toast.
+func say(text_value: String, _warn := false) -> void:
+	rejection.text = text_value
+	rejection.accessibility_name = text_value
+	rejection.show()
+	rejection_seconds = 1.3
 
 func _layout_context() -> void:
 	super._layout_context()
@@ -99,7 +143,7 @@ func _refresh_button_visual(button: Button) -> void:
 	var grain := _tab_grain(button,surface)
 	grain.visible = not selected
 	var icon: TextureRect = button.get_meta("visual_icon")
-	icon.texture = wood.icon(button.text.to_lower())
+	icon.texture = wood.icon("edit" if button.text == "Belt" else button.text.to_lower())
 	icon.modulate = WOOD_INK
 	var caption: Label = button.get_meta("visual_label")
 	caption.text = button.text
@@ -164,6 +208,8 @@ func _rebuild_cards() -> void:
 		card.queue_free()
 	cards.clear()
 	var layer := str(state.get("editor",{}).get("layer","layout"))
+	# The Belt tab sells nothing: belt is free and drawn on the room.
+	if layer == "belt": return
 	for item: Dictionary in inventory_items():
 		var card := _button("","slot-paper","",str(item.name),rail)
 		card.toggle_mode = true
@@ -342,9 +388,27 @@ func refresh_layout() -> void:
 	rail.size = Vector2(688*unit,249*unit if opened else 0.0)
 	_layout_goods(layer)
 	var x := 14.0
-	for key in ["layout","floor"]:
+	# A guest room has a third tab for its belt (room belts, 2026-12-24).
+	var tabs: Array = ["layout","floor","belt"] if not state.get("room", {}).is_empty() else ["layout","floor"]
+	layers["belt"].visible = tabs.has("belt")
+	var on_belt := layer == "belt" and palette_open
+	for button in [belt_remove]:
+		button.visible = on_belt and opened
+		button.size = Vector2(300, 100) * unit
+		button.fit(unit * 720.0 / 390.0)
+	belt_remove.position = Vector2(360 - 150, 74) * unit
+	belt_hint.visible = on_belt
+	belt_hint.add_theme_font_size_override("font_size", maxi(8, roundi(28.0 * unit)))
+	var hint_box := StyleBoxFlat.new(); hint_box.bg_color = Color(Color("151b3c"), 0.6); hint_box.set_corner_radius_all(roundi(26.0 * unit))
+	hint_box.content_margin_left = 26.0 * unit; hint_box.content_margin_right = 26.0 * unit
+	belt_hint.add_theme_stylebox_override("normal", hint_box)
+	belt_hint.size = Vector2.ZERO
+	var hint_width := UiKit.text_width(belt_hint.text, 28.0 * unit) + 52.0 * unit
+	belt_hint.size = Vector2(hint_width, 52.0 * unit)
+	belt_hint.position = Vector2(area.get_center().x - hint_width * 0.5, category_rail.position.y - 70.0 * unit)
+	for key in tabs:
 		var button: Button = layers[key]
-		var width := 341.0
+		var width := (692.0 - 10.0 * (tabs.size() - 1)) / tabs.size()
 		button.custom_minimum_size = Vector2.ZERO
 		button.position = Vector2(x,0)*unit
 		button.size = Vector2(width,header_height)*unit

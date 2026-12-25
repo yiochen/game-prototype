@@ -11,6 +11,14 @@ const TipArt = preload("res://scripts/tip_art.gd")
 const ShipArt = preload("res://scripts/ship_art.gd")
 const SeatArt = preload("res://scripts/seat_art.gd")
 const Seats = preload("res://scripts/features/seats.gd")
+const Kitchen = preload("res://scripts/features/kitchen.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
+## The Belt tab (room belts, 2026-12-24): the kitchen's build colours and fade.
+const BELT_CYAN := Color("6fe0ff")
+const BELT_AMBER := Color("ffc24a")
+const BELT_DIM := 0.38
+const BELT_DECK_PX := 57.3
+const BELT_SCREEN := {"N": Vector2(0, -1), "S": Vector2(0, 1), "E": Vector2(1, 0), "W": Vector2(-1, 0)}
 ## A rail a chair reaches sinks in this long (#109); reduced motion: at once.
 const RAIL_SINK_SECONDS := 0.28
 ## The cyan of reach (#109): reached belt tiles, reach bars and faint tiles.
@@ -22,6 +30,7 @@ const INK := Color("253b3b")
 const NIGHT := Color("103d4b")
 const PAPER := Color("ffefcf")
 const DIRECTIONS := {"north": Vector2.UP, "south": Vector2.DOWN, "east": Vector2.RIGHT, "west": Vector2.LEFT}
+const BeltJunction = preload("res://scripts/belt_junction.gd")
 const BELT_FACING := {"east": "S", "north": "E", "west": "N", "south": "W"}
 const CORNER_FACING := {
 	"south:east": ["belt-corner-n-e", "S"], "east:north": ["belt-corner-n-e", "E"],
@@ -60,6 +69,10 @@ const RecipeArt = preload("res://scripts/recipe_art.gd")
 var reduced_motion := false
 var editor_preview: Dictionary = {}
 var editor_selection_alpha := 1.0
+## The Belt tab's active head: a room tile key, a connector id, or null.
+var belt_head: Variant = null
+var _belt_dim := false
+var _belt_glass: Dictionary = {}
 var font: Font
 var heading: Font
 var _hit_records: Array[Dictionary] = []
@@ -275,12 +288,17 @@ func hud_area() -> Rect2:
 
 func _sky() -> void:
 	if sky_height <= 0.0 or sky_texture == null: return
-	var target := Rect2(portrait.position, Vector2(portrait.size.x, sky_height))
-	# Crop the opaque generated sky uniformly; never flatten its stars/facets.
-	var dimensions := sky_texture.get_size()
+	draw_night_sky(self, Rect2(portrait.position, Vector2(portrait.size.x, sky_height)), sky_texture)
+
+## The night sky over the safe area, shared by every room (guest room, kitchen,
+## workshop): the opaque generated sky cropped uniformly, never its stars flattened.
+static func draw_night_sky(canvas: CanvasItem, target: Rect2, texture: Texture2D = null) -> void:
+	if texture == null: texture = load("res://assets/ui/night-sky.png")
+	if texture == null or target.size.y <= 0.0: return
+	var dimensions := texture.get_size()
 	var scale_value := maxf(target.size.x / dimensions.x, target.size.y / dimensions.y)
 	var source_size := target.size / scale_value
-	draw_texture_rect_region(sky_texture, target, Rect2((dimensions - source_size) * 0.5, source_size))
+	canvas.draw_texture_rect_region(texture, target, Rect2((dimensions - source_size) * 0.5, source_size))
 
 func cell_base(x: float, y: float) -> Vector2:
 	var camera: Dictionary = state.get("camera", {"x": 0.0, "y": 0.0})
@@ -289,6 +307,8 @@ func cell_base(x: float, y: float) -> Vector2:
 func sprite(identity: String, base: Vector2, clip := "static", direction := "S", seconds := 0.0, tile_pixels := -1.0, tint := Color.WHITE) -> void:
 	if _capture_hits and painting_floor():
 		tint.a *= .65 if identity.begins_with("garbage-") else .28
+	elif _belt_dim and not identity.begins_with("room-hatch-"):
+		tint.a *= BELT_DIM
 	var pitch := cell if tile_pixels < 0.0 else tile_pixels
 	var registered: Rect2 = art.registered_rect(identity,base,pitch,clip,direction)
 	if not registered.intersects(portrait): return
@@ -356,6 +376,8 @@ func _room() -> void:
 	# The floor, street and backdrop: recorded, and replayed until their inputs change.
 	var still := [size, cell, floor_origin, portrait, state.camera, state.floor, state.get("room", {}).get("door", {}), state.get("floor_styles", {}).get("painted", {}), _is_room()]
 	_still(still, _room_floor, "_floor_ops")
+	# The Belt tab fades all but the belt and its hatches, as the kitchen does.
+	if belt_building(): draw_rect(portrait, Color(ROOM_NIGHT, 1.0 - BELT_DIM))
 	_room_items()
 
 func _room_floor() -> void:
@@ -398,6 +420,7 @@ func _room_items() -> void:
 		_cast_shadows = false
 		_ground_shadows.finish()
 	_editor_ghost()
+	if belt_building(): _belt_overlay()
 	_seat_overlay()
 	if _is_room(): _still([cell, floor_origin, state.camera, _room_top()], _room_glow, "_glow_ops")
 	_draw_dish_flights()
@@ -426,6 +449,7 @@ func _render_room_items(items: Array = []) -> void:
 	for item in items:
 		if _lifted_item(item): continue
 		_shadow_kind = str(item.kind)
+		_belt_dim = _capture_hits and belt_building() and item.kind != "belt"
 		_current_owner = str(item.get("owner_id", ""))
 		if item.kind in ["belt", "dish", "seat", "customer", "seat_layer"]:
 			_current_owner = str(item.value.get("id", ""))
@@ -450,6 +474,7 @@ func _render_room_items(items: Array = []) -> void:
 					TipArt.draw_pile(self, item.value)
 					_capture_hits = true
 	_capture_hits = false
+	_belt_dim = false
 	_current_owner = ""
 	if _keeps_hits(): _hit_signature = _geometry_signature()
 
@@ -868,7 +893,30 @@ func _find_belt_input(belt: Dictionary) -> Dictionary:
 		elif Vector2(float(belt.x - tile.x), float(belt.y - tile.y)) == DIRECTIONS[tile.facing]: return tile
 	return {}
 
+const SIDE_NAME := {"N": "north", "E": "east", "S": "south", "W": "west"}
+const SIDE_OPP := {"N": "S", "E": "W", "S": "N", "W": "E"}
+
+## A room belt tile's drawing from its links (room belts, the #100 rules):
+## [kit shape, direction, still]; a junction draws its own way (`joint`).
+static func link_shape(ins: Array, outs: Array) -> Array:
+	var links: Array = ins + outs
+	if links.size() >= 3: return ["belt-straight-e", "S", false]
+	var travel_in := ""
+	var travel_out := ""
+	var still := false
+	if ins.size() == 1 and outs.size() == 1:
+		travel_in = SIDE_NAME[SIDE_OPP[ins[0]]]; travel_out = SIDE_NAME[outs[0]]
+	elif links.size() == 2:
+		travel_in = SIDE_NAME[SIDE_OPP[links[0]]]; travel_out = SIDE_NAME[links[1]]; still = true
+	elif ins.size() == 1: return ["belt-end-e", BELT_FACING[SIDE_NAME[SIDE_OPP[ins[0]]]], false]
+	elif outs.size() == 1: return ["belt-start-e", BELT_FACING[SIDE_NAME[outs[0]]], false]
+	else: return ["belt-straight-e", "S", true]
+	if travel_in == travel_out or DIRECTIONS[travel_in] == -DIRECTIONS[travel_out]: return ["belt-straight-e", BELT_FACING[travel_out], still or travel_in != travel_out]
+	var corner: Array = CORNER_FACING[travel_in + ":" + travel_out]
+	return [corner[0], corner[1], still]
+
 func _belt_shape(belt: Dictionary) -> Array:
+	if belt.has("ins"): return link_shape(belt.ins, belt.get("outs", []))
 	if not belt.has("x") or not belt.has("y"): return ["belt-start-e", BELT_FACING.get(belt.get("facing", "east"), "S")]
 	var previous := _belt_input(belt)
 	var following := _belt_next(belt)
@@ -900,9 +948,27 @@ func _belt(belt: Dictionary, tint := Color.WHITE) -> void:
 		# A tile the shown seat takes plates from glows cyan.
 		var pulse := 0.0 if reduced_motion else 0.12 * sin(time * 4.0)
 		tint *= Color(0.62 - pulse, 1.3 + pulse, 1.75 + pulse)
+	if belt.get("joint") is Dictionary:
+		# A chute joins the loop here (#100): the junction body, each way's moving deck.
+		var joint: Dictionary = belt.joint
+		sprite(BeltJunction.body_id(joint.ins, joint.outs), base, "static", "S", 0.0, -1.0, tint)
+		if not _record_only and not _collect_ground_shadows:
+			BeltJunction.draw_decks(self, art, base, cell, joint.ins, joint.outs, seconds, tint)
+			BeltJunction.draw_corners(self, art, base, cell, joint.ins, joint.outs, false, seconds, tint)
+			BeltJunction.draw_seams(self, base, cell, joint.ins, joint.outs, tint)
+		# A closed side a chair reaches opens like a straight belt's: its notch
+		# shows and the lip over it sinks away.
+		var opened_sides: Array = belt.get("open_rails", [])
+		for lip in BeltJunction.closed_lips(joint.ins, joint.outs):
+			var height := _sink("%s|%s" % [belt.get("id", ""), lip[2]], 1.0 if str(lip[3]) != "" and opened_sides.has(lip[2]) else 0.0)
+			if height > 0.0: sprite(str(lip[3]), base, "static", str(lip[1]), 0.0, -1.0, tint)
+			if height < 1.0: sprite(str(lip[0]), base, "static", str(lip[1]), 0.0, -1.0, Color(tint, tint.a * (1.0 - height)))
+		if not _record_only and not _collect_ground_shadows: BeltJunction.draw_corners(self, art, base, cell, joint.ins, joint.outs, true, seconds, tint)
+		_shadow_kind = kind
+		return
 	var direction := str(shape[1])
 	sprite(str(parts.body), base, "static", direction, 0.0, -1.0, tint)
-	sprite(str(parts.deck), base, "static", direction, seconds, -1.0, tint)
+	sprite(str(parts.deck), base, "static", direction, 0.0 if shape.size() > 2 and shape[2] else seconds, -1.0, tint)
 	# A reached edge shows its notch; the lip over it sinks away. A corner's
 	# outer arc draws whole while both of its halves stand.
 	var lips: Dictionary = parts.lips
@@ -936,6 +1002,13 @@ func _sink(key: String, want: float) -> float:
 	return height
 
 func dish_base(belt: Dictionary) -> Vector2:
+	if belt.has("ins"):
+		# One tile a tick (#100 rules): from where the plate came to its tile, eased.
+		var q := clampf(float(belt.get("travel_progress", 1.0)), 0.0, 1.0)
+		var eased := q * q * (3.0 - 2.0 * q)
+		var from := Vector2(float(belt.get("from_x", belt.x)), float(belt.get("from_y", belt.y)))
+		var at := from.lerp(Vector2(float(belt.x), float(belt.y)), eased)
+		return cell_base(at.x, at.y) + art.socket("belt-straight-e", "deck", "S") * cell / art.cell_size
 	var following := _belt_next(belt)
 	var offset := belt_path_point(belt, 0.5)
 	if not following.is_empty():
@@ -1152,3 +1225,215 @@ func _draw_dish_flights() -> void:
 
 func painting_floor() -> bool:
 	return floor_visuals_active and state.get("mode")=="edit" and state.get("editor",{}).get("layer")=="floor" and not str(state.get("editor",{}).get("floor_brush","")).is_empty()
+
+
+# ---------------------------------------------------------------- Belt tab (room belts, 2026-12-24)
+## The room's belt is built like the #100 kitchen's: tap an inlet or a belt
+## tile, then a lit tile to lay belt (cyan) or join belt (amber). Points here are
+## this view's own coordinates; tiles are room tiles ("x,y" from the room's top row).
+
+func belt_building() -> bool:
+	return _is_room() and state.get("mode") == "edit" and state.get("editor", {}).get("layer") == "belt"
+
+func belt_line() -> Dictionary:
+	return state.get("room", {}).get("line", {})
+
+func belt_tile_base(k: String) -> Vector2:
+	var p := Kitchen.xy(k)
+	return cell_base(p.x, p.y + _room_top())
+
+func _belt_deck() -> float: return BELT_DECK_PX * cell / 128.0
+
+## Where a hatch stands, as the room plan draws it.
+func belt_hatch_base(c: Dictionary) -> Vector2:
+	var at := int(c.get("at", 3))
+	var top := _room_top()
+	match str(c.get("wall", "W")):
+		"N": return cell_base(at, top - 0.86)
+		"S":
+			var slot := _room_slot("S", at)
+			return cell_base(slot.x, slot.y)
+		"W": return cell_base(-0.7, top + at)
+	return cell_base(6.7, top + at)
+
+## The point a head or target names.
+func belt_point(head: Variant) -> Vector2:
+	if head is String: return belt_tile_base(head)
+	return belt_hatch_base(Kitchen.connector(belt_line(), int(head)))
+
+func _belt_tile_at(p: Vector2) -> String:
+	var camera: Dictionary = state.get("camera", {"x": 0.0, "y": 0.0})
+	var c := (p - floor_origin) / cell + Vector2(float(camera.x), float(camera.y))
+	var x := floori(c.x)
+	var y := floori(c.y - _room_top())
+	return Kitchen.key(x, y) if x >= 0 and y >= 0 and x < 7 and y < 7 else ""
+
+## A tile's raised piece reaches the deck above its floor tile: a point names the raised tile first.
+func belt_tiles_at(p: Vector2) -> Array:
+	var out: Array = []
+	for k in [_belt_tile_at(p + Vector2(0, _belt_deck())), _belt_tile_at(p)]:
+		if k != "" and not out.has(k): out.append(k)
+	return out
+
+func belt_connector_at(p: Vector2) -> int:
+	var best := -1
+	var distance := INF
+	for c in belt_line().get("connectors", []):
+		var d := p - (belt_hatch_base(c) - Vector2(0, 0.3 * cell))
+		if absf(d.x) < 0.5 * cell and absf(d.y) < 0.62 * cell and d.length_squared() < distance:
+			distance = d.length_squared(); best = int(c.id)
+	return best
+
+## The active head's ghosts, or every unconnected inlet's first tile.
+func belt_ghosts() -> Array:
+	var line := belt_line()
+	if line.is_empty(): return []
+	var out: Array = []
+	if belt_head != null:
+		for g in Kitchen.ghosts_of(line, belt_head): out.append(g.merged({"head": belt_head}))
+		return out
+	for c in line.connectors:
+		if c.kind != "in": continue
+		for g in Kitchen.ghosts_of(line, int(c.id)):
+			if g.kind == "build": out.append(g.merged({"head": int(c.id)}))
+	return out
+
+func belt_ghost_at(p: Vector2, hatch: int) -> Dictionary:
+	var gs := belt_ghosts()
+	for k in belt_tiles_at(p):
+		for g in gs:
+			if g.kind != "outlet" and g.to == k: return g
+	for g in gs:
+		if g.kind == "outlet" and hatch >= 0 and int(g.to) == hatch: return g
+	return {}
+
+func belt_at(p: Vector2) -> String:
+	for k in belt_tiles_at(p):
+		if belt_line().get("belts", {}).has(k): return k
+	return ""
+
+func _belt_unit() -> float: return portrait.size.x / 720.0
+
+func _belt_overlay() -> void:
+	var line := belt_line()
+	if line.is_empty(): return
+	var t := 0.0 if reduced_motion else time
+	var u := _belt_unit()
+	for c in line.connectors:
+		_belt_carets(c, t)
+		if belt_head is int and int(belt_head) == int(c.id): _belt_ellipse(belt_hatch_base(c) - Vector2(0, 0.25 * cell), Vector2(0.55, 0.42) * cell, BELT_CYAN, 3.0 * u)
+	var pulse := 0.62 + 0.18 * sin(time * 4.0)
+	for g in belt_ghosts():
+		if g.kind == "outlet": _belt_beckon(belt_hatch_base(Kitchen.connector(line, int(g.to))), t)
+		else: _belt_ghost(g, pulse)
+	if belt_head is String: _belt_selected(belt_tile_base(belt_head))
+	for k in Kitchen.loose_ends(line):
+		if belt_head is String and k == belt_head: continue
+		var b := belt_tile_base(k)
+		var bob := sin(time * 3.0 + b.x) * 2.0 * u
+		var bubble := UiKit.art("bubbles/bubble-alert")
+		var warn := UiKit.art("bubbles/warning")
+		var top := b.y - 1.25 * cell + bob
+		if bubble != null: draw_texture_rect(bubble, Rect2(b.x - 15.0 * u, top - 16.0 * u, 30.0 * u, 32.0 * u), false)
+		if warn != null: draw_texture_rect(warn, Rect2(b.x - 9.0 * u, top - 12.0 * u, 18.0 * u, 18.0 * u), false)
+
+## The tile as it would be after the tap, tinted: cyan to build, amber to join.
+func _belt_ghost(g: Dictionary, pulse: float) -> void:
+	var line := belt_line()
+	var hypothetical := line.duplicate()
+	hypothetical.belts = line.belts.duplicate(true)
+	hypothetical.plates = {}
+	if not Kitchen.draw(hypothetical, g.head, g.to).ok: return
+	var links: Dictionary = hypothetical.belts[g.to]
+	var p := Kitchen.xy(g.to)
+	var view := {"id": "ghost-" + str(g.to), "x": p.x, "y": p.y + _room_top(), "ins": links.ins, "outs": links.outs}
+	if links.ins.size() + links.outs.size() >= 3: view.joint = {"ins": links.ins, "outs": links.outs}
+	var color: Color = BELT_AMBER if g.kind == "joint" else BELT_CYAN
+	var kind := _shadow_kind
+	_shadow_kind = ""
+	_belt(view, Color(0.45 + color.r * 1.1, 0.45 + color.g * 1.1, 0.45 + color.b * 1.1, pulse))
+	_shadow_kind = kind
+
+## The active tile: a cyan outline round the whole belt piece.
+func _belt_selected(at: Vector2) -> void:
+	var u := _belt_unit()
+	var box := StyleBoxFlat.new()
+	box.draw_center = false
+	box.set_border_width_all(maxi(2, roundi(3.0 * u)))
+	box.border_color = Color(BELT_CYAN, 0.8 + 0.2 * sin(time * 4.0))
+	box.set_corner_radius_all(roundi(8.0 * u))
+	box.shadow_color = Color(BELT_CYAN, 0.45)
+	box.shadow_size = roundi(6.0 * u)
+	var top := at.y - _belt_deck() - cell * 0.5
+	draw_style_box(box, Rect2(at.x - cell * 0.5, top, cell, at.y + cell * 0.5 - top))
+
+func _belt_ellipse(centre: Vector2, radii: Vector2, color: Color, width: float) -> void:
+	var points := PackedVector2Array()
+	for i in 49: points.append(centre + Vector2(cos(i * TAU / 48.0) * radii.x, sin(i * TAU / 48.0) * radii.y))
+	draw_polyline(points, Color(color, color.a * 0.35), width * 3.0, true)
+	draw_polyline(points, color, width, true)
+
+## An outlet the active tile can run into: a steady ring and one closing in on it.
+func _belt_beckon(at: Vector2, t: float) -> void:
+	var u := _belt_unit()
+	var f := fmod(t * 0.9, 1.0)
+	var centre := at - Vector2(0, 0.25 * cell)
+	_belt_ellipse(centre, Vector2(0.55, 0.42) * cell, BELT_CYAN, 3.0 * u)
+	var k := 1.0 + 1.1 * (1.0 - f) * (1.0 - f)
+	_belt_ellipse(centre, Vector2(0.55, 0.42) * cell * k, Color(BELT_CYAN, minf(1.0, f * 3.0) * (1.0 - f * 0.3)), 2.5 * u)
+
+## The glass on a hatch's top, found once per sprite from its pixels (the first
+## band of bright, saturated rows from the top), relative to the hatch's root.
+func belt_glass(identity: String, direction: String) -> Rect2:
+	var cache_key := "%s|%s|%s" % [identity, direction, cell]
+	if _belt_glass.has(cache_key): return _belt_glass[cache_key]
+	var drawn: Array = art.frame_draw(identity, "static", direction, 0.0)
+	var box := Rect2()
+	if not drawn.is_empty():
+		var image: Image = (drawn[0] as Texture2D).get_image()
+		if image != null and image.is_compressed(): image.decompress()
+		if image != null:
+			var region: Rect2 = drawn[1]
+			var picture := image.get_region(Rect2i(region))
+			var x0 := 1 << 30; var y0 := -1; var x1 := -1; var y1 := -1
+			for y in picture.get_height():
+				var n := 0; var a := 1 << 30; var b := -1
+				for x in range(0, picture.get_width(), 2):
+					var c := picture.get_pixel(x, y)
+					var hi := maxf(c.r, maxf(c.g, c.b)); var lo := minf(c.r, minf(c.g, c.b))
+					if c.a > 0.78 and hi > 0.59 and hi - lo > 0.31: n += 1; a = mini(a, x); b = maxi(b, x)
+				if n > 3:
+					if y0 < 0: y0 = y
+					y1 = y; x0 = mini(x0, a); x1 = maxi(x1, b)
+				elif y0 >= 0: break
+			if x1 >= 0:
+				var registered: Rect2 = art.registered_rect(identity, Vector2.ZERO, cell, "static", direction)
+				var trim: Rect2 = drawn[2]
+				var target := Rect2(registered.position + trim.position * registered.size, trim.size * registered.size)
+				var scale_by := target.size / Vector2(picture.get_size())
+				box = Rect2(target.position + Vector2(x0, y0) * scale_by, Vector2(x1 + 1 - x0, y1 + 1 - y0) * scale_by)
+	_belt_glass[cache_key] = box
+	return box
+
+## Carets drift across a hatch's top glass the way plates go, clipped to the glass.
+func _belt_carets(c: Dictionary, t: float) -> void:
+	var face: String = ROOM_FACE[str(c.wall)]
+	var box := belt_glass("room-hatch-%s" % c.kind, face)
+	if box.size == Vector2.ZERO: return
+	var direction: String = face if c.kind == "in" else Kitchen.OPP[face]
+	var d: Vector2 = BELT_SCREEN[direction]
+	var rect := Rect2(belt_hatch_base(c) + box.position, box.size)
+	var centre := rect.get_center()
+	var along := rect.size.x if d.x != 0.0 else rect.size.y
+	var across := rect.size.y if d.x != 0.0 else rect.size.x
+	var w := minf(across * 0.22, along * 0.28)
+	var span := along / 2.0 + w
+	var clip := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+	for i in 2:
+		var f := fmod(t * 0.7 + i / 2.0, 1.0)
+		var p := centre + d * (f - 0.5) * span * 2.0
+		var side := Vector2(-d.y, d.x)
+		var line := PackedVector2Array([p - d * w - side * w * 1.4, p + d * w * 0.5, p - d * w + side * w * 1.4])
+		var color := Color(1, 1, 1, 0.9 * sin(f * PI))
+		for piece in Geometry2D.intersect_polyline_with_polygon(line, clip):
+			if piece.size() >= 2: draw_polyline(piece, color, maxf(2.0 * _belt_unit(), w * 0.55), true)

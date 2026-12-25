@@ -123,7 +123,7 @@ func save_round_trip() -> void:
 	run_for(session, 90.0)
 	session.command({"type": "room_enter", "room": session.room_keys()[2]})
 	var data: Dictionary = JSON.parse_string(JSON.stringify(session.save_data()))
-	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 12, "the save version is 12")
+	check(int(data.version) == Session.SAVE_VERSION and Session.SAVE_VERSION == 14, "the save version is 14 (room belts)")
 	var copy := Session.new()
 	check(copy.restore(data), "a three-room game saves and loads")
 	check(copy.room_keys() == session.room_keys() and copy.open_room() == session.open_room(), "rooms and the open room survive")
