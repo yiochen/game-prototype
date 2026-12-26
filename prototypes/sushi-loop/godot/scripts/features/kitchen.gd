@@ -1,7 +1,7 @@
 extends RefCounted
-## Kitchen (#100, #101): a 7x7 room, wall connectors, the belt drawn between them
+## Kitchen (#100, #101, #103): a 7x7 room, wall connectors, the belt drawn between them
 ## and the machines standing on it. Headless; ported from
-## design/kitchen-101-preview/engine.js (approved 2026-12-25).
+## design/kitchen-103-preview/engine.js (approved 2026-12-25).
 ##
 ## - Connectors sit in the walls. An inlet sends plates into the floor tile in
 ##   front of it (its mouth); an outlet takes plates from its mouth. Their places
@@ -20,18 +20,21 @@ extends RefCounted
 ## - The Join covers three tiles in a line. Belt runs into its two ends (from any
 ##   side but its middle) and one belt runs out of its middle, to either side. It
 ##   waits for a plate at each end, holds both for `work_ticks`, and hands on one.
+## - The Bin covers one tile and ends a line: belt runs into it from any side and none
+##   runs out. Like an outlet it is always free, taking a plate from every belt that
+##   reaches it every tick, whatever is on it, so nothing backs up behind it.
 ## - Belt stays where it was drawn. Setting a machine down keeps every link that
 ##   suits it and cuts the rest; taking it away leaves the belt that was linked.
 ##   Links between a Join's own tiles are never stored; `belt_view` adds them.
 ## Cash is the session's: draw() reports `laid`, tick() events carry `value`, and
 ## the session charges and refunds machines. Tests: tests/kitchen_tests.gd (belt),
-## tests/kitchen_join_tests.gd (machines and plates).
+## tests/kitchen_join_tests.gd (machines and plates), tests/kitchen_bin_tests.gd.
 ##
 ## A kitchen record (saved, JSON-safe):
 ##   {"tick", "connectors": [{"id", "wall", "at", "kind", "item", "mode", "feed"}],
 ##    "belts": {"x,y": {"ins": [sides], "outs": [sides], "turn", "take"}},
 ##    "plates": {"x,y": {"id", "on": [ingredients], "from", "made" (the tick a Join made it)}},
-##    "machines": {"x,y" (its middle): {"id", "axis": "h"|"v", "work": null|{"left", "a", "b", "on", "began"}}},
+##    "machines": {"x,y" (its middle): {"id", "axis": "h"|"v" ("o" for a Bin: no way round), "work": null|{"left", "a", "b", "on", "began"}}},
 ##    "next_plate", "served", "cleared", "ruined", "earned", "steps"}
 ## A guest room's line (GameSession.room_line) is the same record with no machines.
 const PATH := "res://content/kitchen.json"
@@ -39,8 +42,9 @@ const SIDES := ["N", "E", "S", "W"]
 const VEC := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
 const OPP := {"N": "S", "E": "W", "S": "N", "W": "E"}
 ## Sides of a Join's middle where its ends are, and where its belt may leave.
-const ENDS := {"h": ["W", "E"], "v": ["N", "S"]}
-const WAYS := {"h": ["N", "S"], "v": ["W", "E"]}
+## "o" is a one-tile machine: no ends, no way out.
+const ENDS := {"h": ["W", "E"], "v": ["N", "S"], "o": []}
+const WAYS := {"h": ["N", "S"], "v": ["W", "E"], "o": []}
 static var _balance: Dictionary = {}
 
 static func balance() -> Dictionary:
@@ -189,9 +193,12 @@ static func value_of(on: Array) -> int:
 
 static func machine_price(id: String) -> int: return int(balance().machines[id].price)
 
-## The floor a machine covers: its middle, then its two ends.
+## The ways round a machine can stand.
+static func axes_of(id: String) -> Array: return ["o"] if int(balance().machines[id].size) == 1 else ["h", "v"]
+
+## The floor a machine covers: its middle, then its two ends (none for a Bin).
 static func block_of(mid: String, axis: String) -> Array:
-	return [mid, step(mid, ENDS[axis][0]), step(mid, ENDS[axis][1])]
+	return [mid] + ENDS[axis].map(func(s): return step(mid, s))
 
 ## The middle of the machine standing on a tile, or "".
 static func machine_at(state: Dictionary, k: String) -> String:
@@ -199,10 +206,18 @@ static func machine_at(state: Dictionary, k: String) -> String:
 	var p := xy(k)
 	for mid in state.machines:
 		var d := p - xy(mid)
-		if (d.y == 0 and absi(d.x) <= 1) if state.machines[mid].axis == "h" else (d.x == 0 and absi(d.y) <= 1): return mid
+		if d == Vector2i.ZERO: return mid
+		match state.machines[mid].axis:
+			"h": if d.y == 0 and absi(d.x) == 1: return mid
+			"v": if d.x == 0 and absi(d.y) == 1: return mid
 	return ""
 
-static func is_middle(state: Dictionary, k: String) -> bool: return state.machines.has(k)
+static func is_bin(state: Dictionary, k: String) -> bool:
+	return state.machines.has(k) and state.machines[k].id == "bin"
+
+## A Join's middle.
+static func is_middle(state: Dictionary, k: String) -> bool:
+	return state.machines.has(k) and not is_bin(state, k)
 
 static func is_end(state: Dictionary, k: String) -> bool:
 	return not state.machines.has(k) and machine_at(state, k) != ""
@@ -221,7 +236,7 @@ static func fits(state: Dictionary, mid: String, axis: String, own := "") -> boo
 static func belt_view(state: Dictionary, k: String) -> Dictionary:
 	var b: Dictionary = state.belts[k]
 	var mid := machine_at(state, k)
-	if mid == "": return b
+	if mid == "" or is_bin(state, mid): return b
 	if mid == k: return {"ins": ENDS[state.machines[mid].axis], "outs": b.outs}
 	return {"ins": b.ins, "outs": [side_to(k, mid)]}
 
@@ -239,8 +254,13 @@ static func _settle(state: Dictionary, mid: String, machine: Dictionary) -> void
 		if links_of(end).has(OPP[s]): _unlink(state, k, OPP[s])
 		for o in end.outs.duplicate(): _unlink(state, k, o)
 	var middle := _ensure(state, mid)
-	for s in middle.ins.duplicate(): _unlink(state, mid, s)
-	for s in middle.outs.slice(1): _unlink(state, mid, s)
+	if machine.id == "bin":
+		# It only takes plates, starting with one it is set down on.
+		for s in middle.outs.duplicate(): _unlink(state, mid, s)
+		state.plates.erase(mid)
+	else:
+		for s in middle.ins.duplicate(): _unlink(state, mid, s)
+		for s in middle.outs.slice(1): _unlink(state, mid, s)
 	middle.turn = 0
 	state.machines[mid] = machine
 
@@ -270,11 +290,13 @@ static func best_axis(state: Dictionary, mid: String) -> String:
 		if score > most: most = score; best = axis
 	return best
 
-## Sets a new machine down with its middle on `mid`; "" picks its best axis.
+## Sets a new machine down with its middle on `mid`; "" picks its best axis. A
+## one-tile machine has only one.
 static func place_machine(state: Dictionary, id: String, mid: String, axis := "") -> Dictionary:
 	if not balance().machines.has(id): return _fail("Unknown machine.")
-	if axis == "": axis = best_axis(state, mid)
-	if axis == "" or not fits(state, mid, axis): return _fail("It needs a clear row of floor.")
+	if axes_of(id) == ["o"]: axis = "o"
+	elif axis == "": axis = best_axis(state, mid)
+	if not axes_of(id).has(axis) or not fits(state, mid, axis): return _fail("It needs clear floor.")
 	_settle(state, mid, {"id": id, "axis": axis, "work": null})
 	return {"ok": true, "mid": mid, "axis": axis}
 
@@ -282,7 +304,7 @@ static func place_machine(state: Dictionary, id: String, mid: String, axis := ""
 static func move_machine(state: Dictionary, from: String, to: String, axis := "") -> Dictionary:
 	if not state.machines.has(from): return _fail("No machine here.")
 	if axis == "": axis = state.machines[from].axis
-	if not fits(state, to, axis, from): return _fail("It needs a clear row of floor.")
+	if not axes_of(state.machines[from].id).has(axis) or not fits(state, to, axis, from): return _fail("It needs clear floor.")
 	if to != from or axis != state.machines[from].axis:
 		var machine := _lift(state, from)
 		machine.axis = axis
@@ -292,6 +314,7 @@ static func move_machine(state: Dictionary, from: String, to: String, axis := ""
 ## Turns on the spot; against a wall it steps along by a tile so it fits.
 static func turn_machine(state: Dictionary, mid: String) -> Dictionary:
 	if not state.machines.has(mid): return _fail("No machine here.")
+	if is_bin(state, mid): return _fail("It is the same from every side.")
 	var axis := "v" if state.machines[mid].axis == "h" else "h"
 	for k in block_of(mid, axis):
 		if fits(state, k, axis, mid): return move_machine(state, mid, k, axis)
@@ -326,6 +349,7 @@ static func draw(state: Dictionary, from: Variant, to: Variant) -> Dictionary:
 	var a: Variant = belt(state, from)
 	if a == null: return _fail("Start at an inlet or on belt you have laid.")
 	if is_end(state, from): return _fail("Plates leave a Join from its middle.")
+	if is_bin(state, from): return _fail("Nothing comes out of a Bin.")
 	if not to is String:
 		var c := connector(state, int(to))
 		if c.is_empty(): return _fail("No such connector.")
@@ -380,7 +404,7 @@ static func ghosts_of(state: Dictionary, head: Variant) -> Array:
 		if b != null and links_of(b).has(m.side): return []
 		return [{"to": m.tile, "side": m.side, "kind": "joint" if b != null else "build"}]
 	var b: Variant = belt(state, head)
-	if b == null or is_end(state, head): return []
+	if b == null or is_end(state, head) or is_bin(state, head): return []
 	var out: Array = []
 	for s in SIDES:
 		if b.ins.has(s) or b.outs.has(s): continue
@@ -420,7 +444,7 @@ static func exits_of(state: Dictionary, k: String) -> Array:
 	return out
 
 static func loose_ends(state: Dictionary) -> Array:
-	return state.belts.keys().filter(func(k): return exits_of(state, k).is_empty() and not is_end(state, k))
+	return state.belts.keys().filter(func(k): return exits_of(state, k).is_empty() and not is_end(state, k) and not is_bin(state, k))
 
 static func is_junction(state: Dictionary, k: String) -> bool:
 	return links_of(belt(state, k)).size() >= 3
@@ -462,7 +486,8 @@ static func toggle_outlet(state: Dictionary, id: int) -> Dictionary:
 ## together (a packed loop still turns). Then inlets put plates on free mouths.
 ## Plates on a Join's ends stay for the Join, which works after the plates move.
 ## Returns this tick's events: {kind: "served"|"cleared", connector, tile, on, value}
-## and {kind: "merged", tile, on, ruined, value: 0}.
+## {kind: "merged", tile, on, ruined, value: 0} and {kind: "binned", tile, from, on, value: 0}
+## (`from` as a plate's: the tile it left, or "wall:<side>" straight off an inlet).
 static func tick(state: Dictionary) -> Array:
 	state.tick = int(state.tick) + 1
 	var events: Array = []
@@ -480,9 +505,9 @@ static func tick(state: Dictionary) -> Array:
 			for k in waiting.keys():
 				var chosen := {}
 				for e in _candidates(state, k):
-					if _free(e, plates, moving, claimed, pass_index > 0): chosen = e; break
+					if _free(state, e, plates, moving, claimed, pass_index > 0): chosen = e; break
 				if chosen.is_empty(): continue
-				if chosen.has("outlet"):
+				if chosen.has("outlet") or is_bin(state, chosen.tile):
 					moving[k] = chosen
 					waiting.erase(k)
 					changed = true
@@ -538,6 +563,9 @@ static func tick(state: Dictionary) -> Array:
 		if e.has("outlet"):
 			events.append(_arrive(state, connector(state, int(e.outlet)), p, k))
 			continue
+		if is_bin(state, e.tile):
+			events.append(_binned(e.tile, k, p.on))
+			continue
 		var t: Dictionary = state.belts[e.tile]
 		if t.ins.size() > 1: t.take = (t.ins.find(OPP[e.side]) + 1) % t.ins.size()
 		var moved := p.duplicate()
@@ -552,7 +580,8 @@ static func tick(state: Dictionary) -> Array:
 		var m := mouth_of(c)
 		var b: Variant = belt(state, m.tile)
 		if int(c.feed) > 0 or b == null or not b.ins.has(m.side) or state.plates.has(m.tile): continue
-		state.plates[m.tile] = {"id": int(state.next_plate), "on": [c.item], "from": "wall:" + m.side}
+		if is_bin(state, m.tile): events.append(_binned(m.tile, "wall:" + m.side, [c.item]))
+		else: state.plates[m.tile] = {"id": int(state.next_plate), "on": [c.item], "from": "wall:" + m.side}
 		state.next_plate = int(state.next_plate) + 1
 		c.feed = int(balance().feed_ticks)
 	return events
@@ -561,6 +590,7 @@ static func tick(state: Dictionary) -> Array:
 static func _work(state: Dictionary, events: Array) -> void:
 	for mid in state.machines:
 		var machine: Dictionary = state.machines[mid]
+		if machine.id != "join": continue
 		if machine.work != null:
 			machine.work.left = int(machine.work.left) - 1
 			if int(machine.work.left) > 0: continue
@@ -591,11 +621,14 @@ static func _candidates(state: Dictionary, k: String) -> Array:
 			if e.side == s: result.append(e)
 	return result
 
-static func _free(e: Dictionary, plates: Dictionary, moving: Dictionary, claimed: Dictionary, vacating_ok: bool) -> bool:
-	if e.has("outlet"): return true
+static func _free(state: Dictionary, e: Dictionary, plates: Dictionary, moving: Dictionary, claimed: Dictionary, vacating_ok: bool) -> bool:
+	if e.has("outlet") or is_bin(state, e.tile): return true
 	if claimed.has(e.tile): return false
 	if not plates.has(e.tile): return true
 	return vacating_ok and moving.has(e.tile)
+
+static func _binned(tile: String, from: String, on: Array) -> Dictionary:
+	return {"kind": "binned", "tile": tile, "from": from, "on": on, "value": 0}
 
 static func _arrive(state: Dictionary, outlet: Dictionary, plate: Dictionary, from: String) -> Dictionary:
 	if outlet.mode == "serve":
@@ -637,7 +670,7 @@ static func _valid_machines(state: Dictionary) -> bool:
 	var taken := {}
 	for mid in state.machines:
 		var machine: Variant = state.machines[mid]
-		if not mid is String or not machine is Dictionary or not balance().machines.has(machine.get("id")) or not machine.get("axis") in ["h", "v"]: return false
+		if not mid is String or not machine is Dictionary or not balance().machines.has(machine.get("id")) or not axes_of(machine.id).has(machine.get("axis")): return false
 		for k in block_of(mid, machine.axis):
 			if taken.has(k) or not state.belts.has(k): return false
 			taken[k] = true

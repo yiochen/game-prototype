@@ -5,7 +5,9 @@ The Join is drawn per floor tile over the ordinary belt, from pieces that look t
 whichever way it is turned, so one set serves both ways round:
   join-base        a steel block under each of its three belt tiles
   join-rail-NESW   an amber rail closing a tile side no belt uses; join-skirt goes under a south one
-  join-post        a stout corner post (placed at the machine's four corners)
+  join-post        a stout corner post, for the machine's two front corners
+  join-post-back   the same post from the belt's rim up, for the back corners: the belt
+                   stands in front of the rest of it (user, 2026-12-25)
   join-frame-back / join-frame-front   the middle's steel ring on four posts, split so
                    plates and the cover draw between
   join-cover       the amber serving cover, modelled in its lowered place; the game lifts it
@@ -49,10 +51,14 @@ def skirt(b):         # the front panel under a south rail
     return b.finish()
 
 
-def post(b):
+RIM = .73             # the belt's rim: what stands behind the belt shows only above it
+
+
+def post(b, back=False):
     b.height = TOP
-    b.box('post', (0, 0, .4), (.17, .17, .8), 'steel_light', .02)
-    b.box('foot', (0, 0, .05), (.21, .21, .1), 'steel_dark', .01)
+    z = RIM if back else 0
+    b.box('post', (0, 0, (z + .8) / 2), (.17, .17, .8 - z), 'steel_light', 0 if back else .02)
+    if not back: b.box('foot', (0, 0, .05), (.21, .21, .1), 'steel_dark', .01)
     b.box('cap', (0, 0, .84), (.21, .21, .1), 'amber', .025)
     return b.finish()
 
@@ -61,8 +67,9 @@ def frame(b, front):
     b.height = TOP
     y = -E if front else E
     for x in (-E, E):
-        b.box('post_%s' % x, (x, y, .5), (.11, .11, 1.0), 'steel_light', .015)
-        b.box('foot_%s' % x, (x, y, .05), (.15, .15, .1), 'steel_dark', .01)
+        z = 0 if front else RIM
+        b.box('post_%s' % x, (x, y, (z + 1) / 2), (.11, .11, 1.0 - z), 'steel_light', .015)
+        if front: b.box('foot_%s' % x, (x, y, .05), (.15, .15, .1), 'steel_dark', .01)
         b.box('knuckle_%s' % x, (x, y, 1.01), (.17, .17, .13), 'amber', .025)
     b.box('bar', (0, y, 1.0), (2 * E, .09, .09), 'steel_light', .015)
     if not front:
@@ -120,7 +127,7 @@ def ruined(b):
 
 
 PIECES = {
-    'join-base': (base, ['S']), 'join-rail': (rail, ['N', 'E', 'S', 'W']), 'join-skirt': (skirt, ['S']), 'join-post': (post, ['S']),
+    'join-base': (base, ['S']), 'join-rail': (rail, ['N', 'E', 'S', 'W']), 'join-skirt': (skirt, ['S']), 'join-post': (post, ['S']), 'join-post-back': (lambda b: post(b, True), ['S']),
     'join-frame-back': (lambda b: frame(b, False), ['S']), 'join-frame-front': (lambda b: frame(b, True), ['S']),
     'join-cover': (cover, ['S']), 'stack-plate': (stack_plate, ['S']), 'plate-ruined': (ruined, ['S']),
     **{'stack-' + i: ((lambda i: lambda b: layer(b, i))(i), ['S']) for i in ('rice', 'egg', 'salmon', 'tuna')},

@@ -1,0 +1,23 @@
+// Captures for review/: node capture.mjs <base url>
+import { chromium } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+const out = fileURLToPath(new URL('.', import.meta.url)), url = (process.argv[2] || 'http://127.0.0.1:4193') + '/prototypes/sushi-loop/design/kitchen-103-preview/?fresh';
+const b = await chromium.launch(), page = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+const shot = (n) => page.screenshot({ path: `${out}${n}.png` }), click = (id) => page.evaluate((id) => document.getElementById(id).click(), id);
+const dropped = async () => { const n = await page.evaluate(() => window.kitchen.state().binned); await page.waitForFunction((n) => window.kitchen.state().binned > n, n); };
+await page.goto(url); await page.waitForTimeout(1500);
+await dropped(); await page.waitForTimeout(250); await shot('01-ruined-branch');
+await dropped(); await page.waitForTimeout(600); await shot('02-dropping');
+await click('blocked'); await page.waitForTimeout(3000); await shot('03-no-bin');
+await page.click('#build'); await page.waitForTimeout(500);
+const r = await page.locator('[data-machine=bin]').boundingBox(), p = await page.evaluate(() => window.kitchen.at('3,5')), q = await page.evaluate(() => window.kitchen.at('4,4'));
+await page.mouse.move(r.x + 48, r.y + 40); await page.mouse.down(); await page.mouse.move(p.x, p.y, { steps: 8 }); await page.waitForTimeout(200); await shot('04-drag-in');
+await page.mouse.move(q.x, q.y, { steps: 5 }); await page.waitForTimeout(200); await shot('05-overlap');
+await page.mouse.move(p.x, p.y, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(1300); await shot('06-selected');
+await page.click('#build'); await click('compare'); await page.waitForTimeout(2300); await shot('09-connected-and-not'); await page.click('#build');
+await click('many'); await page.click('#build'); await page.waitForTimeout(2600); await shot('07-four-sides');
+await page.click('#build'); await click('clearRoom');
+await page.evaluate(() => { const k = window.kitchen, s = k.state(); k.E.placeMachine(s, 'bin', '2,3'); const c = s.connectors[0]; k.extend(c, '0,2', '1,2', '1,3'); k.build(true); });
+await page.evaluate(() => { const p = window.kitchen.at('1,3'); window.kitchen.tap({ x: p.x, y: p.y - 14 }); }); await page.waitForTimeout(500); await shot('08-belt-into-bin');
+console.log(errs); await b.close();
