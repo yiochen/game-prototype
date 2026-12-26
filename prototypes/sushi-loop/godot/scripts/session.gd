@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 14
+const SAVE_VERSION := 15
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -33,7 +33,8 @@ const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## may name another room by plot key (`room`); it runs bound to that room.
 ## Kitchens (#100): belt drawn in a kitchen plot's room, its inlets and outlets.
 ## Every request names the kitchen by plot key (`kitchen`).
-const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet", "kitchen_toggle_outlet"]
+const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet", "kitchen_toggle_outlet",
+	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell"]
 const ROOM_COMMANDS := ["room_collect", "room_cheat_pipe", "room_cheat_fill_notes", "room_cheat_fill"]
 ## Rooms as worlds (#87): see `_world` below.
 const ROOM_WORLD_PREFIX := "room:"
@@ -803,13 +804,13 @@ func _room_tile_key(object: Dictionary) -> String:
 ## as a plate (`id` the dish number, `dish` the dish).
 func room_line(plates := false) -> Dictionary:
 	var line := {"tick": int(_state.room.get("belt_tick", 0)) if _state.get("room") is Dictionary else 0, "connectors": GuestRoom.connectors(_configuration.room),
-		"belts": {}, "plates": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
+		"belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
 	for object in _objects():
 		if object.kind != "belt": continue
 		var k := _room_tile_key(object)
 		line.belts[k] = {"ins": object.get("ins", []).duplicate(), "outs": object.get("outs", []).duplicate(), "turn": int(object.get("turn", 0)), "take": int(object.get("take", 0))}
 		if plates and object.dish != null:
-			line.plates[k] = {"id": _id_index(object.dish.id, "dish-"), "item": str(object.dish.recipe_id), "dish": object.dish, "from": k}
+			line.plates[k] = {"id": _id_index(object.dish.id, "dish-"), "on": [str(object.dish.recipe_id)], "dish": object.dish, "from": k}
 	return line
 
 ## Market plates and piped plates arriving at the room's inlets (#89).
@@ -3201,12 +3202,14 @@ func sales_cash() -> int:
 # ---------------------------------------------------------------- kitchens (#100)
 
 ## Every kitchen plot has a kitchen record; a plot that is no longer a kitchen
-## drops its record. A new kitchen's connectors follow the plot's counts.
+## drops its record, its machines sold for their full price. A new kitchen's connectors follow the plot's counts.
 func _sync_kitchens() -> void:
 	if not _state.get("kitchens") is Dictionary: _state.kitchens = {}
 	var kitchens: Dictionary = _state.kitchens
 	for key in kitchens.keys():
-		if not Grid.is_room(_state.grid, key, "kitchen"): kitchens.erase(key)
+		if Grid.is_room(_state.grid, key, "kitchen"): continue
+		for machine in kitchens[key].machines.values(): _state.coins = int(_state.coins) + Kitchen.machine_price(machine.id)
+		kitchens.erase(key)
 	for key in _state.grid.plots:
 		if not Grid.is_room(_state.grid, key, "kitchen") or kitchens.has(key): continue
 		var cell := Grid.cell(key)
@@ -3263,7 +3266,33 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 		"kitchen_toggle_outlet":
 			var toggled := Kitchen.toggle_outlet(kitchen, int(request.get("id", -1)))
 			return {"ok": true, "changed": true, "mode": toggled.mode} if toggled.ok else {"ok": false, "reason": "refused", "why": toggled.why}
+		"kitchen_machine_place":
+			var id := str(request.get("machine", ""))
+			var axis := str(request.get("axis", ""))
+			if not Kitchen.balance().machines.has(id) or not _kitchen_spot(request.get("tile"), axis): return {"ok": false, "reason": "invalid_machine"}
+			if int(_state.coins) < Kitchen.machine_price(id): return {"ok": false, "reason": "no_cash", "why": "Not enough cash"}
+			var placed := Kitchen.place_machine(kitchen, id, request.tile, axis)
+			if not placed.ok: return {"ok": false, "reason": "refused", "why": placed.why}
+			_state.coins = int(_state.coins) - Kitchen.machine_price(id)
+			return {"ok": true, "changed": true, "mid": placed.mid, "axis": placed.axis}
+		"kitchen_machine_move":
+			var axis := str(request.get("axis", ""))
+			if not _kitchen_spot(request.get("to"), axis): return {"ok": false, "reason": "invalid_tile"}
+			var moved := Kitchen.move_machine(kitchen, str(request.get("tile", "")), request.to, axis)
+			return {"ok": true, "changed": true, "mid": moved.mid, "axis": moved.axis} if moved.ok else {"ok": false, "reason": "refused", "why": moved.why}
+		"kitchen_machine_turn":
+			var turned := Kitchen.turn_machine(kitchen, str(request.get("tile", "")))
+			return {"ok": true, "changed": true, "mid": turned.mid, "axis": turned.axis} if turned.ok else {"ok": false, "reason": "refused", "why": turned.why}
+		"kitchen_machine_sell":
+			var sold := Kitchen.sell_machine(kitchen, str(request.get("tile", "")))
+			if not sold.ok: return {"ok": false, "reason": "refused", "why": sold.why}
+			_state.coins = int(_state.coins) + Kitchen.machine_price(sold.id)
+			return {"ok": true, "changed": true, "refund": Kitchen.machine_price(sold.id)}
 	return {"ok": false, "reason": "unknown_command"}
+
+## Whether a request names a floor tile and a way round ("" lets the rules pick).
+static func _kitchen_spot(tile: Variant, axis: String) -> bool:
+	return tile is String and tile.count(",") == 1 and Kitchen.inside(Kitchen.xy(tile)) and axis in ["", "h", "v"]
 
 ## The side of tile `a` that neighbouring tile `b` is on: "N", "E", "S" or "W".
 static func _side_to(a: Dictionary, b: Dictionary) -> String:

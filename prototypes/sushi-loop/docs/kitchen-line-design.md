@@ -67,7 +67,7 @@ The machines:
 
 | Machine | Size | What it does |
 |---|---|---|
-| **Join** | 3 tiles in a line | Takes a plate in at each end, waits for both, merges them into one plate and hands it on from the middle. Untyped: it merges whatever arrives. |
+| **Join** | 3 tiles in a line | Takes a plate in at each end, waits for both, merges them into one plate and hands it on from the middle. Untyped: it merges whatever arrives. Belt may reach an end from any side but the middle's; one belt leaves the middle, to either side. In the game since #101 (2026-12-25). |
 | **Splitter** | 3 tiles in a line | A Join in reverse: belt runs into its middle and it pushes plates out of its ends strictly alternating, exactly half each. Split three ways and merge two to send ⅔. |
 | **Bin** | 1 tile | Ends a line and takes anything off the belt, ruined plates included. |
 | **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. |

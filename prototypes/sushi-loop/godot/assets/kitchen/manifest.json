@@ -1,11 +1,18 @@
 {
  "version": 1,
  "cellSize": 128,
- "approval": {
-  "issue": 100,
-  "approvedOn": "2026-12-19",
-  "preview": "design/kitchen-100-preview/"
- },
+ "approval": [
+  {
+   "issue": 100,
+   "approvedOn": "2026-12-19",
+   "preview": "design/kitchen-100-preview/"
+  },
+  {
+   "issue": 101,
+   "approvedOn": "2026-12-25",
+   "preview": "design/kitchen-101-preview/"
+  }
+ ],
  "policy": "Exact approved kit bytes; catalog frame/root contract.",
  "objects": {
   "kitchen-boardwalk": {
@@ -955,6 +962,814 @@
         ]
        ],
        "sha256": "e508402384e542124a40dd9ea5b8a5b650d98285ea25d027ac9731f7499aee85"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-base": {
+   "id": "kitchen-join-base",
+   "name": "Join base",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-base/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "cbf64fc4a38049b4cc174b5f888e431f6264ac2d1d3aef93a0c81e129f6312d7"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-cover": {
+   "id": "kitchen-join-cover",
+   "name": "Join cover",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-cover/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "d06a13e5cdce88754895826aa9eebce54c5864682cdc8c7aa82a9b5a77ddfc7e"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-frame-back": {
+   "id": "kitchen-join-frame-back",
+   "name": "Join frame back",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-frame-back/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "34fd453179996d7fdc2b70942a34f0061723b1f2c35987c213ded97a9f0a28f9"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-frame-front": {
+   "id": "kitchen-join-frame-front",
+   "name": "Join frame front",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-frame-front/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "93d89a2913cd357ebb58e1e1091a6cd038c699d243848beea5846e97236e2576"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-post": {
+   "id": "kitchen-join-post",
+   "name": "Join post",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-post/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "f9dcf871935cce3191047323bbd52013fea944a3954ad8dc98423215c641efa2"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-rail": {
+   "id": "kitchen-join-rail",
+   "name": "Join rail",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "N": {
+       "image": "sprites/kitchen-join-rail/static-N.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "8ca60bfe55ffea40457a7125e43f0e80b43be9f40ace5316071ef68bf0b24c85"
+      },
+      "E": {
+       "image": "sprites/kitchen-join-rail/static-E.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "6ecc142a821df2050995dd2da3b70595a48bf2faa09c37f20cae7cc3f092cbc8"
+      },
+      "S": {
+       "image": "sprites/kitchen-join-rail/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "32560f0697ac8bafbefc092ab2528cfcbaa1ca644b4a95a6f0b36c08339f49a2"
+      },
+      "W": {
+       "image": "sprites/kitchen-join-rail/static-W.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "713f3eb0cec5ebf041ef0d07d01ea9ecd7be3366f81dcdac5a4255ff7e6824e4"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-skirt": {
+   "id": "kitchen-join-skirt",
+   "name": "Join skirt",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-skirt/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "bafeccf73595b2d7f0d9b9cbd0961e1266527c2f4fbc328c25474ba7d516e0db"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-plate-ruined": {
+   "id": "kitchen-plate-ruined",
+   "name": "Plate ruined",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-plate-ruined/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "aa8e4b639c966746620f746b8f8009ce3bf6363a6d24a18f5713f4f410864ba6"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-stack-egg": {
+   "id": "kitchen-stack-egg",
+   "name": "Stack egg",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-stack-egg/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "e35cecd07d4eb609112afd6084da167e4fd0c7334a4d463e799c9efb8fd6c821"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-stack-plate": {
+   "id": "kitchen-stack-plate",
+   "name": "Stack plate",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-stack-plate/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "fcb2a001407db26353b3e42a088b69aa515c87b80f2eed1b380b62fbca6adff2"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-stack-rice": {
+   "id": "kitchen-stack-rice",
+   "name": "Stack rice",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-stack-rice/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "aa048f702e7a1aac6e455526760b35f34c67754f68c68b0a74602ae2be0bdf30"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-stack-salmon": {
+   "id": "kitchen-stack-salmon",
+   "name": "Stack salmon",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-stack-salmon/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "9106809467f92cfec67756c5dff95b147001651b26d81becf83fe89ce85813d1"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-stack-tuna": {
+   "id": "kitchen-stack-tuna",
+   "name": "Stack tuna",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-stack-tuna/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "ca748a2da36334d4d4f089e0e41f76acb26d093a8370405549e15459d2db2b7f"
       }
      }
     }

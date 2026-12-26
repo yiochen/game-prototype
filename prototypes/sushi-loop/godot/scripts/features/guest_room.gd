@@ -138,7 +138,7 @@ static func belt_row(tile: Vector2i, links: Dictionary, backdrop: int) -> Dictio
 
 ## The starter belt: the first inlet into the 5x3 loop (user, 2026-12-24).
 static func starter_line(room: Dictionary) -> Dictionary:
-	var line := {"tick": 0, "connectors": connectors(room), "belts": {}, "plates": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
+	var line := {"tick": 0, "connectors": connectors(room), "belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
 	var ring := loop_tiles()
 	for i in ring.size():
 		var cell: Vector2i = ring[i]

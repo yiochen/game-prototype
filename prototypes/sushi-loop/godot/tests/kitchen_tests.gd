@@ -145,7 +145,7 @@ func nothing_sorts() -> void:
 	stroke(s, [K(3, 3), K(2, 3)])
 	var got := {}
 	for e in ticks(s, 80):
-		if int(e.connector) == conn(s, "N3out"): got[e.item] = true
+		if int(e.connector) == conn(s, "N3out"): got[e.on[0]] = true
 	check(sorted(got.keys()) == ["salmon", "tuna"], "both ingredients reach the outlet: %s" % [got.keys()])
 
 func merge_takes_turns() -> void:
@@ -155,7 +155,7 @@ func merge_takes_turns() -> void:
 	stroke(s, [K(2, 3), K(3, 3), K(4, 3), K(5, 3), K(5, 4), K(5, 5), K(5, 6), conn(s, "S5out")])
 	ticks(s, 30)
 	var served: Array = []
-	for e in ticks(s, 40): served.append(e.item)
+	for e in ticks(s, 40): served.append(e.on[0])
 	var salmon := served.count("salmon")
 	check(absi(salmon * 2 - served.size()) <= 2, "salmon %d of %d" % [salmon, served.size()])
 
@@ -166,7 +166,7 @@ func loop_turns() -> void:
 	check(Kitchen.erase(s, K(2, 1)).ok, "erase")
 	stroke(s, ring + [K(2, 2)])
 	check(sorted(Kitchen.loop_at(s, K(3, 3))) == sorted(ring), "a closed loop")
-	for i in ring.size(): s.plates[ring[i]] = {"id": 100 + i, "item": "rice", "from": ring[i]}
+	for i in ring.size(): s.plates[ring[i]] = {"id": 100 + i, "on": ["rice"], "from": ring[i]}
 	var before := ring.map(func(k): return s.plates[k].id)
 	Kitchen.tick(s)
 	check(ring.map(func(k): return s.plates[k].id) == [before[5]] + before.slice(0, 5), "every plate moved one tile on")
