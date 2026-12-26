@@ -42,10 +42,10 @@ The user steered the design toward these principles:
 ### Belt carries the direction
 
 - Belt flows in the direction it was drawn. Machines have no direction of their own.
-- A line may be drawn only out of an inlet, out of a Join's middle, out of a Splitter's end, or on from belt already laid. Nothing starts in the middle of the floor.
+- A line may be drawn only out of an inlet, out of a Join's middle, or on from belt already laid. Nothing starts in the middle of the floor.
 - A line runs from a **head** to a **tail**:
-  - Heads: an inlet, a Join's middle, a Splitter's end.
-  - Tails: an outlet, a Bin, a Join's end, a Splitter's middle.
+  - Heads: an inlet, a Join's middle.
+  - Tails: an outlet, a Bin, a Join's end.
 - A closed loop needs neither. Tapping a loop reverses it.
 - A dead end is flagged as a **loose end**, and plates stack up against it.
 - A tile with three or four links is a junction. A junction **takes turns** between its ways out without looking at the plate or down the line, and prefers a free tile over an occupied one. **Nothing sorts:** a dish ends up wherever the belt shape takes it.
@@ -68,7 +68,6 @@ The machines:
 | Machine | Size | What it does |
 |---|---|---|
 | **Join** | 3 tiles in a line | Takes a plate in at each end, waits for both, merges them into one plate and hands it on from the middle. Untyped: it merges whatever arrives. Belt may reach an end from any side but the middle's; one belt leaves the middle, to either side. In the game since #101 (2026-12-25). |
-| **Splitter** | 3 tiles in a line | A Join in reverse: belt runs into its middle and it pushes plates out of its ends strictly alternating, exactly half each. Split three ways and merge two to send ⅔. |
 | **Bin** | 1 tile | Ends a line and takes anything off the belt, ruined plates included, from every side at once and with no work time. In the game since #103 (2026-12-25). |
 | **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. |
 | **Sear** | 2 tiles | Sears everything already on the plate. |
@@ -114,6 +113,7 @@ The [room grid](room-grid-design.md) places kitchens on plots and links them to 
 These ideas were tried in earlier prototypes, which are not kept:
 
 - Waypoints the belt must pass.
+- The Splitter, a machine that sent exactly half each way (#102, dropped 2026-12-26). A belt junction already takes turns, and it keeps the line moving when one way backs up.
 - Requests that link a source to a sink.
 - Belt heads anywhere on the floor.
 - The chef as a pass-through station.
