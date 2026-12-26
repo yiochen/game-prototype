@@ -1,8 +1,9 @@
 class_name KitchenScreen
 extends Control
-## A kitchen's room (#100, #101), natively from the approved previews
+## A kitchen's room (#100, #101, #103), natively from the approved previews
 ## design/kitchen-100-preview/ (2026-12-19) and design/kitchen-101-preview/ (its
-## machines and merged plates; 2026-12-25). Rules are
+## machines and merged plates; 2026-12-25) and design/kitchen-103-preview/ (the Bin;
+## 2026-12-25). Rules are
 ## scripts/features/kitchen.gd; every change is a session command.
 ##
 ## - The room: the 7x7 floor, the tiled back wall under the backdrop roof, stone
@@ -21,7 +22,11 @@ extends Control
 ## - Machines: drag the Join from its card onto the floor, or drag one standing
 ##   there to move it. The whole Join as it would stand shows cyan, or red over
 ##   another machine (the only refusal). Tapping one selects it: Turn and Sell
-##   float beside it. Belt stays where it was drawn.
+##   float beside it (a Bin only sells: it is the same from every side). Belt stays
+##   where it was drawn.
+## - A Bin is one can in place of its tile's belt, with a ramp over its rim on every
+##   side a belt feeds: no ramp, no connection. A plate slides over the rim and drops
+##   in, and the can bumps; the ramps belong to the belts and stay still.
 ## - A ruined plate is mush with fumes; the first time a mix is ruined a tip names it.
 ## - Outside Build: tap an inlet to pick what it sends, an outlet to switch
 ##   serving and clearing.
@@ -69,6 +74,9 @@ const RAIL_ORDER := {"N": 0.3, "W": 0.4, "E": 0.4, "S": 2.5}
 const HEIGHT := 0.7
 ## Plate layer heights, the ring's corner and the cover's lift, from the Join's kit.
 static var _join_kit: Dictionary = {}
+## Seconds a plate takes from a Bin's rim to its bottom.
+const DROP := 0.34
+const BUMP := 0.26
 
 ## Runs a session command and returns its result (the game sets it).
 var dispatch: Callable
@@ -93,6 +101,8 @@ var _dim := 1.0
 var _dimmer := 1.0
 var _time := 0.0
 var _departing: Array = []
+var _dropping: Array = []         # plates going into a Bin: {on, tile, from, tick: when they set off}
+var _event_tick := 0
 var _rises: Array = []
 var _glass: Dictionary = {}
 var _press := Vector2.INF
@@ -109,6 +119,10 @@ var _told: Dictionary = {}        # mixes a tip has already called ruined
 ## Where the drawing helpers paint: this screen, or a KitchenLayer.
 var _canvas: CanvasItem
 var ghost_layer: KitchenLayer
+## Bins the active belt can run into, tinted amber over the scene: tile -> the sides
+## its ramps would be on.
+var joint_layer: KitchenLayer
+var _joint_bins := {}
 var lift_layer: KitchenLayer
 var _tip_seconds := 0.0
 var pier: UiHud
@@ -132,6 +146,10 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	_canvas = self
+	joint_layer = KitchenLayer.new(); joint_layer.paint = _paint_joint_bins; add_child(joint_layer); joint_layer.hide()
+	joint_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	joint_layer.material = ShaderMaterial.new(); joint_layer.material.shader = TINT
+	joint_layer.material.set_shader_parameter("tint", AMBER)
 	ghost_layer = KitchenLayer.new(); ghost_layer.paint = _paint_drop; add_child(ghost_layer); ghost_layer.hide()
 	ghost_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ghost_layer.material = ShaderMaterial.new(); ghost_layer.material.shader = TINT
@@ -165,7 +183,7 @@ func _init() -> void:
 		picker.add_child(b)
 		picker_buttons.append(b)
 		picker_items.append(item)
-	lift_layer = KitchenLayer.new(); lift_layer.paint = _paint_machine; add_child(lift_layer); lift_layer.hide()
+	lift_layer = KitchenLayer.new(); lift_layer.paint = _paint_lift; add_child(lift_layer); lift_layer.hide()
 	tip = UiTip.new(); tip.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tip); tip.hide()
 	hide()
 
@@ -187,7 +205,7 @@ func _add_card(id: String) -> void:
 	for treatment in ["normal", "hover", "pressed", "disabled", "hover_pressed"]: card.add_theme_stylebox_override(treatment, StyleBoxEmpty.new())
 	card.accessibility_name = "%s, %d" % [spec.name, int(spec.price)]
 	card.accessibility_description = "Drag onto the floor to buy and place it."
-	var thumb := KitchenLayer.new(); thumb.paint = _paint_machine; card.add_child(thumb)
+	var thumb := KitchenLayer.new(); thumb.paint = _paint_machine.bind(id); card.add_child(thumb)
 	var caption := Label.new(); caption.text = spec.name; caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caption.add_theme_font_override("font", UiKit.font(850)); caption.add_theme_color_override("font_color", UiKit.INK)
@@ -210,6 +228,7 @@ func open(plot: String, snapshot: Dictionary) -> void:
 	picker_for = -1
 	_end_drag()
 	_departing.clear()
+	_dropping.clear()
 	_rises.clear()
 	_dim = 1.0
 	refresh(snapshot, [])
@@ -225,7 +244,10 @@ func refresh(snapshot: Dictionary, events: Array) -> void:
 	_beat = clampf(float(kitchen.get("steps", 0)) / float(_per_tick), 0.0, 1.0)
 	for event in events:
 		match str(event.get("kind", "")):
-			"tick": _departing.clear()
+			"tick":
+				_departing.clear()
+				_event_tick = int(event.tick)
+			"binned": _dropping.append({"on": event.on, "tile": event.tile, "from": event.from, "tick": _event_tick})
 			"merged": if event.ruined: _tell_ruined(event)
 			"served", "cleared":
 				var c := Kitchen.connector(kitchen, int(event.connector))
@@ -279,24 +301,26 @@ func layout(scene: Rect2, inset: float, sky := 0.0) -> void:
 	well.configure(UiKit.catalog(), k)
 	well.position = Vector2(14.0, 14.0) * k
 	well.size = Vector2(scene.size.x - 28.0 * k, sheet_h - 28.0 * k)
-	remove_button.size = Vector2(142.0, 56.0) * k
-	remove_button.position = well.position + Vector2(16.0 * k, (well.size.y - remove_button.size.y) * 0.5)
+	remove_button.size = Vector2(124.0, 56.0) * k
+	remove_button.position = well.position + Vector2(10.0 * k, (well.size.y - remove_button.size.y) * 0.5)
 	remove_button.fit(k)
-	var card_x := remove_button.position.x + remove_button.size.x + 20.0 * k
+	var card_x := remove_button.position.x + remove_button.size.x + 8.0 * k
 	for id in cards:
 		var parts: Dictionary = cards[id]
-		parts.card.size = Vector2(118.0 * k, well.size.y - 8.0 * k)
+		var card_w := (118.0 if int(Kitchen.balance().machines[id].size) > 1 else 84.0) * k
+		parts.card.size = Vector2(card_w, well.size.y - 8.0 * k)
 		parts.card.position = Vector2(card_x, well.position.y + 4.0 * k)
 		parts.card.add_theme_stylebox_override("focus", PopupSkin.focus_ring(14.0 * k, k))
-		parts.thumb.size = Vector2(108.0, 66.0) * k
+		parts.thumb.size = Vector2(card_w - 10.0 * k, 66.0 * k)
 		parts.thumb.position = Vector2(5.0, 2.0) * k
 		parts.thumb.queue_redraw()
 		parts.name.add_theme_font_size_override("font_size", maxi(8, roundi(13.0 * k)))
-		parts.name.size = Vector2(118.0, 18.0) * k
+		parts.name.size = Vector2(card_w, 18.0 * k)
 		parts.name.position = Vector2(0, 69.0 * k)
 		_setup_chip(id)
 		parts.chip.position = Vector2((parts.card.size.x - parts.chip.size.x) * 0.5, 88.0 * k)
-		card_x += parts.card.size.x + 8.0 * k
+		card_x += card_w + 4.0 * k
+	joint_layer.queue_redraw()
 	lift_layer.size = Vector2(150.0, 91.0) * k
 	lift_layer.queue_redraw()
 	turn_button.size = Vector2(76.0, 46.0) * k
@@ -358,7 +382,7 @@ func _active_machine() -> Dictionary:
 ## its middle, or below it when that would reach the HUD.
 func _place_actions(machine: Dictionary) -> void:
 	var shown := building and drag.is_empty() and not machine.is_empty()
-	turn_button.visible = shown
+	turn_button.visible = shown and machine.axis != "o"
 	sell_button.visible = shown
 	if not shown: return
 	var price := UiMotion.grouped(Kitchen.machine_price(machine.id))
@@ -366,12 +390,13 @@ func _place_actions(machine: Dictionary) -> void:
 		sell_button.cost = price
 		sell_button.accessibility_name = "Sell the selected machine for %s" % price
 	var gap := 8.0 * unit
-	var width := turn_button.size.x + gap + sell_button.size.x
+	var beside := turn_button.size.x + gap if turn_button.visible else 0.0
+	var width := beside + sell_button.size.x
 	var at := tile_base(active)
 	var top := at.y - 2.05 * cell - 50.0 * unit
 	if top < pier.position.y + pier.size.y + gap: top = at.y + 1.7 * cell
 	turn_button.position = Vector2(clampf(at.x - width * 0.5, area.position.x + gap, area.end.x - gap - width), top)
-	sell_button.position = Vector2(turn_button.position.x + turn_button.size.x + gap, top)
+	sell_button.position = Vector2(turn_button.position.x + beside, top)
 
 # ---------------------------------------------------------------- geometry
 
@@ -511,7 +536,7 @@ func _card_input(id: String, event: InputEvent) -> void:
 				_finger = -1
 				say("Not enough cash", true, _above_sheet(at))
 				return
-			_begin_drag(id, "", "h")
+			_begin_drag(id, "", Kitchen.axes_of(id)[0])
 		_aim(at)
 		lift_layer.visible = drag.at == ""
 		lift_layer.position = at - lift_layer.size * Vector2(0.5, 0.7)
@@ -529,6 +554,7 @@ func _begin_drag(id: String, from: String, axis: String) -> void:
 	_close_picker()
 	drag = {"id": id, "from": from, "axis": axis, "at": "", "ok": false}
 	_drag_after = {}
+	lift_layer.queue_redraw()
 	if tip.visible: _tip_seconds = 0.0; tip.dismiss()
 	_refresh_controls()
 
@@ -546,7 +572,7 @@ func _aim(p: Vector2) -> void:
 	var f := (p - origin) / cell - Vector2(0.5, 0.5)
 	var at := ""
 	if f.x >= -1.2 and f.y >= -1.2 and f.x <= N + 0.2 and f.y <= N + 0.2:
-		if drag.from == "":
+		if drag.from == "" and drag.axis != "o":
 			# A new one turns to suit the belt under it.
 			drag.axis = Kitchen.best_axis(kitchen, _snapped(f, "h"))
 			if drag.axis == "": drag.axis = "h"
@@ -561,7 +587,7 @@ func _aim(p: Vector2) -> void:
 	ghost_layer.queue_redraw()
 
 static func _snapped(f: Vector2, axis: String) -> String:
-	var margin := Vector2i(1, 0) if axis == "h" else Vector2i(0, 1)
+	var margin := Vector2i(1 if axis == "h" else 0, 1 if axis == "v" else 0)
 	return Kitchen.key(clampi(roundi(f.x), margin.x, N - 1 - margin.x), clampi(roundi(f.y), margin.y, N - 1 - margin.y))
 
 ## The kitchen as the drop would leave it, with no plates; where it does not
@@ -602,9 +628,10 @@ func _place_at_first_clear(id: String) -> void:
 	for y in N:
 		for x in N: spots.append(Vector2i(x, y))
 	spots.sort_custom(func(a, b): return (a - Vector2i(3, 3)).length_squared() < (b - Vector2i(3, 3)).length_squared())
+	var axis: String = Kitchen.axes_of(id)[0]
 	for p in spots:
-		if not Kitchen.fits(kitchen, Kitchen.key(p.x, p.y), "h"): continue
-		_begin_drag(id, "", "h")
+		if not Kitchen.fits(kitchen, Kitchen.key(p.x, p.y), axis): continue
+		_begin_drag(id, "", axis)
 		drag.at = Kitchen.key(p.x, p.y)
 		drag.ok = true
 		_drop()
@@ -731,6 +758,18 @@ func _process(delta: float) -> void:
 	if ghost_layer.visible:
 		ghost_layer.material.set_shader_parameter("tint", CYAN if drag.ok else RED)
 		ghost_layer.material.set_shader_parameter("amount", (0.36 if drag.ok else 0.7) + 0.06 * sin(_time * 4.0))
+	var bins := {}
+	for g in current_ghosts():
+		if g.kind != "joint" or not Kitchen.is_bin(kitchen, g.to): continue
+		var from: String = Kitchen.connector(kitchen, int(g.head)).wall if not g.head is String else ""
+		for s in Kitchen.SIDES:
+			if g.head is String and Kitchen.step(g.to, s) == g.head: from = s
+		bins[g.to] = kitchen.belts[g.to].ins + [from]
+	if bins != _joint_bins:
+		_joint_bins = bins
+		joint_layer.visible = not bins.is_empty()
+		joint_layer.queue_redraw()
+	if joint_layer.visible: joint_layer.material.set_shader_parameter("amount", 0.42 + 0.1 * sin(_time * 4.0))
 	queue_redraw()
 
 # ---------------------------------------------------------------- drawing
@@ -826,6 +865,58 @@ static func join_kit() -> Dictionary:
 	if _join_kit.is_empty(): _join_kit = JSON.parse_string(FileAccess.get_file_as_string("res://assets/kitchen/join.json"))
 	return _join_kit
 
+# ---------------------------------------------------------------- machines
+
+func _machine_items(st: Dictionary, mid: String, alpha := 1.0) -> Array:
+	return _bin_items(st, mid, alpha) if Kitchen.is_bin(st, mid) else _join_items(st, mid, alpha)
+
+## Runs `fn` with the canvas turned and scaled about a point.
+func _about(pivot: Vector2, angle: float, grow: Vector2, fn: Callable) -> void:
+	_canvas.draw_set_transform_matrix(Transform2D(angle, grow, 0.0, pivot) * Transform2D(0.0, -pivot))
+	fn.call()
+	_canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+## Seconds since a plate set off for its Bin.
+func _dropping_for(d: Dictionary) -> float:
+	return (int(kitchen.tick) - int(d.tick) + _beat) * float(Kitchen.balance().tick_seconds)
+
+## The ramps over a Bin's rim, back to front.
+func _chutes(sides: Array, at: Vector2, tint := Color.WHITE) -> void:
+	for s in ["N", "W", "E", "S"]:
+		if sides.has(s): _kit("bin-chute-" + s, at, tint)
+
+## A Bin: one can, which bumps as a plate lands in it, and its still ramps.
+func _bin_items(st: Dictionary, mid: String, alpha := 1.0) -> Array:
+	var at := tile_base(mid)
+	var bump := 0.0
+	if not reduced_motion:
+		for d in _dropping:
+			if d.tile != mid: continue
+			var e := (_dropping_for(d) - float(Kitchen.balance().tick_seconds) - DROP * 0.6) / BUMP
+			if e > 0.0 and e < 1.0: bump = maxf(bump, sin(e * PI))
+	return [[Kitchen.xy(mid).y, 1.0, func():
+		_about(at + Vector2(0, 0.36 * cell), 0.0, Vector2(1.0 + 0.05 * bump, 1.0 - 0.06 * bump), func(): _kit("bin-S", at, Color(1, 1, 1, alpha)))
+		_chutes(st.belts[mid].ins, at, Color(1, 1, 1, alpha))]]
+
+## Plates on their way into a Bin: off the belt over the rim, then down, shrinking
+## and fading as they sink (only fading under reduced motion).
+func _dropping_items() -> Array:
+	var slide := float(Kitchen.balance().tick_seconds)
+	_dropping = _dropping.filter(func(d): return Kitchen.is_bin(kitchen, d.tile) and _dropping_for(d) < slide + DROP + BUMP)
+	var out: Array = []
+	for d in _dropping:
+		var e := _dropping_for(d)
+		var sunk := clampf((e - slide) / DROP, 0.0, 1.0)
+		if sunk >= 1.0: continue
+		var at := _plate_point(d.tile, d, _smooth(e / slide))
+		var row := maxi(Kitchen.xy(d.tile).y, roundi((at.y - origin.y) / cell - 0.5))
+		var g := sunk * sunk
+		var turn := 0.0 if reduced_motion else g
+		var p := at + Vector2(0, turn * 0.2 * cell)
+		out.append([row, 2.0, func(): _faded(func():
+			_about(p - Vector2(0, deck()), turn * 0.5, Vector2.ONE * (1.0 - 0.35 * turn), func(): _plate(d.on, p, 1.0 - g)))])
+	return out
+
 # ---------------------------------------------------------------- the Join
 
 ## A Join as draw items [row, order, draw], so plates pass between its pieces: a
@@ -849,7 +940,7 @@ func _join_items(st: Dictionary, mid: String, alpha := 1.0) -> Array:
 	var corner := float(join_kit().frameCorner)
 	for post in POSTS[axis]:
 		var end := m + (Vector2i(post[2], 0) if axis == "h" else Vector2i(0, post[2]))
-		out.append([end.y, 0.5 if post[1] < 0 else 2.6, func(): _kit("join-post-S", base(end.x + post[0] * corner, end.y + post[1] * corner), tint)])
+		out.append([end.y, 0.5 if post[1] < 0 else 2.6, func(): _kit("join-post-back-S" if post[1] < 0 else "join-post-S", base(end.x + post[0] * corner, end.y + post[1] * corner), tint)])
 	var middle := base(m.x, m.y)
 	out.append([m.y, 1.0, func(): _kit("join-frame-back-S", middle, tint)])
 	out.append([m.y, 3.0, func():
@@ -898,8 +989,9 @@ func _work_items(mid: String) -> Array:
 
 ## A machine alone with its belt, back to front, on whichever canvas is current.
 func _draw_machine(st: Dictionary, mid: String) -> void:
-	var items := _join_items(st, mid)
+	var items := _machine_items(st, mid)
 	for k in Kitchen.block_of(mid, st.machines[mid].axis):
+		if Kitchen.is_bin(st, k): continue
 		items.append([Kitchen.xy(k).y, 0.0, func(): _belt_tile(k, tile_base(k), 0.0, st)])
 	_draw_items(items)
 
@@ -917,14 +1009,27 @@ func _on_layer(layer: KitchenLayer, fn: Callable) -> void:
 	_canvas = self
 	cell = keep[0]; origin = keep[1]; _dimmer = keep[2]
 
+func _paint_joint_bins(layer: KitchenLayer) -> void:
+	_on_layer(layer, func():
+		for k in _joint_bins:
+			_kit("bin-S", tile_base(k))
+			_chutes(_joint_bins[k], tile_base(k)))
+
 ## Where the dragged machine would stand, its belt as it would be.
 func _paint_drop(layer: KitchenLayer) -> void:
 	if drag.is_empty() or _drag_after.is_empty() or drag.at == "": return
 	_on_layer(layer, func(): _draw_machine(_drag_after, drag.at))
 
-## A Join's picture, fitted to the layer: level, belt running into both ends.
-func _paint_machine(layer: KitchenLayer) -> void:
+func _paint_lift(layer: KitchenLayer) -> void: _paint_machine(layer, drag.get("id", "join"))
+
+## A machine's picture, fitted to the layer: a Bin, or a level Join with belt
+## running into both ends.
+func _paint_machine(layer: KitchenLayer, id: String) -> void:
 	_on_layer(layer, func():
+		if id == "bin":
+			cell = layer.size.y / 1.6
+			_kit("bin-S", Vector2(layer.size.x * 0.5, layer.size.y * 0.5 + 0.24 * cell))
+			return
 		cell = minf(layer.size.x / 3.3, layer.size.y / 2.0)
 		origin = Vector2(layer.size.x * 0.5, (layer.size.y - 2.0 * cell) * 0.5 + 1.42 * cell) - Vector2(3.5, 3.5) * cell
 		var st := {"tick": 0, "plates": {}, "machines": {"3,3": {"id": "join", "axis": "h", "work": null}},
@@ -966,10 +1071,11 @@ func _draw() -> void:
 	var items: Array = []
 	var loose := Kitchen.loose_ends(kitchen)
 	for k in kitchen.belts:
+		if Kitchen.is_bin(kitchen, k) and drag.get("from", "") != k: continue
 		var p := Kitchen.xy(k)
 		items.append([p.y, 0.0, func(): _belt_tile(k, base(p.x, p.y), t, kitchen)])
 	for mid in kitchen.machines:
-		items.append_array(_join_items(kitchen, mid, 0.3 if drag.get("from", "") == mid else 1.0))
+		items.append_array(_machine_items(kitchen, mid, 0.3 if drag.get("from", "") == mid else 1.0))
 		items.append_array(_work_items(mid))
 		if not building or not drag.is_empty(): continue
 		# An end no belt feeds asks for one.
@@ -990,6 +1096,7 @@ func _draw() -> void:
 		var at := _plate_point(k, p, eased)
 		var row := roundi((at.y - origin.y) / cell - 0.5)
 		items.append([row, 2.0, func(): _faded(func(): _plate(p.on, at))])
+	items.append_array(_dropping_items())
 	for d in _departing:
 		var from := tile_base(d.tile)
 		var to := _wall_point(d.tile, d.side, 0.75)
@@ -1027,7 +1134,7 @@ func _draw() -> void:
 	_draw_rises()
 	if building and drag.is_empty():
 		var text_value := "tap an inlet or your belt" if active == null else "tap a lit tile to lay belt"
-		if not _active_machine().is_empty() and not kitchen.belts[active].outs.is_empty(): text_value = "drag to move it"
+		if not _active_machine().is_empty() and (Kitchen.is_bin(kitchen, active) or not kitchen.belts[active].outs.is_empty()): text_value = "drag to move it"
 		var width := UiKit.text_width(text_value, 15.0 * unit)
 		var y := sheet.position.y - 20.0 * unit
 		draw_rect(Rect2(area.get_center().x - width * 0.5 - 14.0 * unit, y - 14.0 * unit, width + 28.0 * unit, 28.0 * unit), Color(NIGHT, 0.6))
@@ -1066,6 +1173,7 @@ func _beckon(at: Vector2, t: float) -> void:
 
 ## The tile as it would be after the tap, tinted: cyan to build, amber to join.
 func _ghost(g: Dictionary, pulse: float) -> void:
+	if Kitchen.is_bin(kitchen, g.to): return  # joint_layer draws it
 	var hypothetical := kitchen.duplicate()
 	hypothetical.belts = kitchen.belts.duplicate(true)
 	if not Kitchen.draw(hypothetical, g.head, g.to).ok: return

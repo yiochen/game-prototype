@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Copy the approved #100 kitchen and #101 Join kits into the game's art.
+"""Copy the approved #100 kitchen, #101 Join and #103 Bin kits into the game's art.
 
 Source: design/kitchen-100-preview/kit/ (blender/kitchen_kit.py renders the room
 pieces, blender/render_junctions.py the junction bodies, both at 2x with the
-catalog camera), and design/kitchen-101-preview/kit/ (blender/join_kit.py: the
+catalog camera), design/kitchen-103-preview/kit/ (blender/bin_kit.py) and design/kitchen-101-preview/kit/ (blender/join_kit.py: the
 Join's pieces, plate layers and the ruined plate). Writes assets/kitchen/sprites/kitchen-<piece>/static-<D>.png and
 assets/kitchen/manifest.json, loaded by scripts/art_book.gd, plus
 assets/kitchen/junctions.json (the junction deck geometry the view clips to) and
@@ -21,6 +21,7 @@ import hatch_lip
 GODOT = Path(__file__).resolve().parents[1]
 KIT = GODOT.parent / "design/kitchen-100-preview/kit"
 JOIN_KIT = GODOT.parent / "design/kitchen-101-preview/kit"
+BIN_KIT = GODOT.parent / "design/kitchen-103-preview/kit"
 OUT = GODOT / "assets/kitchen"
 
 
@@ -65,10 +66,12 @@ def main() -> None:
     sprites.mkdir(parents=True)
     objects = {}
     join = json.loads((JOIN_KIT / "kit.json").read_text())
-    if join["cellSize"] != info["cellSize"]:
-        raise SystemExit("The two kits must share one cell size.")
+    bin_kit = json.loads((BIN_KIT / "kit.json").read_text())
+    if not join["cellSize"] == bin_kit["cellSize"] == info["cellSize"]:
+        raise SystemExit("The kits must share one cell size.")
     for kit, source, script in ((KIT, info, "design/kitchen-100-preview/blender/kitchen_kit.py"),
-                                (JOIN_KIT, join, "design/kitchen-101-preview/blender/join_kit.py")):
+                                (JOIN_KIT, join, "design/kitchen-101-preview/blender/join_kit.py"),
+                                (BIN_KIT, bin_kit, "design/kitchen-103-preview/blender/bin_kit.py")):
         for piece, entry in sorted(source["pieces"].items()):
             identity = f"kitchen-{piece}"
             images = {d: kit / f"{piece}-{d}.png" for d in entry["directions"]}
@@ -87,7 +90,8 @@ def main() -> None:
                                    "design/kitchen-100-preview/blender/render_junctions.py", {"S": KIT / "belt" / entry["image"]}, sprites)
     manifest = {"version": 1, "cellSize": info["cellSize"], "approval": [
         {"issue": 100, "approvedOn": "2026-12-19", "preview": "design/kitchen-100-preview/"},
-        {"issue": 101, "approvedOn": "2026-12-25", "preview": "design/kitchen-101-preview/"}],
+        {"issue": 101, "approvedOn": "2026-12-25", "preview": "design/kitchen-101-preview/"},
+        {"issue": 103, "approvedOn": "2026-12-25", "preview": "design/kitchen-103-preview/"}],
                 "policy": "Exact approved kit bytes, side hatches split from their floor lip; catalog frame/root contract.", "objects": objects}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     (OUT / "junctions.json").write_text(json.dumps({"disc": junctions["disc"], "links": {k: v["links"] for k, v in junctions["shapes"].items()}}, indent=1) + "\n")

@@ -213,7 +213,7 @@ function joinItems(st, mid, alpha = 1) {
   }
   for (const [sx, sy, end] of CORNERS[m.axis]) {
     const ex = mx + (m.axis === 'h' ? end : 0), ey = my + (m.axis === 'v' ? end : 0);
-    out.push({ y: ey, order: sy < 0 ? 0.5 : 2.6, draw: () => kit('join-post-S', base(ex + sx * FC, ey + sy * FC), alpha) });
+    out.push({ y: ey, order: sy < 0 ? 0.5 : 2.6, draw: () => kit(sy < 0 ? 'join-post-back-S' : 'join-post-S', base(ex + sx * FC, ey + sy * FC), alpha) });
   }
   const at = base(mx, my);
   out.push({ y: my, order: 1, draw: () => kit('join-frame-back-S', at, alpha) });

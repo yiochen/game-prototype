@@ -1,5 +1,5 @@
 {
-  "_comment": "Kitchen (#100) tuning, ported from design/kitchen-101-preview/balance.js. `work_ticks`: every machine holds a plate this long. `z`: the order ingredients draw on a plate. A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
+  "_comment": "Kitchen (#100) tuning, ported from design/kitchen-103-preview/balance.js. `work_ticks`: every machine but the Bin holds a plate this long. A machine's `size` is the floor tiles it covers. `z`: the order ingredients draw on a plate. A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
   "size": 7,
   "tick_seconds": 0.45,
   "feed_ticks": 2,
@@ -12,7 +12,8 @@
     "egg": {"name": "Egg", "value": 4, "z": 1}
   },
   "machines": {
-    "join": {"name": "Join", "price": 200}
+    "join": {"name": "Join", "price": 200, "size": 3},
+    "bin": {"name": "Bin", "price": 80, "size": 1}
   },
   "recipes": {
     "nigiri": {"name": "Salmon nigiri", "has": ["rice", "salmon"], "value": 12},

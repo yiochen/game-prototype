@@ -3303,7 +3303,7 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 
 ## Whether a request names a floor tile and a way round ("" lets the rules pick).
 static func _kitchen_spot(tile: Variant, axis: String) -> bool:
-	return tile is String and tile.count(",") == 1 and Kitchen.inside(Kitchen.xy(tile)) and axis in ["", "h", "v"]
+	return tile is String and tile.count(",") == 1 and Kitchen.inside(Kitchen.xy(tile)) and axis in ["", "h", "v", "o"]
 
 ## The side of tile `a` that neighbouring tile `b` is on: "N", "E", "S" or "W".
 static func _side_to(a: Dictionary, b: Dictionary) -> String:

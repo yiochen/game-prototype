@@ -59,7 +59,7 @@ The user steered the design toward these principles:
 
 ### Equipment is dumb, the same speed, and covers floor
 
-- Every machine takes the same time over a plate and holds it while it works, so the belt behind it backs up. Faster equipment is a possible later upgrade.
+- Every machine but the Bin takes the same time over a plate and holds it while it works, so the belt behind it backs up. Faster equipment is a possible later upgrade.
 - A machine does its one thing to whatever arrives and passes straight through any plate it has nothing to do to.
 - Every machine stands on a belt tile and covers a block of floor. Blocks may not overlap, and that is the whole spacing rule.
 
@@ -69,7 +69,7 @@ The machines:
 |---|---|---|
 | **Join** | 3 tiles in a line | Takes a plate in at each end, waits for both, merges them into one plate and hands it on from the middle. Untyped: it merges whatever arrives. Belt may reach an end from any side but the middle's; one belt leaves the middle, to either side. In the game since #101 (2026-12-25). |
 | **Splitter** | 3 tiles in a line | A Join in reverse: belt runs into its middle and it pushes plates out of its ends strictly alternating, exactly half each. Split three ways and merge two to send ⅔. |
-| **Bin** | 1 tile | Ends a line and takes anything off the belt, ruined plates included. |
+| **Bin** | 1 tile | Ends a line and takes anything off the belt, ruined plates included, from every side at once and with no work time. In the game since #103 (2026-12-25). |
 | **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. |
 | **Sear** | 2 tiles | Sears everything already on the plate. |
 | **Press** | 2×2 | Stands on a corner of its own block, so the only two free faces are at right angles. The belt has to turn through it. |

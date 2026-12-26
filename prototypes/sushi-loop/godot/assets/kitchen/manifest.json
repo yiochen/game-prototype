@@ -11,6 +11,11 @@
    "issue": 101,
    "approvedOn": "2026-12-25",
    "preview": "design/kitchen-101-preview/"
+  },
+  {
+   "issue": 103,
+   "approvedOn": "2026-12-25",
+   "preview": "design/kitchen-103-preview/"
   }
  ],
  "policy": "Exact approved kit bytes, side hatches split from their floor lip; catalog frame/root contract.",
@@ -1135,7 +1140,7 @@
          704
         ]
        ],
-       "sha256": "34fd453179996d7fdc2b70942a34f0061723b1f2c35987c213ded97a9f0a28f9"
+       "sha256": "9f14083eb9f8357d6b7b05eab7fcdb8086d258532cfbebfe68514abf9def4869"
       }
      }
     }
@@ -1252,6 +1257,64 @@
         ]
        ],
        "sha256": "f9dcf871935cce3191047323bbd52013fea944a3954ad8dc98423215c641efa2"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-join-post-back": {
+   "id": "kitchen-join-post-back",
+   "name": "Join post back",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-101-preview/blender/join_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-join-post-back/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "ab595b2d3b6984d66e4c719bd169c7b01d8f8c97d2c20b862de3a47d9a3dd287"
       }
      }
     }
@@ -1770,6 +1833,176 @@
         ]
        ],
        "sha256": "ca748a2da36334d4d4f089e0e41f76acb26d093a8370405549e15459d2db2b7f"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-bin": {
+   "id": "kitchen-bin",
+   "name": "Bin",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-103-preview/blender/bin_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "S": {
+       "image": "sprites/kitchen-bin/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "a859d15c8ff2eb74fd4ce70c92dbf364604c817c8d4ddfbed76c82a8a2e86729"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-bin-chute": {
+   "id": "kitchen-bin-chute",
+   "name": "Bin chute",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-103-preview/blender/bin_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "N": {
+       "image": "sprites/kitchen-bin-chute/static-N.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "bb3e0d815cf73d478fd644f6367a88e6bfe5865013ca19798f011db4dcbfddc0"
+      },
+      "E": {
+       "image": "sprites/kitchen-bin-chute/static-E.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "94f70bd3f1b164e56012d4629713aacb8f35b9308045ea69af67de580a687747"
+      },
+      "S": {
+       "image": "sprites/kitchen-bin-chute/static-S.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "203c32715a68f25101213ab1227a962e2f37048ea2f27b9968e1eddf5321db7d"
+      },
+      "W": {
+       "image": "sprites/kitchen-bin-chute/static-W.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "882f096189012afe63af75819a6bb05f5187dcd221e3b817a5576bd93fe6dfc8"
       }
      }
     }
