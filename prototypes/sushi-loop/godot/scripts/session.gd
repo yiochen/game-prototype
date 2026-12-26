@@ -2478,6 +2478,7 @@ func _editor_belt(request: Dictionary) -> Dictionary:
 	if not _state.get("room") is Dictionary: return _editor_fail("no_room")
 	var line := room_line(true)
 	var result := {"ok": true}
+	var before: Dictionary = _state.duplicate(true)
 	match request.type:
 		"editor_belt_draw":
 			var from: Variant = _belt_head(request.get("from"), line)
@@ -2496,6 +2497,11 @@ func _editor_belt(request: Dictionary) -> Dictionary:
 			Kitchen.erase(line, tile)
 	_apply_line(line)
 	_rebuild_access()
+	_reroute_guests()
+	if not _valid_runtime_state():
+		_state = before
+		_rebuild_access()
+		return _editor_fail("invalid_state")
 	return result
 
 ## A head or target: a room tile key, or a connector index (JSON numbers arrive as floats).
@@ -2712,11 +2718,7 @@ func _editor_change(request: Dictionary) -> Dictionary:
 		_state = before
 		_rebuild_access()
 		return _editor_fail("no_customer_space")
-	for customer in _customers():
-		if customer.phase in ["walking", "leaving"]:
-			_replan_navigation(customer)
-		else:
-			_clear_seated_route(customer)
+	_reroute_guests()
 	if not _valid_runtime_state():
 		_state = before
 		_rebuild_access()
@@ -2724,6 +2726,15 @@ func _editor_change(request: Dictionary) -> Dictionary:
 	var done := {"ok": true, "id": object.id}
 	if price > 0: done.cash = price if type == "editor_remove" else -price
 	return done
+
+## After any change to the floor, pieces or belt: walking guests find a new way
+## from where they stand; everyone else drops any old route.
+func _reroute_guests() -> void:
+	for customer in _customers():
+		if customer.phase in ["walking", "leaving"]:
+			_replan_navigation(customer)
+		else:
+			_clear_seated_route(customer)
 
 func _initialize_customer_layout(customer: Dictionary) -> void:
 	customer.layout_pending = false

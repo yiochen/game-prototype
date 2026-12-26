@@ -37,6 +37,8 @@ func run() -> void:
 	commands_and_locks()
 	street_walk()
 	edits_reroute_guests()
+	belt_edits_reroute_guests()
+	belt_never_strands_a_guest()
 	print("guest_room_tests: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if not failures.is_empty() else 0)
 
@@ -304,6 +306,65 @@ func far_stool_walker() -> Array:
 
 func _route_has(customer: Dictionary, cell: Vector2i) -> bool:
 	return customer.path.any(func(p): return Vector2i(int(p.x), int(p.y)) == cell)
+
+## Belt laid or taken up re-routes guests like any other edit (user, 2026-12-25:
+## a belt tile laid in a walking guest's way left them stuck).
+func belt_edits_reroute_guests() -> void:
+	var found := far_stool_walker()
+	var session: Session = found[0]
+	var id: String = found[1]
+	if id == "": return
+	# Room tile (5,3) is the way up beside the loop; find the belt next to it.
+	var line := session.room_line(true)
+	var laid := {"ok": false}
+	var at := Vector2i.ZERO
+	for point in session._customer_by_id(id).path.slice(int(session._customer_by_id(id).path_index) + 1):
+		var cell := Vector2i(int(point.x), int(point.y))
+		var tile := Vector2i(cell.x, cell.y - int(session._configuration.floor.get("backdrop_rows", 0)))
+		for k in line.belts:
+			if absi(Kitchen.xy(k).x - tile.x) + absi(Kitchen.xy(k).y - tile.y) != 1: continue
+			laid = session.command({"type": "editor_belt_draw", "from": k, "to": Kitchen.key(tile.x, tile.y)})
+			if laid.ok: at = cell; break
+		if laid.ok: break
+	check(laid.ok, "belt goes down in a walking guest's way: %s" % laid)
+	var guest := session._customer_by_id(id)
+	check(not _route_has(guest, at), "they take another way at once: %s" % [guest.path])
+	check(Session.new().restore(JSON.parse_string(JSON.stringify(session.save_data()))), "and the save still loads")
+	for i in range(1200):
+		session.advance(0.05)
+		guest = session._customer_by_id(id)
+		if guest.is_empty() or guest.phase != "walking" and guest.phase != "leaving": break
+	check(guest.is_empty() or guest.phase in ["waiting", "eating"] or guest.has("street_walk"), "they sit down or leave, never stuck: %s" % guest.get("phase", ""))
+
+## Every belt step a player could lay or take up, at many moments of a visit:
+## the save stays valid and no walking guest stops moving.
+func belt_never_strands_a_guest() -> void:
+	var edits := 0
+	var bad: Array = []
+	var session: Session = far_stool_walker()[0]
+	for moment in 40:
+		for i in 7: session.advance(0.05)
+		var saved: Dictionary = JSON.parse_string(JSON.stringify(session.save_data()))
+		if not session._customers().any(func(c): return c.phase in ["walking", "leaving"] and not c.has("street_walk")): continue
+		var line := session.room_line(true)
+		var requests: Array = []
+		for k in line.belts:
+			requests.append({"type": "editor_belt_erase", "tile": k})
+			for side in Kitchen.VEC:
+				var to: Vector2i = Kitchen.xy(k) + Kitchen.VEC[side]
+				if Kitchen.inside(to) and not line.belts.has(Kitchen.key(to.x, to.y)): requests.append({"type": "editor_belt_draw", "from": k, "to": Kitchen.key(to.x, to.y)})
+		for request in requests:
+			var trial := Session.new()
+			trial.restore(saved)
+			if not trial.command(request).ok: continue
+			edits += 1
+			if not Session.new().restore(JSON.parse_string(JSON.stringify(trial.save_data()))): bad.append(["save", request]); continue
+			var walkers: Array = trial._customers().filter(func(c): return c.phase in ["walking", "leaving"] and not c.has("street_walk")).map(func(c): return [c.id, Vector2(float(c.x), float(c.y))])
+			for i in 40: trial.advance(0.05)
+			for walker in walkers:
+				var c := trial._customer_by_id(walker[0])
+				if not c.is_empty() and c.phase in ["walking", "leaving"] and c.visual_phase == "walk" and not c.has("street_walk") and walker[1].distance_to(Vector2(float(c.x), float(c.y))) < 0.05 and not c.path.is_empty(): bad.append(["stuck", request, c.x, c.y, c.path])
+	check(edits > 50 and bad.is_empty(), "no belt edit strands a guest or spoils the save (%d edits): %s" % [edits, bad.slice(0, 3)])
 
 ## Placement is never refused for blocking the way (#107): unreachable pieces
 ## are the player's choice. Guests already walking find a new route, or leave.
