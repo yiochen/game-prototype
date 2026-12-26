@@ -68,6 +68,17 @@ func run() -> void:
 	while app.transition.busy: await process_frame
 	await live(3)
 	check(not app.grid_screen.visible, "Enter closes the grid onto the room")
+	# A side hatch shows whole, as in the kitchen: over its own row's wall, under the next row's.
+	var plan: Array = app.world._room_plan()
+	var order := func(piece: Dictionary) -> Array: return [float(piece.depth), int(piece.priority)]
+	var side_hatches: Array = plan.filter(func(piece): return str(piece.key).begins_with("room-hatch-") and piece.direction in ["E", "W"])
+	check(side_hatches.size() == 3, "the starter room has three side hatches")
+	for hatch in side_hatches:
+		var walls: Array = plan.filter(func(piece): return str(piece.key) in ["room-wall", "room-wall-post"] and piece.direction == "E" and signf(piece.base.x - app.world.size.x * 0.5) == signf(hatch.base.x - app.world.size.x * 0.5))
+		var own: Array = walls.filter(func(piece): return absf(piece.base.y - hatch.base.y) < app.world.cell * 0.5)
+		var below: Array = walls.filter(func(piece): return piece.base.y > hatch.base.y + app.world.cell * 0.5)
+		check(own.size() == 1 and order.call(hatch) > order.call(own[0]), "a hatch draws over its own wall")
+		check(below.all(func(piece): return order.call(piece) > order.call(hatch)), "and under the walls below it")
 	# A note pile tapped in the room still collects.
 	app.session.command({"type": "room_cheat_fill_notes"})
 	app._refresh()
