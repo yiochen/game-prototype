@@ -877,7 +877,10 @@ func _input(event: InputEvent) -> void:
 			elif gesture_kind == "pan" and not gesture_dragged and not tap_tip.is_empty():
 				_tip_tap(tap_tip)
 			elif gesture_kind == "pan" and not gesture_dragged and not tap_object.is_empty():
-				_editor_command({"type": "editor_select", "id": _room_tap_target(tap_object)})
+				if _is_belt(tap_object):
+					# Belt is not a piece to select: say where it is edited, only while building.
+					if session.snapshot().mode == "edit": editor_ui.say("Edit belt in the Belt tab")
+				else: _editor_command({"type": "editor_select", "id": _room_tap_target(tap_object)})
 			elif gesture_kind == "object" and not gesture_dragged:
 				var next := _room_tap_target(gesture_object)
 				if next != gesture_object: _editor_command({"type": "editor_select", "id": next})
@@ -904,6 +907,9 @@ func _input(event: InputEvent) -> void:
 		save_now()
 		_refresh()
 		get_viewport().set_input_as_handled()
+
+func _is_belt(identity: String) -> bool:
+	return session.snapshot().objects.any(func(o): return str(o.id) == identity and o.kind == "belt")
 
 ## A second tap on a selected seated guest selects their stool, so the stool
 ## can be turned, moved or sold under them (#90).

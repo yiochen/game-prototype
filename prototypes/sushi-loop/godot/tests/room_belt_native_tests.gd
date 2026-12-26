@@ -63,7 +63,13 @@ func run() -> void:
 	await frames(2)
 	while app.transition.busy: await process_frame
 	await live(5)
+	# Belt is no piece to select: with Build closed a tap on it does nothing.
+	check(app._object_at(tile("5,3")).get("kind") == "belt", "the finger lands on belt")
+	await tap_at(tile("5,3")); await live(3)
+	check(not app.editor_ui.rejection.visible and app.session.snapshot().editor.selected_id == "", "a tap on belt with Build closed says nothing")
 	await tap(app.edit_pill); await live(5)
+	await tap_at(tile("5,3")); await live(3)
+	check(app.editor_ui.rejection.visible and app.editor_ui.rejection.text == "Edit belt in the Belt tab", "in the other tabs it points to the Belt tab: %s" % app.editor_ui.rejection.text)
 	var belt_tab: Button = app.editor_ui.layers["belt"]
 	check(belt_tab.visible, "a guest room's palette has a Belt tab")
 	await tap(belt_tab); await live(5)
