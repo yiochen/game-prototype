@@ -13,7 +13,7 @@
    "preview": "design/kitchen-101-preview/"
   }
  ],
- "policy": "Exact approved kit bytes; catalog frame/root contract.",
+ "policy": "Exact approved kit bytes, side hatches split from their floor lip; catalog frame/root contract.",
  "objects": {
   "kitchen-boardwalk": {
    "id": "kitchen-boardwalk",
@@ -259,7 +259,7 @@
          704
         ]
        ],
-       "sha256": "5a8ee67bdc64c6bc131d00e4d004774b7aa47525ce8991c61b83cb6df95bcb73"
+       "sha256": "7fceae3ca17c626b1d2309f355d50610a70c955c7654c8df54dcda92087cfe5b"
       },
       "S": {
        "image": "sprites/kitchen-hatch-clear/static-S.png",
@@ -295,7 +295,7 @@
          704
         ]
        ],
-       "sha256": "51822ec2ae6b5c2fdd8f4c77ecf9abe489063992a2fbea89a167f09d33f481a9"
+       "sha256": "104374de0af42f7fffbd5dfad7a3b2fe409725dc486e9fbe00f6e06a7a36c651"
       }
      }
     }
@@ -371,7 +371,7 @@
          704
         ]
        ],
-       "sha256": "c7b4bdfd240582972588db9dc346b0118c08941e58ed1a20bc25b7a3bdcf715e"
+       "sha256": "90929764bd9c838e99110a3a68730b34c0134e75ed8fcdf34b8c4c6a98b72a0a"
       },
       "S": {
        "image": "sprites/kitchen-hatch-in/static-S.png",
@@ -407,7 +407,7 @@
          704
         ]
        ],
-       "sha256": "eeeca2607ce87fde6fa69b39f76fa4023151dbd04ccafccf75ace6bc31428a5e"
+       "sha256": "6804fa3e3e59e5de58d7bf998448eb73347a6febc3ac2072b635852cd31d2da4"
       }
      }
     }
@@ -483,7 +483,7 @@
          704
         ]
        ],
-       "sha256": "0f74b1ba627de970548f54b0c1ac5c92eaed23a13ad0f96a3e0b078ddb6e9293"
+       "sha256": "812412d0d7bc49e2b98e629379c829437c047b065d340d8ed68fddde66bbbeba"
       },
       "S": {
        "image": "sprites/kitchen-hatch-out/static-S.png",
@@ -519,7 +519,7 @@
          704
         ]
        ],
-       "sha256": "6bf97a39f3d9d8867010378e43f97eea66902c6ceafd62e88abcdb112e9f0ab0"
+       "sha256": "95c59baa2d7e2dc33fe5d3b94960653f7866aa39bb82009a3413bcd1b0dc870d"
       }
      }
     }
@@ -1770,6 +1770,82 @@
         ]
        ],
        "sha256": "ca748a2da36334d4d4f089e0e41f76acb26d093a8370405549e15459d2db2b7f"
+      }
+     }
+    }
+   }
+  },
+  "kitchen-hatch-lip": {
+   "id": "kitchen-hatch-lip",
+   "name": "Hatch lip",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/kitchen-100-preview/blender/kitchen_kit.py"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "E": {
+       "image": "sprites/kitchen-hatch-lip/static-E.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "6909e10da32d525b9cf17315b41bcfada45b171e19a98aff3c11d01ab6ca834e"
+      },
+      "W": {
+       "image": "sprites/kitchen-hatch-lip/static-W.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "ef19b00018c5baecc5019ad103e380910ef0189700f5dd298e7096ec6316e94a"
       }
      }
     }

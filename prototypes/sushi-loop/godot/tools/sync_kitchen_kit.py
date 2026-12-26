@@ -8,11 +8,15 @@ Join's pieces, plate layers and the ruined plate). Writes assets/kitchen/sprites
 assets/kitchen/manifest.json, loaded by scripts/art_book.gd, plus
 assets/kitchen/junctions.json (the junction deck geometry the view clips to) and
 assets/kitchen/join.json (plate layer heights, the ring's corner and cover lift).
-Rerun after re-rendering the kit; the PNG bytes are copied unchanged.
+Rerun after re-rendering the kit; the PNG bytes are copied unchanged, except that
+the side hatches' floor lip becomes its own sprite, kitchen-hatch-lip
+(tools/hatch_lip.py).
 """
 from __future__ import annotations
 import hashlib, json, shutil, struct
 from pathlib import Path
+
+import hatch_lip
 
 GODOT = Path(__file__).resolve().parents[1]
 KIT = GODOT.parent / "design/kitchen-100-preview/kit"
@@ -32,7 +36,12 @@ def record(identity: str, name: str, frame, root, scale, script: str, images: di
     directions = {}
     for direction, source in images.items():
         target = folder / f"static-{direction}.png"
-        shutil.copyfile(source, target)
+        if identity == "kitchen-hatch-lip":
+            hatch_lip.split(source, direction, None, target)
+        elif identity.startswith("kitchen-hatch-") and direction in "EW":
+            hatch_lip.split(source, direction, target, None)
+        else:
+            shutil.copyfile(source, target)
         width, height = png_size(target)
         directions[direction] = {
             "image": f"sprites/{identity}/static-{direction}.png", "columns": 1, "rows": 1,
@@ -65,6 +74,9 @@ def main() -> None:
             images = {d: kit / f"{piece}-{d}.png" for d in entry["directions"]}
             objects[identity] = record(identity, piece.replace("-", " ").capitalize(), entry["frameSize"], entry["root"], source["scale"],
                                        script, images, sprites)
+    hatch = info["pieces"]["hatch-in"]
+    objects["kitchen-hatch-lip"] = record("kitchen-hatch-lip", "Hatch lip", hatch["frameSize"], hatch["root"], info["scale"],
+                                          "design/kitchen-100-preview/blender/kitchen_kit.py", {d: KIT / f"hatch-in-{d}.png" for d in "EW"}, sprites)
     junctions = json.loads((KIT / "junctions.json").read_text())
     scale = info["scale"]
     frame = [v / scale for v in junctions["frameSize"]]
@@ -76,7 +88,7 @@ def main() -> None:
     manifest = {"version": 1, "cellSize": info["cellSize"], "approval": [
         {"issue": 100, "approvedOn": "2026-12-19", "preview": "design/kitchen-100-preview/"},
         {"issue": 101, "approvedOn": "2026-12-25", "preview": "design/kitchen-101-preview/"}],
-                "policy": "Exact approved kit bytes; catalog frame/root contract.", "objects": objects}
+                "policy": "Exact approved kit bytes, side hatches split from their floor lip; catalog frame/root contract.", "objects": objects}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     (OUT / "junctions.json").write_text(json.dumps({"disc": junctions["disc"], "links": {k: v["links"] for k, v in junctions["shapes"].items()}}, indent=1) + "\n")
     (OUT / "join.json").write_text(json.dumps({key: join[key] for key in ("heights", "frameCorner", "coverLift")}, indent=1) + "\n")

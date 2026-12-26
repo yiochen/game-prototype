@@ -252,6 +252,8 @@ func _room_plan() -> Array:
 			_: position = Vector2(6.7, top + at)
 		var depth: float = top - 1.0 if hatch.wall == "N" else threshold if hatch.wall == "S" else top + at + ROOM_SIDE_DEPTH
 		result.append(_room_piece("room-hatch-%s" % hatch.kind, position, depth, 7, ROOM_FACE[hatch.wall]))
+		# A side hatch's metal lip lies on the floor: the belt runs over it.
+		if hatch.wall in ["W", "E"]: result.append(_room_piece("room-hatch-lip", position, top + at, 0, ROOM_FACE[hatch.wall]))
 	for entry in ROOM_STREET_PROPS:
 		var x := float(entry[1])
 		var row := bottom + float(entry[2])

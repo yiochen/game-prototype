@@ -1011,6 +1011,8 @@ func _draw() -> void:
 		_kit("corner-S", Vector2(east_x, base(0, _south()).y)))])
 	for c in kitchen.connectors:
 		items.append([_hatch_row(c), 4.5, func(): _hatch(c, t)])
+		# A side hatch's metal lip lies on the floor: the belt runs over it.
+		if c.wall in ["W", "E"]: items.append([_hatch_row(c), -1.0, func(): _kit("hatch-lip-%s" % FACE[c.wall], _hatch_at(c))])
 	_draw_items(items)
 	if active is String: _selected(tile_base(active), str(_active_machine().get("axis", "")))
 	for k in loose:

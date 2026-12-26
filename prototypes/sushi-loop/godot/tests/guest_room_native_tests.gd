@@ -71,8 +71,11 @@ func run() -> void:
 	# A side hatch shows whole, as in the kitchen: over its own row's wall, under the next row's.
 	var plan: Array = app.world._room_plan()
 	var order := func(piece: Dictionary) -> Array: return [float(piece.depth), int(piece.priority)]
-	var side_hatches: Array = plan.filter(func(piece): return str(piece.key).begins_with("room-hatch-") and piece.direction in ["E", "W"])
+	var side_hatches: Array = plan.filter(func(piece): return piece.key in ["room-hatch-in", "room-hatch-out"] and piece.direction in ["E", "W"])
 	check(side_hatches.size() == 3, "the starter room has three side hatches")
+	# Its floor lip lies under the belt, which sorts at its row with priority 1.
+	var lips: Array = plan.filter(func(piece): return piece.key == "room-hatch-lip")
+	check(lips.size() == 3 and lips.all(func(piece): return piece.depth == floorf(piece.depth) and int(piece.priority) < 1), "each side hatch's lip lies under the belt")
 	for hatch in side_hatches:
 		var walls: Array = plan.filter(func(piece): return str(piece.key) in ["room-wall", "room-wall-post"] and piece.direction == "E" and signf(piece.base.x - app.world.size.x * 0.5) == signf(hatch.base.x - app.world.size.x * 0.5))
 		var own: Array = walls.filter(func(piece): return absf(piece.base.y - hatch.base.y) < app.world.cell * 0.5)
