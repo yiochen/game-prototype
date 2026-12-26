@@ -80,6 +80,7 @@ def runtime_sources(source: Path) -> dict[str, Path]:
     paths.append(source / "assets/belt/kit.json")
     paths.append(source / "assets/kitchen/manifest.json")
     paths.append(source / "assets/kitchen/junctions.json")
+    paths.append(source / "assets/kitchen/join.json")
     paths.append(source / "assets/ui/editor/manifest.json")
     paths.append(source / "assets/ui/wood-editor/manifest.json")
     paths.append(source / "assets/ui/recipes/manifest.json")

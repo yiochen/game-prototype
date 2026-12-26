@@ -19,7 +19,7 @@ func _run() -> void:
 	root.add_child(world)
 	world.update_layout()
 	var art = world.art
-	_expect(art.objects.size() == 152 and art.cell_size == 128.0, "The game loads the approved 23-object subset, seven #61 tip objects, the #62 tea request, eleven #89 room pieces, 32 #109 seat layers, 60 #109 belt parts and 18 #100 kitchen pieces at one 128px logical pitch: %d" % art.objects.size())
+	_expect(art.objects.size() == 167 and art.cell_size == 128.0, "The game loads the approved 23-object subset, seven #61 tip objects, the #62 tea request, twelve #89 room pieces, 32 #109 seat layers, 60 #109 belt parts, 19 #100 kitchen pieces and 13 #101 Join and plate pieces at one 128px logical pitch: %d" % art.objects.size())
 	var verified_atlases := 0
 	var verified_frames := 0
 	for identity in art.objects:
@@ -61,7 +61,7 @@ func _run() -> void:
 				_expect(after.frame == (count - 1 if action.get("loop", true) == false else 0), "%s/%s honors the authored one-shot or loop boundary" % [identity, clip])
 				verified_atlases += 1
 				art.end_frame()
-	_expect(verified_atlases == 497 and verified_frames == 3298, "The audit exercises every selected atlas and directional frame: %d atlases, %d frames" % [verified_atlases, verified_frames])
+	_expect(verified_atlases == 517 and verified_frames == 3318, "The audit exercises every selected atlas and directional frame: %d atlases, %d frames" % [verified_atlases, verified_frames])
 	_expect(world.customer_clip({"phase": "waiting", "visual_phase": "seated-wait", "meal_dish": null}) == "seated-wait-empty", "Waiting customers have no meal sprite before consumption")
 	_expect(world.customer_clip({"phase": "eating", "visual_phase": "eat", "meal_dish": {"recipe_id": "salmon_nigiri"}}) == "eat-salmon", "The actual consumed salmon dish chooses the native salmon eating clip")
 	_expect(world.customer_clip({"phase": "leaving", "visual_phase": "stand-up", "meal_dish": null}) == "stand-up", "Meal variants retain the authored empty-handed stand-up transition")

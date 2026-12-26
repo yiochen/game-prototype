@@ -6,7 +6,7 @@
   "approvedOn": "2026-11-29",
   "preview": "design/guest-room-89-preview/"
  },
- "policy": "Exact approved kit bytes; catalog frame/root contract.",
+ "policy": "Exact approved kit bytes, side hatches split from their floor lip; catalog frame/root contract.",
  "objects": {
   "room-bench": {
    "id": "room-bench",
@@ -369,7 +369,7 @@
          704
         ]
        ],
-       "sha256": "4a05eb21bae567a6ddb513b8da8cd270c15d6c5f3c2de06500c61daa08707132"
+       "sha256": "462b2855531681d3a3810258e0e6ce2a3d7543d142da7a71dee8dd72fc2598ee"
       },
       "S": {
        "image": "sprites/room-hatch-in/static-S.png",
@@ -405,7 +405,84 @@
          704
         ]
        ],
-       "sha256": "4b8a89cdfdc5c6b1ac34b0c4b21fa8bfcb6e81aa0e218eb174c49a6d74d74c28"
+       "sha256": "9eac98a8a5424fa537bbb888b116a7e1da9863340e8b54eef4b9382a5144c83c"
+      }
+     }
+    }
+   }
+  },
+  "room-hatch-lip": {
+   "id": "room-hatch-lip",
+   "name": "Hatch lip",
+   "kind": "prop",
+   "footprint": [
+    1,
+    1
+   ],
+   "frameSize": [
+    192,
+    352
+   ],
+   "root": [
+    96,
+    256
+   ],
+   "sourceScale": 2,
+   "projection": "top-down-oblique-square-grid",
+   "rootCell": [
+    0.5,
+    0.5
+   ],
+   "source": {
+    "script": "design/guest-room-89-preview/blender/room_kit.py",
+    "blend": "design/guest-room-89-preview/blender/room-kit.blend"
+   },
+   "clips": {
+    "static": {
+     "id": "static",
+     "frames": 1,
+     "fps": 12,
+     "static": true,
+     "loop": false,
+     "frameOrder": [
+      0
+     ],
+     "directions": {
+      "E": {
+       "image": "sprites/room-hatch-lip/static-E.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "c273e26f162394f662baa4cce264f0ec0606370cc3329279a06369311c76089b"
+      },
+      "W": {
+       "image": "sprites/room-hatch-lip/static-W.png",
+       "columns": 1,
+       "rows": 1,
+       "atlasSize": [
+        384,
+        704
+       ],
+       "rects": [
+        [
+         0,
+         0,
+         384,
+         704
+        ]
+       ],
+       "sha256": "943f7aae34de948e791212622b2fc21178e94d7a2be57e0f59974f3d3f48d43f"
       }
      }
     }
@@ -482,7 +559,7 @@
          704
         ]
        ],
-       "sha256": "0184d06cf213b31743de9fa33d62460a628b737027d20579b23b8fc598d6e2a1"
+       "sha256": "10392b88210ecff10fb51263155560d4674605cd0145924902a3375bc69ce9d4"
       },
       "S": {
        "image": "sprites/room-hatch-out/static-S.png",
@@ -518,7 +595,7 @@
          704
         ]
        ],
-       "sha256": "9194cbb7f4cf33270f7b38f9895d1eaebb51761754f4e05015f7892fbad5f281"
+       "sha256": "e66ca74939d45204be817488f6249b463f59d586f87031424e6233f8c7fe868c"
       }
      }
     }

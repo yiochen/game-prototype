@@ -150,6 +150,9 @@ const ROOM_STREET := 2.5
 const ROOM_NIGHT := Color("151b3c")
 ## Kit pieces face into the room from each wall.
 const ROOM_FACE := {"N": "S", "S": "N", "W": "E", "E": "W"}
+## A side wall sorts this far below its row's line, and so do the hatches in it:
+## a hatch draws over its own row's wall, under the next row's (as in the kitchen).
+const ROOM_SIDE_DEPTH := 0.45
 ## Street dressing: [sprite, x, rows below the floor's last row + 1].
 const ROOM_STREET_PROPS := [["room-street-lantern", 0.1, 0.25], ["room-street-lantern", 5.9, 0.25],
 	["room-street-lantern", 1.6, 1.45], ["room-street-lantern", 4.6, 1.45], ["room-planter", 0.15, 1.5], ["room-bench", 5.65, 1.5]]
@@ -219,7 +222,7 @@ func _room_plan() -> Array:
 	for y in 7:
 		for wall in ["W", "E"]:
 			if is_door.call(wall, y): continue
-			result.append(_room_piece("room-wall" if y % 2 else "room-wall-post", _room_slot(wall, y), top + y + 0.45, 6, "E"))
+			result.append(_room_piece("room-wall" if y % 2 else "room-wall-post", _room_slot(wall, y), top + y + ROOM_SIDE_DEPTH, 6, "E"))
 	var south_hatch := {}
 	for hatch in hatches:
 		if hatch.wall == "S": south_hatch[int(hatch.at)] = true
@@ -247,8 +250,10 @@ func _room_plan() -> Array:
 			"S": position = _room_slot("S", at)
 			"W": position = Vector2(-0.7, top + at)
 			_: position = Vector2(6.7, top + at)
-		var depth: float = top - 1.0 if hatch.wall == "N" else threshold if hatch.wall == "S" else top + at
+		var depth: float = top - 1.0 if hatch.wall == "N" else threshold if hatch.wall == "S" else top + at + ROOM_SIDE_DEPTH
 		result.append(_room_piece("room-hatch-%s" % hatch.kind, position, depth, 7, ROOM_FACE[hatch.wall]))
+		# A side hatch's metal lip lies on the floor: the belt runs over it.
+		if hatch.wall in ["W", "E"]: result.append(_room_piece("room-hatch-lip", position, top + at, 0, ROOM_FACE[hatch.wall]))
 	for entry in ROOM_STREET_PROPS:
 		var x := float(entry[1])
 		var row := bottom + float(entry[2])
