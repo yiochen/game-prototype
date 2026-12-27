@@ -78,12 +78,13 @@ func run() -> void:
 	await capture("04-sub-sheet")
 	app.grid_screen._select("1,3")
 	await settle(0.4)
-	app.grid_screen._linking = {"from": "1,3", "outlet": 0}
 	app.session.command({"type": "grid_link", "c": 1, "r": 3, "outlet": 0, "to": ""})
+	app._refresh()
+	app.grid_screen.start_link("1,3", 0)
 	app._refresh()
 	await settle(0.6)
 	await capture("05-pipe-choice")
-	app.grid_screen._linking = {}
+	app.grid_screen._end_link()
 	app.grid_screen._deselect()
 	app.grid_screen._open_menu()
 	await settle(0.6)

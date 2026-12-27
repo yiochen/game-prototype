@@ -184,9 +184,11 @@ func run() -> void:
 	var full := Grid.link(s, 0, 1, 0, "0,2")
 	refused(full, "no_free_inlet", "third pipe")
 	ok(Grid.link(s, 2, 2, 0, "0,2"), "relinking the same outlet to the same room is fine")
+	check(Grid.inbound(s.grid, "0,2") == [["2,2", 0, 0], ["1,2", 0, 1]], "pipes take the lowest free inlet, and keep it")
 	ok(Grid.link(s, 2, 2, 0, ""), "take a pipe out")
 	check(Grid.free_inlets(s.grid, "0,2") == 1, "its inlet is free again")
 	ok(Grid.link(s, 0, 1, 0, "0,2"), "the freed inlet takes a new pipe")
+	check(Grid.inbound(s.grid, "0,2") == [["0,1", 0, 0], ["1,2", 0, 1]], "at the inlet that was freed")
 	s.coins = 0
 	refused(Grid.link(s, 2, 2, 1, "0,2"), "no_free_inlet", "full again")
 	refused(Grid.link(s, 2, 2, 1, "1,2"), "cash", "too poor for a pipe")
@@ -230,8 +232,11 @@ func run() -> void:
 	broken.grid.plots["2,2"].outs[0].to = "3,3"
 	check(not Grid.valid(broken), "a pipe into a non-guest room is rejected")
 	broken = s.duplicate(true)
-	broken.grid.plots["2,2"].outs.append({"to": ""})
+	broken.grid.plots["2,2"].outs.append({"to": "", "inlet": -1})
 	check(not Grid.valid(broken), "outlets must match the plot's shape")
+	broken = s.duplicate(true)
+	broken.grid.plots["2,2"].outs[1] = {"to": "2,3", "inlet": 0}
+	check(not Grid.valid(broken), "an inlet takes one pipe")
 	broken = s.duplicate(true)
 	broken.grid.plots["9,9"] = {"state": "empty"}
 	check(not Grid.valid(broken), "plots off the pier are rejected")

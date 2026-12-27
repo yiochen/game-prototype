@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 15
+const SAVE_VERSION := 16
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -22,10 +22,11 @@ const GuestRoom = preload("res://scripts/features/guest_room.gd")
 const BuildPalette = preload("res://scripts/features/build_palette.gd")
 const Seats = preload("res://scripts/features/seats.gd")
 const Kitchen = preload("res://scripts/features/kitchen.gd")
+const Pipes = preload("res://scripts/features/pipes.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
-const SLICES := {"recipe_book": 1, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1, "kitchens": 1}
+const SLICES := {"recipe_book": 1, "editor": 1, "expedition": 1, "tips": 1, "workshop": 1, "away": 1, "grid": 1, "room": 1, "kitchens": 1, "pipes": 1}
 const EDITOR_LAYERS := ["layout", "floor", "belt"]
 const DECOR_ART_IDS := ["plant-angular", "crate-wood", "barrel-wood", "tip-jar"]
 const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
@@ -33,9 +34,9 @@ const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## may name another room by plot key (`room`); it runs bound to that room.
 ## Kitchens (#100): belt drawn in a kitchen plot's room, its inlets and outlets.
 ## Every request names the kitchen by plot key (`kitchen`).
-const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet", "kitchen_toggle_outlet",
+const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet",
 	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell"]
-const ROOM_COMMANDS := ["room_collect", "room_cheat_pipe", "room_cheat_fill_notes", "room_cheat_fill"]
+const ROOM_COMMANDS := ["room_collect", "room_cheat_fill_notes", "room_cheat_fill"]
 ## Rooms as worlds (#87): see `_world` below.
 const ROOM_WORLD_PREFIX := "room:"
 const ROOM_STATE := "room_state"
@@ -82,8 +83,19 @@ var _bound := ""
 ## walkable_key, events, total, sales: [[seconds, cash]], seen}. Never saved.
 var _rooms: Dictionary = {}
 var _room_keys: Array = []
-## The room's inlets, parsed once per configuration (they are read every step).
-var _inlets_cache := {}
+## plot key -> {room, inlets, outlets}: a room's definition with its plot shape's
+## hatches, parsed once (they are read every step). Cleared with the rooms.
+var _shapes := {}
+## Pipes while time runs (#93): what was sent this stretch, what is due in the bound room,
+## the pipes' clock at the step being run and the pipes into each room.
+var _sent: Array = []
+var _due: Array = []
+var _pipe_clock := 0.0
+var _inbound: Variant = null
+## Plates dropped at a room since the grid last read them: {from, outlet, to}.
+var pipe_events: Array = []
+## Kitchen plot -> when it sent plates in the last minute ({since, at}); not saved.
+var _sends: Dictionary = {}
 ## Layout rows while service steps run: steps never add or remove layout rows.
 var _objects_cache: Variant = null
 ## The step of each sale in the last _step_world call, in event order.
@@ -187,7 +199,7 @@ static func _slices_written(type: String) -> Array:
 	if type.begins_with("expedition_"): return [] if type in ["expedition_advance", "expedition_steer"] else ["expedition", "recipe_book", "away"]
 	if type in AWAY_COMMANDS: return ["away"]
 	# Building or demolishing a guest room creates or drops its world (#87).
-	if type in Grid.COMMANDS: return ["grid", "kitchens"]
+	if type in Grid.COMMANDS: return ["grid", "kitchens", "pipes"]
 	if type == "room_enter": return ["editor"]
 	if type in KITCHEN_COMMANDS: return ["kitchens"]
 	if type in ROOM_COMMANDS: return ["room", "tips"]
@@ -247,6 +259,7 @@ func _command(request: Dictionary) -> Dictionary:
 		if built.get("ok", false) and request.type in ["grid_build", "grid_demolish"]:
 			_sync_rooms()
 			_sync_kitchens()
+		if built.get("ok", false) and request.type in ["grid_build", "grid_demolish", "grid_link"]: _sync_pipes()
 		return built
 	if request.get("type") == "room_enter": return _enter_room(str(request.get("room", "")))
 	if request.get("type") in ROOM_COMMANDS: return _room_command(request)
@@ -308,7 +321,28 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 		count = max_steps
 		_remainder = 0.0
 	if count <= 0: return events
-	_step_kitchens(count)
+	# Rooms share only what rides the pipes (#93). No plate sent in a stretch arrives
+	# in it, so each room can run its steps of the stretch together.
+	_inbound = {}
+	for key in _room_keys:
+		var pipes := Grid.inbound(_state.grid, key)
+		if not pipes.is_empty(): _inbound[key] = pipes
+	var together := count if _inbound.is_empty() else Pipes.steps_together(step)
+	while count > 0:
+		_run_stretch(mini(count, together), step, events)
+		count -= together
+	_inbound = null
+	_bind_open()
+	_store.settle()
+	return events
+
+## `count` steps of every kitchen and room, then what they sent joins the pipes.
+func _run_stretch(count: int, step: float, events: Array) -> void:
+	var pipes: Dictionary = _state.pipes
+	var began := float(pipes.clock)
+	var ends := _clock_advance(began, step * count)
+	_sent = []
+	_step_kitchens(count, began)
 	# Every room runs every step, in plot-key order, whichever is open, so no
 	# room's results depend on which one is on screen. Rooms share nothing a
 	# step reads (sales only add to the shared cash), so each room runs its
@@ -319,7 +353,8 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 		var context: Dictionary = _rooms[key]
 		var local: Array = []
 		var start_seen := float(context.seen)
-		_step_world(count, step, local)
+		_due = Pipes.due(pipes, key, ends) if _inbound.has(key) else []
+		_step_world(count, step, local, began)
 		context.seen = start_seen + step * count
 		var sale := 0
 		for event in local:
@@ -332,12 +367,15 @@ func advance(elapsed: float, max_steps := 0) -> Array:
 			# Off-screen rooms make no sound, pops or flights; their events wait for #88's bubbles.
 			context.events.append_array(local)
 			if context.events.size() > ROOM_EVENT_LIMIT: context.events = context.events.slice(context.events.size() - ROOM_EVENT_LIMIT)
-	_bind_open()
-	_store.settle()
-	return events
+	pipes.riding = Pipes.sorted(pipes.riding.filter(func(p): return float(p.due) > ends + Pipes.EPSILON) + _sent)
+	pipes.clock = ends
+
+## A plate leaves a room's outlet down its pipe.
+func _send_plate(from: String, outlet: int, dish: String, left: float) -> void:
+	_sent.append(Pipes.plate(from, outlet, _state.grid.plots[from].outs[outlet], dish, left))
 
 ## `count` steps of the bound room: guests, belts, the room's hatches, arrivals.
-func _step_world(count: int, step: float, events: Array) -> void:
+func _step_world(count: int, step: float, events: Array, began := 0.0) -> void:
 	# Belts move dishes along layout rows; guests move every step.
 	_store.write(_world, "layout")
 	_store.write(_world, "customer")
@@ -349,6 +387,7 @@ func _step_world(count: int, step: float, events: Array) -> void:
 		var before := events.size()
 		_state.step_index += 1
 		_state.elapsed = int(_state.step_index) * step
+		_pipe_clock = _clock_advance(began, step * (index + 1))
 		_step_customers(step, events)
 		_step_belts(step, events)
 		_step_room(step, events)
@@ -394,10 +433,12 @@ func snapshot() -> Dictionary:
 		"stats": _state.stats.duplicate(true),
 		"tips": Tips.snapshot(_state, _objects()),
 		"workshop": WorkshopBook.snapshot(_state),
-		"grid": Grid.snapshot(_state),
+		"grid": _grid_view(),
 		# Every guest room's grid readout (#87).
 		"rooms": _rooms_view(),
 		"open_room": open_room(),
+		# Plates riding between rooms, and mastery (#93).
+		"pipes": Pipes.snapshot(_state.pipes),
 		# Every kitchen's belt, plates and connectors (#100).
 		"kitchens": _state.get("kitchens", {}).duplicate(true),
 		# What the build palette sells and what each piece costs (#90).
@@ -600,6 +641,7 @@ func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, s
 		if Grid.is_room(state.grid, key, "kitchen") != state.kitchens.has(key): return false
 	for key in state.kitchens:
 		if not Kitchen.valid(state.kitchens[key]): return false
+	if not Grid.valid(state) or not Pipes.valid(state, configuration.recipes): return false
 	for key in state.grid.get("plots", {}):
 		if Grid.is_room(state.grid, key, "guest") != (key in rooms): return false
 	for key in rooms:
@@ -616,6 +658,7 @@ func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, s
 	_state = state
 	_store = store
 	_rooms = {}
+	_shapes = {}
 	_bound = ""
 	_world = Layout.WORLD
 	for key in rooms:
@@ -633,7 +676,7 @@ func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, s
 		_normalize_restored_numbers()
 	if not valid:
 		_bound = ""
-		_configuration = previous[0]; _state = previous[1]; _store = previous[2]; _rooms = previous[3]; _room_keys = previous[4]
+		_configuration = previous[0]; _state = previous[1]; _store = previous[2]; _rooms = previous[3]; _room_keys = previous[4]; _shapes = {}
 		_bound = previous[5]; _world = previous[6]; _random = previous[7]; _access_paths = previous[8]
 		_walkable_cells = previous[9]; _walkable_key = previous[10]; _remainder = previous[11]
 		return false
@@ -663,6 +706,7 @@ func _normalize_restored_numbers() -> void:
 	Away.normalize(_state)
 	Grid.normalize(_state)
 	for kitchen in _state.get("kitchens", {}).values(): Kitchen.normalize(kitchen)
+	Pipes.normalize(_state)
 	GuestRoom.normalize(_state)
 	# A pour sheet is not saved: a guest saved mid-pour is asking again.
 	for customer in Customers.rows(_store, _world):
@@ -711,9 +755,11 @@ func _start() -> void:
 	_state.away = Away.initial()
 	_state.grid = Grid.initial(_seed)
 	_state.kitchens = {}
+	_state.pipes = Pipes.initial()
 	_state.room = GuestRoom.initial()
 	_store = _new_store()
 	_rooms = {}
+	_shapes = {}
 	_room_keys = []
 	_bound = ""
 	_world = Layout.WORLD
@@ -758,6 +804,11 @@ func _step_belts(delta: float, events: Array) -> void:
 		for object in _objects():
 			if object.kind == "belt": by_tile[_room_tile_key(object)] = object
 		for e in Kitchen.tick(line):
+			# Through a piped outlet a plate rides on to the next room (#93).
+			var outlet := Kitchen.outlet_index(line, int(e.connector))
+			if _state.grid.plots[_bound].outs[outlet].to != "":
+				_send_plate(_bound, outlet, str(e.on[0]), _pipe_clock)
+				continue
 			data.returned = int(data.returned) + 1
 			var tile: Dictionary = by_tile.get(str(e.tile), {})
 			events.append({"type": "plate_returned", "hatch_id": "hatch-%s%d" % [line.connectors[int(e.connector)].wall, line.connectors[int(e.connector)].at], "belt_id": str(tile.get("id", "")), "dish_id": "dish-%d" % int(e.plate)})
@@ -803,8 +854,8 @@ func _room_tile_key(object: Dictionary) -> String:
 ## hatches as connectors and every belt tile's links; with `plates`, each dish
 ## as a plate (`id` the dish number, `dish` the dish).
 func room_line(plates := false) -> Dictionary:
-	var line := {"tick": int(_state.room.get("belt_tick", 0)) if _state.get("room") is Dictionary else 0, "connectors": GuestRoom.connectors(_configuration.room),
-		"belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
+	var line := {"tick": int(_state.room.get("belt_tick", 0)) if _state.get("room") is Dictionary else 0, "connectors": GuestRoom.connectors(_room_shape(_bound).room),
+		"belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0}
 	for object in _objects():
 		if object.kind != "belt": continue
 		var k := _room_tile_key(object)
@@ -818,35 +869,36 @@ func _step_room(delta: float, events: Array) -> void:
 	if not _state.get("room") is Dictionary: return
 	var room: Dictionary = _configuration.room
 	var data: Dictionary = _state.room
-	if data.since_drop != null: data.since_drop = _clock_advance(float(data.since_drop), delta)
 	# Market nigiri wait for a free tile: the clock holds at its interval. They
 	# are the fallback for a room no pipe feeds.
-	var market: Dictionary = _room_inlets().market
-	if not market.is_empty() and not _room_piped():
+	var market := _market_inlet()
+	if not _room_piped():
 		var interval := 60.0 / float(room.market.per_minute)
 		data.market_elapsed = minf(interval, _clock_advance(float(data.market_elapsed), delta))
 		if float(data.market_elapsed) + 0.000000001 >= interval and _place_plate(market, str(room.market.recipe_id), "market", events):
 			data.market_elapsed = 0.0
-	# A piped plate arrives on time; a taken tile drops it.
-	var piped: Dictionary = _room_inlets().piped
-	if bool(data.piped) and not piped.is_empty():
-		var every := 60.0 / float(room.piped.per_minute)
-		data.piped_elapsed = _clock_advance(float(data.piped_elapsed), delta)
-		if float(data.piped_elapsed) + 0.000000001 >= every:
-			data.piped_elapsed = 0.0
-			if not _place_plate(piped, str(room.piped.recipe_id), "piped", events):
-				data.drops = int(data.drops) + 1
-				data.since_drop = 0.0
-				events.append({"type": "plate_dropped", "hatch_id": piped.id, "drops": data.drops})
+	# A piped plate arrives on time (#93); with no belt from its inlet, or a plate
+	# still on that tile, it is dropped.
+	while not _due.is_empty() and float(_due[0].due) <= _pipe_clock + Pipes.EPSILON:
+		var plate: Dictionary = _due.pop_front()
+		var inlet: Dictionary = _room_shape(_bound).inlets[int(plate.inlet)]
+		if _place_plate(inlet, str(plate.dish), "piped", events):
+			data.came[str(plate.inlet)] = {"dish": str(plate.dish), "at": float(_state.elapsed)}
+			continue
+		data.drops = int(data.drops) + 1
+		data.lost[str(plate.inlet)] = float(_state.elapsed)
+		events.append({"type": "plate_dropped", "hatch_id": inlet.id, "drops": data.drops})
+		pipe_events.append({"from": plate.from, "outlet": int(plate.outlet), "to": plate.to})
+		if pipe_events.size() > ROOM_EVENT_LIMIT: pipe_events.pop_front()
 
 ## What the room view, grid tile and cheats read about the room (#89); {} outside a room.
 func _room_view() -> Dictionary:
 	if not _state.get("room") is Dictionary: return {}
-	var room: Dictionary = _configuration.room
+	var room: Dictionary = _room_shape(_bound).room
 	var notes := Tips.total(_state.tips.cash)
-	return {"key": _bound, "door": GuestRoom.parse_slot(room.door), "hatches": GuestRoom.hatches(room), "inlets": GuestRoom.inlets(room),
-		"market_inlet": str(_room_inlets().market.get("id", "")), "piped_inlet": str(_room_inlets().piped.get("id", "")),
-		"drops": int(_state.room.drops), "signal": GuestRoom.signal_on(_state, room), "piped": _room_piped(),
+	return {"key": _bound, "door": GuestRoom.parse_slot(room.door), "hatches": GuestRoom.hatches(room), "inlets": _room_shape(_bound).inlets,
+		"market_inlet": str(_market_inlet().id),
+		"drops": int(_state.room.drops), "losing": GuestRoom.losing(_state.room, float(_state.elapsed), room), "piped": _room_piped(),
 		"notes": notes, "piles": _state.tips.cash.size(), "piles_max": int(room.get("tip_piles_max", 6)),
 		"per_minute": room_rate(_bound), "total": int(_rooms.get(_bound, {}).get("total", 0)),
 		# The belt as the #100 rules see it, for the Belt tab's ghosts and taps.
@@ -886,7 +938,7 @@ func _new_room_context(random: RandomNumberGenerator) -> Dictionary:
 func _create_room(key: String) -> void:
 	var world := ROOM_WORLD_PREFIX + key
 	_store.create_world(world)
-	var objects: Array = _configuration.objects.duplicate(true)
+	var objects := _room_objects(key)
 	for object in objects:
 		if object.kind == "belt":
 			object.from = ""
@@ -941,16 +993,38 @@ func _park_room() -> void:
 		context.walkable_key = _walkable_key
 	_bound = ""
 
-## The room's inlets, and which one market plates and piped plates come out of:
-## the first and the last inlet the belt starts from (the authored first and
-## last when no belt does), so a player's belt decides (room belts, 2026-12-24).
-func _room_inlets() -> Dictionary:
-	if not is_same(_inlets_cache.get("for"), _configuration.room):
-		_inlets_cache = {"for": _configuration.room, "all": GuestRoom.inlets(_configuration.room),
-			"market": GuestRoom.market_inlet(_configuration.room), "piped": GuestRoom.piped_inlet(_configuration.room)}
-	var connected: Array = _inlets_cache.all.filter(func(inlet): return _inlet_fed(inlet))
-	if connected.is_empty(): return _inlets_cache
-	return {"for": _inlets_cache.for, "all": _inlets_cache.all, "market": connected[0], "piped": connected[connected.size() - 1]}
+## The plot a room keeps the content's own hatches on: the starting one.
+static func _start_plot() -> String:
+	var start: Array = Grid.definition().start.guest
+	return Grid.key(int(start[0]), int(start[1]))
+
+## Room `key`'s definition with its plot shape's hatches (#93), and its inlets in the
+## order pipes take them.
+func _room_shape(key: String) -> Dictionary:
+	if not _shapes.has(key):
+		var room: Dictionary = _configuration.room
+		if key != "" and key != _start_plot():
+			var at := Grid.cell(key)
+			var shape := Grid.shape(at.x, at.y)
+			room = GuestRoom.shaped(room, int(shape["in"]), int(shape.out))
+		_shapes[key] = {"room": room, "inlets": GuestRoom.inlets(room)}
+	return _shapes[key]
+
+## A new room's pieces: its own starter belt and stools, and the content's extra pieces.
+func _room_objects(key: String) -> Array:
+	var backdrop := int(_configuration.floor.backdrop_rows)
+	var starters := GuestRoom.objects(_configuration.room, backdrop).map(func(o): return str(o.id))
+	var objects := GuestRoom.objects(_room_shape(key).room, backdrop)
+	objects.append_array(_configuration.objects.filter(func(o): return not starters.has(str(o.id))).duplicate(true))
+	return objects
+
+## Market plates come out of the first inlet the belt starts from (the first inlet when
+## no belt does), so a player's belt decides (room belts, 2026-12-24).
+func _market_inlet() -> Dictionary:
+	var all: Array = _room_shape(_bound).inlets
+	for inlet in all:
+		if _inlet_fed(inlet): return inlet
+	return all[0]
 
 ## Whether belt starts from an inlet (its mouth tile takes plates from the wall).
 func _inlet_fed(inlet: Dictionary) -> bool:
@@ -1072,10 +1146,29 @@ func _rooms_view() -> Dictionary:
 		view[key] = {"key": key, "name": str(_state.grid.plots.get(key, {}).get("name", "")), "open": key == open_room(),
 			"per_minute": room_rate(key), "total": int(_rooms[key].total), "notes": Tips.total(tips.cash), "piles": tips.cash.size(),
 			"piles_max": int(_configuration.room.get("tip_piles_max", 6)), "drops": int(room.drops),
-			"signal": GuestRoom.signal_on({"room": room}, _configuration.room),
+			"losing": GuestRoom.losing(room, float(_state.elapsed if bound else row.elapsed), _configuration.room),
 			"seats": Layout.rows(_store, ROOM_WORLD_PREFIX + key).filter(func(object): return object.kind == "seat").size(),
 			"events": _rooms[key].events.size()}
 	return view
+
+## The grid with each kitchen's plates sent in the last minute (#93).
+func _grid_view() -> Dictionary:
+	var view := Grid.snapshot(_state)
+	for p in view.plots:
+		if p.get("kind") == "kitchen": p.sent_per_minute = _kitchen_rate(p.key)
+	return view
+
+## Plates a kitchen sent down its pipes a minute, over the last minute (or since it began).
+func _kitchen_rate(key: String) -> int:
+	if not _sends.has(key): return 0
+	var now := float(_state.pipes.clock)
+	var window := minf(60.0, now - float(_sends[key].since))
+	if window <= 0.0: return 0
+	return roundi(_sends[key].at.filter(func(t): return now - t < 60.0).size() * 60.0 / window)
+
+## What rides the pipes this instant, for the grid's drawing (read only).
+func pipe_traffic() -> Dictionary:
+	return {"clock": float(_state.pipes.clock) + _remainder, "riding": _state.pipes.riding}
 
 func _room_command(request: Dictionary) -> Dictionary:
 	if not _state.get("room") is Dictionary: return {"ok": false, "reason": "no_room"}
@@ -1088,11 +1181,6 @@ func _room_command(request: Dictionary) -> Dictionary:
 			_state.tips.cash = []
 			_state.coins = mini(MAX_EXACT_INTEGER, int(_state.coins) + value)
 			return {"ok": true, "changed": true, "amount": value, "piles": piles}
-		# Stands in for a kitchen's pipe until #87: toggles plates arriving at the piped inlet.
-		"room_cheat_pipe":
-			_state.room.piped = not bool(_state.room.piped)
-			_state.room.piped_elapsed = 0.0
-			return {"ok": true, "changed": true, "piped": _state.room.piped}
 		# Fills open tiles beside the stools with $5 notes up to the pile cap.
 		"room_cheat_fill_notes":
 			var added := 0
@@ -1127,14 +1215,22 @@ func _room_command(request: Dictionary) -> Dictionary:
 			return {"ok": true, "changed": added > 0, "added": added}
 	return {"ok": false, "reason": "unknown_command"}
 
-## Whether a pipe feeds the room: the DEV cheat, or a pipe on the grid.
+## Whether a pipe feeds the room: then no market plates come (#93).
 func _room_piped() -> bool:
-	if bool(_state.room.get("piped", false)): return true
-	var key := _bound
-	if key.is_empty():
-		var start: Array = Grid.definition().start.guest
-		key = Grid.key(int(start[0]), int(start[1]))
-	return _state.get("grid") is Dictionary and not Grid.inbound(_state.grid, key).is_empty()
+	return _inbound.has(_bound) if _inbound != null else not Grid.inbound(_state.grid, _bound).is_empty()
+
+## After the grid changes: outlets with a pipe serve, a pipe that is gone loses its plates,
+## and a room forgets the inlets nothing runs into.
+func _sync_pipes() -> void:
+	for key in _state.kitchens:
+		Kitchen.set_piped(_state.kitchens[key], _state.grid.plots[key].outs.map(func(out): return out.to != ""))
+	Pipes.prune(_state.pipes, _state.grid)
+	for key in _room_keys:
+		var data: Dictionary = _state.room if key == _bound else _store.table(ROOM_WORLD_PREFIX + key, ROOM_STATE).room.room
+		var used := Grid.inbound(_state.grid, key).map(func(pipe): return str(pipe[2]))
+		for record in [data.lost, data.came]:
+			for inlet in record.keys():
+				if not used.has(inlet): record.erase(inlet)
 
 ## A plate onto an inlet's mouth tile, if belt there starts from the inlet and is free.
 func _place_plate(inlet: Dictionary, recipe_id: String, source: String, events: Array) -> bool:
@@ -1251,11 +1347,17 @@ func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 		if object.kind == "belt" and object.dish != null and reaching.has(object.id):
 			if not result.ready.has(object.dish.recipe_id):
 				result.ready.append(object.dish.recipe_id)
-	# The market hatch is the room's menu: it always has nigiri coming.
-	var market: Dictionary = _room_inlets().market
-	var market_tile := _object_by_id(GuestRoom.belt_id(Vector2i(int(market.get("mouth_x", -1)), int(market.get("mouth_y", -1))))) if not market.is_empty() else {}
-	if not market_tile.is_empty() and market_tile.get("ins", []).has(str(market.side)) and reaching.has(market_tile.id) and not result.menu.has(_configuration.room.market.recipe_id):
-		result.menu.append(str(_configuration.room.market.recipe_id))
+	# What comes in is the room's menu: market nigiri always, or with a pipe what each
+	# inlet's pipe last brought (#93).
+	var coming: Array = []
+	if not _room_piped(): coming.append([_market_inlet(), str(_configuration.room.market.recipe_id)])
+	else:
+		for key in _state.room.came:
+			var last: Dictionary = _state.room.came[key]
+			if float(_state.elapsed) - float(last.at) < float(_configuration.room.piped_menu_seconds): coming.append([_room_shape(_bound).inlets[int(key)], str(last.dish)])
+	for entry in coming:
+		var inlet: Dictionary = entry[0]
+		if _inlet_fed(inlet) and reaching.has(GuestRoom.belt_id(Vector2i(int(inlet.mouth_x), int(inlet.mouth_y)))) and not result.menu.has(entry[1]): result.menu.append(entry[1])
 	result.active = not result.ready.is_empty() or not result.menu.is_empty()
 	result.reason = "" if result.active else "no_supply"
 	return result
@@ -1639,7 +1741,7 @@ func _begin_leaving(customer: Dictionary, reason: String) -> void:
 
 func _finish_meal(customer: Dictionary, events: Array) -> void:
 	var dish: Dictionary = customer.meal_dish
-	var price := int(_configuration.recipes[dish.recipe_id].price)
+	var price := int(_configuration.recipes.get(dish.recipe_id, Kitchen.dish(str(dish.recipe_id))).price)
 	_state.coins += price
 	_state.stats.sales += 1
 	_state.stats.served += 1
@@ -2039,7 +2141,7 @@ func _valid_configuration(config: Dictionary) -> bool:
 			return false
 	if config.has("customers") and not _valid_customer_rules(config.customers, config.service):
 		return false
-	if (not config.get("room") is Dictionary or not GuestRoom.errors(config.room).is_empty() or not config.recipes.has(config.room.get("market", {}).get("recipe_id")) or not config.recipes.has(config.room.get("piped", {}).get("recipe_id"))):
+	if (not config.get("room") is Dictionary or not GuestRoom.errors(config.room).is_empty() or not config.recipes.has(config.room.get("market", {}).get("recipe_id")) or not GuestRoom.layouts_valid(config.room)):
 		return false
 	return _valid_objects(config.objects, config)
 
@@ -2099,10 +2201,14 @@ func _id_index(value: Variant, prefix: String) -> int:
 	var index := int(suffix)
 	return index if index > 0 and index <= MAX_EXACT_INTEGER and str(index) == suffix else 0
 
+## A dish of the content's, or a plate a kitchen can send (#93).
+func _known_dish(id: Variant, recipes: Dictionary) -> bool:
+	return recipes.has(id) or Kitchen.is_dish(id)
+
 func _valid_dish(value: Variant, recipes: Dictionary, dish_ids: Dictionary) -> bool:
 	if value == null:
 		return true
-	if not value is Dictionary or _id_index(value.get("id"), "dish-") == 0 or not recipes.has(value.get("recipe_id")):
+	if not value is Dictionary or _id_index(value.get("id"), "dish-") == 0 or not _known_dish(value.get("recipe_id"), recipes):
 		return false
 	if dish_ids.has(value.id):
 		return false
@@ -2259,7 +2365,7 @@ func _valid_visit(customer: Dictionary, config: Dictionary) -> bool:
 		if not _finite_number(customer.get(key)) or absf(float(customer[key])) > float(config.customers.passing_offset) * 2.0 + 0.000001:
 			return false
 	var pending_admission: bool = customer.get("preferred_recipe_id") == "" and not customer.first_dish_received and customer.get("preference_phase") == "pending" and customer.phase in ["standing", "walking", "waiting", "leaving"]
-	if not customer.get("preferred_recipe_id") is String or (customer.phase != "entrance_wait" and not pending_admission and not config.recipes.has(customer.preferred_recipe_id)):
+	if not customer.get("preferred_recipe_id") is String or (customer.phase != "entrance_wait" and not pending_admission and not _known_dish(customer.preferred_recipe_id, config.recipes)):
 		return false
 	if not customer.get("preference_phase") in ["pending", "active", "satisfied", "expired", "complete"]:
 		return false
@@ -3221,6 +3327,7 @@ func _sync_kitchens() -> void:
 		if Grid.is_room(_state.grid, key, "kitchen"): continue
 		for machine in kitchens[key].machines.values(): _state.coins = int(_state.coins) + Kitchen.machine_price(machine.id)
 		kitchens.erase(key)
+		_sends.erase(key)
 	for key in _state.grid.plots:
 		if not Grid.is_room(_state.grid, key, "kitchen") or kitchens.has(key): continue
 		var cell := Grid.cell(key)
@@ -3228,18 +3335,28 @@ func _sync_kitchens() -> void:
 		kitchens[key] = Kitchen.create(Kitchen.layout_for(int(shape["in"]), int(shape.out)))
 
 ## Kitchens tick on their own clock (Kitchen tick_seconds), every kitchen every
-## step, open or not. What they serve is paid at once.
-func _step_kitchens(count: int) -> void:
+## step, open or not. A dish that leaves through a piped outlet raises mastery and rides
+## on (#93); a kitchen itself earns nothing. `began`: the pipes' clock before the steps.
+func _step_kitchens(count: int, began: float) -> void:
 	var kitchens: Variant = _state.get("kitchens")
 	if not kitchens is Dictionary or kitchens.is_empty(): return
 	var per_tick := maxi(1, roundi(float(Kitchen.balance().tick_seconds) / float(_configuration.service.step_seconds)))
 	for key in kitchens:
 		var kitchen: Dictionary = kitchens[key]
+		var into := -int(kitchen.steps)
 		kitchen.steps = int(kitchen.steps) + count
 		while int(kitchen.steps) >= per_tick:
 			kitchen.steps = int(kitchen.steps) - per_tick
+			into += per_tick
 			var events := Kitchen.tick(kitchen)
-			for event in events: _state.coins = mini(MAX_EXACT_INTEGER, int(_state.coins) + int(event.value))
+			for event in events:
+				if event.kind != "served": continue
+				_state.pipes.mastery = int(_state.pipes.mastery) + 1
+				if not _sends.has(key): _sends[key] = {"since": began, "at": []}
+				var at: Array = _sends[key].at
+				at.append(_clock_advance(began, float(_configuration.service.step_seconds) * into))
+				while at[-1] - at[0] >= 60.0: at.pop_front()
+				_send_plate(key, Kitchen.outlet_index(kitchen, int(event.connector)), Kitchen.dish_id(event.on), _clock_advance(began, float(_configuration.service.step_seconds) * into))
 			var list: Array = kitchen_events.get_or_add(key, [])
 			list.append({"kind": "tick", "tick": int(kitchen.tick)})
 			list.append_array(events)
@@ -3274,9 +3391,6 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 			var item: Variant = request.get("item")
 			var set := Kitchen.set_inlet(kitchen, int(request.get("id", -1)), item if item is String else null)
 			return {"ok": true, "changed": true} if set.ok else {"ok": false, "reason": "refused", "why": set.why}
-		"kitchen_toggle_outlet":
-			var toggled := Kitchen.toggle_outlet(kitchen, int(request.get("id", -1)))
-			return {"ok": true, "changed": true, "mode": toggled.mode} if toggled.ok else {"ok": false, "reason": "refused", "why": toggled.why}
 		"kitchen_machine_place":
 			var id := str(request.get("machine", ""))
 			var axis := str(request.get("axis", ""))

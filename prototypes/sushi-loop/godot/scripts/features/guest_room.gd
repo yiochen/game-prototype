@@ -12,14 +12,15 @@ extends RefCounted
 ## Owns the `room` slice:
 ##   market_elapsed  seconds toward the next market plate (holds while the
 ##                   hatch's tile is taken, so market plates are never dropped)
-##   piped           a pipe feeds the room (the DEV cheat until kitchens cook,
-##                   #87); market plates stop while it does
-##   piped_elapsed   seconds toward the next piped plate
-##   drops           plates dropped because their inlet tile was taken
-##   since_drop      seconds since the last drop, or null (drives the signal)
+##                   They stop while a pipe feeds the room (#93)
+##   drops           piped plates dropped because their inlet's tile was taken
+##   lost            inlet index -> the room's `elapsed` when it last dropped one
+##                   (drives the signal)
+##   came            inlet index -> {dish, at}: the last piped plate it took, which
+##                   seats read as the room's menu
 const PATH := "res://content/guest_room.json"
 const WALLS := ["N", "E", "S", "W"]
-const LIMITS := {"in": 4, "out": 2}
+const LIMITS := {"in": 4, "out": 3}
 const STEP := {"north": Vector2i.UP, "east": Vector2i.RIGHT, "south": Vector2i.DOWN, "west": Vector2i.LEFT}
 ## Facing into the room from each wall.
 const INWARD := {"N": "south", "S": "north", "W": "east", "E": "west"}
@@ -35,7 +36,7 @@ static func initial() -> Dictionary:
 	# `painted`: this room's floor tiles, "x,y" to a pattern id (#90).
 	# `belt_elapsed`: seconds into the belt's tick (one tile per tick, #100 rules).
 	# `belt_tick`, `returned`: belt ticks run, plates sent back through outlets.
-	return {"market_elapsed": 0.0, "piped": false, "piped_elapsed": 0.0, "drops": 0, "since_drop": null, "painted": {},
+	return {"market_elapsed": 0.0, "drops": 0, "lost": {}, "came": {}, "painted": {},
 		"belt_elapsed": 0.0, "belt_tick": 0, "returned": 0}
 
 # ---------------------------------------------------------------- slots
@@ -80,6 +81,27 @@ static func errors(room: Dictionary) -> Array:
 		if counts[kind] > LIMITS[kind]: found.append("too_many_" + kind)
 	if counts["in"] == 0: found.append("no_inlet")
 	return found
+
+## The room on a plot of `ins` inlets and `outs` outlets: `room` with that shape's
+## authored hatches (#93). The starting plot keeps `room.hatches`.
+static func shaped(room: Dictionary, ins: int, outs: int) -> Dictionary:
+	var text: Variant = room.get("layouts", {}).get("%d/%d" % [ins, outs])
+	if not text is String: return room
+	var result := room.duplicate()
+	result.hatches = Array(text.split(","))
+	return result
+
+## Whether every authored shape is a valid room with the counts it is named for.
+static func layouts_valid(room: Dictionary) -> bool:
+	if not room.get("layouts") is Dictionary: return false
+	for shape in room.layouts:
+		var counts: PackedStringArray = str(shape).split("/")
+		if counts.size() != 2 or not room.layouts[shape] is String: return false
+		var made := shaped(room, int(counts[0]), int(counts[1]))
+		if not errors(made).is_empty(): return false
+		for kind in ["in", "out"]:
+			if hatches(made).filter(func(h): return h.kind == kind).size() != int(counts[0 if kind == "in" else 1]): return false
+	return true
 
 static func hatches(room: Dictionary) -> Array:
 	return room.get("hatches", []).map(func(text): return parse_hatch(text))
@@ -138,7 +160,7 @@ static func belt_row(tile: Vector2i, links: Dictionary, backdrop: int) -> Dictio
 
 ## The starter belt: the first inlet into the 5x3 loop (user, 2026-12-24).
 static func starter_line(room: Dictionary) -> Dictionary:
-	var line := {"tick": 0, "connectors": connectors(room), "belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "earned": 0}
+	var line := {"tick": 0, "connectors": connectors(room), "belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0}
 	var ring := loop_tiles()
 	for i in ring.size():
 		var cell: Vector2i = ring[i]
@@ -187,16 +209,6 @@ static func inlets(room: Dictionary) -> Array:
 		result.append({"id": "hatch-%s%d" % [c.wall, c.at], "wall": c.wall, "at": c.at, "connector": int(c.id), "mouth_x": mouth.x, "mouth_y": mouth.y, "side": c.wall})
 	return result
 
-## The inlet market plates come out of (the first), and the one a pipe feeds
-## (the last; the same hatch when there is only one).
-static func market_inlet(room: Dictionary) -> Dictionary:
-	var all := inlets(room)
-	return all[0] if not all.is_empty() else {}
-
-static func piped_inlet(room: Dictionary) -> Dictionary:
-	var all := inlets(room)
-	return all[all.size() - 1] if not all.is_empty() else {}
-
 ## Builds a new-game configuration's objects and entrance from its room.
 static func apply(config: Dictionary) -> bool:
 	if not errors(config.room).is_empty(): return false
@@ -212,14 +224,17 @@ static func valid(state: Dictionary) -> bool:
 	var data: Variant = state.get("room")
 	if data == null: return true
 	if not data is Dictionary: return false
-	for key in ["market_elapsed", "piped_elapsed", "belt_elapsed"]:
+	for key in ["market_elapsed", "belt_elapsed"]:
 		if not (data.get(key) is float or data.get(key) is int) or float(data[key]) < 0.0: return false
-	if not data.get("piped") is bool: return false
 	for key in ["drops", "belt_tick", "returned"]:
 		var count: Variant = data.get(key)
 		if not (count is float or count is int) or float(count) < 0.0 or float(count) != floorf(float(count)): return false
-	var since: Variant = data.get("since_drop")
-	if not (since == null or ((since is float or since is int) and float(since) >= 0.0)): return false
+	if not data.get("lost") is Dictionary or not data.get("came") is Dictionary: return false
+	for key in data.lost:
+		if not str(key).is_valid_int() or not (data.lost[key] is float or data.lost[key] is int): return false
+	for key in data.came:
+		var last: Variant = data.came[key]
+		if not str(key).is_valid_int() or not last is Dictionary or not last.get("dish") is String or not (last.get("at") is float or last.get("at") is int): return false
 	var painted: Variant = data.get("painted")
 	if not painted is Dictionary: return false
 	for key in painted:
@@ -232,10 +247,13 @@ static func normalize(state: Dictionary) -> void:
 	if not data is Dictionary: return
 	for key in ["drops", "belt_tick", "returned"]: data[key] = int(data[key])
 
-## Whether the drop signal (⚠) shows: within the signal window of the last drop.
-static func signal_on(state: Dictionary, room: Dictionary) -> bool:
-	var data: Variant = state.get("room")
-	return data is Dictionary and data.since_drop != null and float(data.since_drop) < float(room.get("drop_signal_seconds", 10))
+## The inlets losing plates (⚠): each within the signal window of its last drop.
+static func losing(data: Dictionary, elapsed: float, room: Dictionary) -> Array:
+	var result: Array = []
+	for key in data.lost:
+		if elapsed - float(data.lost[key]) < float(room.get("drop_signal_seconds", 10)): result.append(int(key))
+	result.sort()
+	return result
 
 # ---------------------------------------------------------------- street walk
 ## Guests walk between the screen's edge and the tile inside the door (user,

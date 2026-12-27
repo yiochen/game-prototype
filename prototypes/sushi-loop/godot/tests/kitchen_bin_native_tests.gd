@@ -116,7 +116,6 @@ func run() -> void:
 	check(screen().active == "3,5" and screen().sell_button.visible and not screen().turn_button.visible, "selected: Sell, no Turn")
 	check(screen().remove_button.disabled, "Remove is for belt")
 	await tap(screen().build_pill)
-	# The guest room earns meanwhile, so what the kitchen pays is its own count.
 	var seen := false
 	var bumped := 0
 	for i in 400:
@@ -124,7 +123,7 @@ func run() -> void:
 		await live(1)
 		if not screen()._dropping.is_empty(): seen = true
 		if state().plates.has("3,5"): bumped += 1
-	check(seen and bumped == 0 and int(state().earned) == 0, "plates drop in, none waits there, nothing is paid")
+	check(seen and bumped == 0 and int(state().served) == 0, "plates drop in, none waits there, nothing is sent")
 
 	# Belt tapped into a Bin on bare floor.
 	await tap(screen().build_pill)

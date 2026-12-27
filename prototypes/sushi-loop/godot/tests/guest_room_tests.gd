@@ -1,10 +1,11 @@
 extends SceneTree
 ## Guest room (#89) rules, headless: room data, the starter belt, market plates,
-## junction turns, piped drops and the signal, the tip-pile cap, saves, time
+## junction turns, hatches by plot shape, the tip-pile cap, saves, time
 ## away, and editing the room's belt (room belts, 2026-12-24).
 const Session = preload("res://scripts/session.gd")
 const Away = preload("res://scripts/features/away.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
+const Grid = preload("res://scripts/grid/grid.gd")
 const Kitchen = preload("res://scripts/features/kitchen.gd")
 var count := 0
 var failures: Array[String] = []
@@ -29,7 +30,7 @@ func run() -> void:
 	layout()
 	market_plates_reach_guests()
 	junction_takes_turns()
-	piped_drops()
+	plot_shapes()
 	belt_editing()
 	tip_cap()
 	save_round_trip()
@@ -50,9 +51,29 @@ func room_data() -> void:
 	check(GuestRoom.errors({"size": 7, "door": "E3", "hatches": ["E3in"]}).has("door_on_hatch"), "the door cannot share a hatch's slot")
 	check(GuestRoom.errors({"size": 7, "door": "S3", "hatches": ["E3out"]}).has("no_inlet"), "a room needs an inlet for market plates")
 	check(GuestRoom.errors({"size": 7, "door": "S3", "hatches": ["W2in", "W3in", "W4in", "E2in", "N2in"]}).has("too_many_in"), "at most four inlets")
-	check(GuestRoom.errors({"size": 7, "door": "S3", "hatches": ["W3in", "E2out", "E3out", "E4out"]}).has("too_many_out"), "at most two outlets")
+	check(GuestRoom.errors({"size": 7, "door": "S3", "hatches": ["W3in", "E2out", "E3out", "E4out", "W2out"]}).has("too_many_out"), "at most three outlets")
 	check(GuestRoom.errors({"size": 7, "door": "S3", "hatches": ["W3in", "W3out"]}).has("shared_slot"), "two hatches cannot share a slot")
 	check(GuestRoom.entrance({"door": "W5"}, 3) == Vector2i(0, 8), "a west door admits guests on the room's west column")
+
+## Every plot shape on the grid has a room whose hatches fit it, first inlet on the belt (#93).
+func plot_shapes() -> void:
+	var session := room_session()
+	session._state.coins = 1000000
+	for r in Grid.rows():
+		for c in Grid.columns():
+			var key := Grid.key(c, r)
+			if key == session.open_room(): continue
+			session._state.grid.plots[key] = {"state": "empty"}
+			check(session.command({"type": "grid_build", "c": c, "r": r, "kind": "guest"}).ok, "build %s" % key)
+			session.command({"type": "room_enter", "room": key})
+			var hatches: Array = session.snapshot().room.hatches
+			var count_of := func(kind): return hatches.filter(func(h): return h.kind == kind).size()
+			check({"in": count_of.call("in"), "out": count_of.call("out")} == Grid.shape(c, r), "%s has its plot's hatches" % key)
+			check(session._inlet_fed(session._room_shape(key).inlets[0]) and Kitchen.loose_ends(session.room_line()).is_empty(), "%s: the first inlet feeds the belt" % key)
+			for seat in session._objects().filter(func(o): return o.kind == "seat"): check(session._seat_reachable(seat), "%s: stools can be reached" % key)
+			session.command({"type": "room_enter", "room": "2,3"})
+	var restored := Session.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(session.save_data()))), "a pier of every shape saves and loads")
 
 func layout() -> void:
 	var session := room_session()
@@ -114,29 +135,6 @@ func junction_takes_turns() -> void:
 		if o.kind == "belt" and o.dish != null and o.dish.id in ["dish-900", "dish-901"]: seen += 1
 	check(seen == 2, "both plates stay on the belt after the merge")
 
-func piped_drops() -> void:
-	var session := room_session()
-	session._state.entrance_open = false
-	var piped: Dictionary = session._room_inlets().piped
-	check(piped.id == "hatch-W2", "the pipe feeds the last inlet the belt starts from: %s" % piped.get("id"))
-	# Fill the belt so every piped plate is dropped.
-	var n := 950
-	for o in session._objects():
-		if o.kind == "belt":
-			o.dish = {"id": "dish-%d" % n, "recipe_id": "salmon_nigiri"}
-			n += 1
-	session._state.room.piped = true
-	var drops := 0
-	for i in range(10):
-		for event in session.advance(1.0):
-			if event.type == "plate_dropped": drops += 1
-	check(drops >= 9 and int(session._state.room.drops) == drops, "plates arriving at a taken inlet are dropped and counted: %d" % drops)
-	check(not session.snapshot().room.is_empty() and session.snapshot().room.piped, "the room reads as piped")
-	session._state.room.piped = false
-	check(GuestRoom.signal_on(session._state, session._configuration.room), "the drop signal shows after a drop")
-	session.advance(11.0)
-	check(not GuestRoom.signal_on(session._state, session._configuration.room), "the signal clears 10 s after the last drop")
-
 ## The Belt tab's commands: tap-ghost steps, joins, the outlet, taking belt up,
 ## what belt may not go on; guests never cross it.
 func belt_editing() -> void:
@@ -172,10 +170,10 @@ func belt_editing() -> void:
 	check(erased.ok and not session.room_line().belts.has("3,5") and session.room_line().belts["3,4"].outs.size() == 1, "taking a tile up removes it and its links")
 	check(session._door_flood().has(Vector2i(3, 8)), "the floor is walkable again")
 	check(session.command({"type": "editor_belt_reverse", "tile": "3,2"}).reason == "unknown_command", "there is no reversing (user, 2026-12-25)")
-	# A second inlet joined to the belt: the pipe now feeds it.
+	# A second inlet joined to the belt.
 	var w4 := session.command({"type": "editor_belt_draw", "from": 2, "to": "0,4"})
 	var joined := session.command({"type": "editor_belt_draw", "from": "0,4", "to": "1,4"})
-	check(w4.ok and joined.ok and session._room_inlets().piped.id == "hatch-W4", "joining W4 makes it the piped inlet")
+	check(w4.ok and joined.ok and session._inlet_fed(session._room_shape("2,3").inlets[1]), "W4 feeds the belt too")
 	check(session._valid_store(session._store, session._configuration), "the edited room is valid")
 	var restored := Session.new()
 	check(restored.restore(JSON.parse_string(JSON.stringify(session.save_data()))), "an edited belt saves and loads")
@@ -191,11 +189,10 @@ func tip_cap() -> void:
 func save_round_trip() -> void:
 	var session := room_session()
 	session.advance(20.0)
-	session._state.room.piped = true
 	var data := session.save_data()
 	var restored := Session.new()
 	check(restored.restore(JSON.parse_string(JSON.stringify(data))), "a room game saves and loads")
-	check(restored._configuration.has("room") and restored._state.room.piped == true, "the room and its slice survive a save")
+	check(restored._configuration.has("room"), "the room and its slice survive a save")
 	check(int(data.version) == Session.SAVE_VERSION, "the save carries the current version")
 
 func time_away() -> void:
@@ -214,14 +211,6 @@ func commands_and_locks() -> void:
 	var collected := session.command({"type": "room_collect"})
 	check(collected.ok and int(collected.amount) == 30 and int(session._state.coins) == coins + 30, "Collect takes every pile at full value")
 	check(session._state.tips.cash.is_empty() and not session.command({"type": "room_collect"}).ok, "nothing is left to collect")
-	check(session.command({"type": "room_cheat_pipe"}).ok and session._state.room.piped, "Pipe plates in turns the pipe on")
-	var market_while_piped := 0
-	for i in range(20):
-		for event in session.advance(1.0):
-			if event.type == "plate_in" and event.source == "market": market_while_piped += 1
-	check(market_while_piped == 0, "market plates stop while a pipe feeds the room: %d" % market_while_piped)
-	check(estimate(session, 600.0) > 0, "time away simulates a piped room, so its piped plates earn too (#87)")
-	check(session.command({"type": "room_cheat_pipe"}).ok and not session._state.room.piped, "Pipe plates in turns the pipe off")
 	var snap := session.snapshot()
 	check(snap.room.inlets.size() == 2 and snap.room.door.wall == "S", "the snapshot carries the room's door and inlets")
 	check(not snap.has("shop") and not snap.has("inventory") and not snap.has("staff"), "there is no Shop, inventory or staff")

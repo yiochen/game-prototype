@@ -94,12 +94,12 @@ func dish(topping: String) -> void:
 	await live(3)
 	await tap(screen().build_pill)
 
-## What the line serves once it has settled.
+## What reaches the outlet once the line has settled: sent, or thrown away when ruined.
 func served() -> Array:
 	for i in 500: app.session.advance(0.05)
 	app.session.kitchen_events.clear()
 	for i in 150: app.session.advance(0.05)
-	var out: Array = app.session.kitchen_events.get(plot, []).filter(func(e): return e.kind == "served").map(func(e): return [Kitchen.recipe_of(e.on), e.value])
+	var out: Array = app.session.kitchen_events.get(plot, []).filter(func(e): return e.kind in ["served", "cleared"]).map(func(e): return [Kitchen.recipe_of(e.on), e.value])
 	await live(3)
 	return out
 
@@ -118,6 +118,7 @@ func run() -> void:
 	session._state.coins = 5000
 	session._state.grid.plots[plot] = {"state": "empty"}
 	check(session.command({"type": "grid_build", "c": at.x, "r": at.y, "kind": "kitchen"}).ok, "a kitchen: W2in,N4in,S2out")
+	check(session.command({"type": "grid_link", "c": at.x, "r": at.y, "outlet": 0, "to": "2,3"}).ok, "piped into the guest room")
 	app.session = session
 	app._refresh(); app._layout()
 	app._enter_kitchen(plot)

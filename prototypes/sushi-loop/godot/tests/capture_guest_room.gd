@@ -3,6 +3,7 @@ extends SceneTree
 ## without belts or People, notes at the cap, a piped room dropping plates.
 ##   python3 tools/test_native.py --script tests/capture_guest_room.gd --visible --resolution 390x844 --output review/89/phone
 
+const Pipes = preload("res://tests/pipes_helper.gd")
 const Session = preload("res://scripts/session.gd")
 const Cheats = preload("res://scripts/cheats.gd")
 const GuestRoom = preload("res://scripts/features/guest_room.gd")
@@ -78,8 +79,10 @@ func run() -> void:
 	send({"type": "room_cheat_fill_notes"})
 	await settle(0.3)
 	await capture("04-notes-full")
-	send({"type": "room_cheat_pipe"})
-	run_room(20.0)
+	Pipes.build(app.session, "2,2", "kitchen")
+	Pipes.line(app.session, "2,2", 0, 3, "salmon")
+	Pipes.link(app.session, "2,2", 0, "2,3")
+	run_room(120.0)
 	app._open_grid()
 	app.grid_screen._tap("2,3")
 	await settle(0.4)

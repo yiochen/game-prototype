@@ -5,6 +5,7 @@ extends RefCounted
 ##   vanish(node)       disappear: shrink away, then hide
 ##   bump(node)         a value changed: a quick swell and settle
 ##   rise(node, from)   a surface slides in from an offset (sheets from below) and fades in
+##   settle(node)       cut the motion short; the caller sets where it stands
 ##   count(node, a, b, apply)   tick a number from a to b, calling apply(value) each frame
 ## Press feedback lives in each pressable widget (an instant sink, an eased release).
 const POP := 0.24
@@ -54,6 +55,12 @@ static func rise(node: Control, from: Vector2) -> void:
 	var tween := _tween(node)
 	tween.tween_property(node, "position", rest, RISE).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(node, "modulate:a", 1.0, RISE * 0.5)
+
+## Stop the node's motion where it is, fully shown.
+static func settle(node: Control) -> void:
+	var running = node.get_meta("ui_motion") if node.has_meta("ui_motion") else null
+	if running is Tween and running.is_valid(): running.kill()
+	node.modulate.a = 1.0; node.scale = Vector2.ONE
 
 static func count(node: Control, from: float, to: float, apply: Callable) -> void:
 	if not node.is_inside_tree(): apply.call(to); return
