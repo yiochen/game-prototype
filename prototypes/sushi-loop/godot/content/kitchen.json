@@ -1,5 +1,5 @@
 {
-  "_comment": "Kitchen (#100) tuning, ported from design/kitchen-103-preview/balance.js. `work_ticks`: every machine but the Bin holds a plate this long. A machine's `size` is the floor tiles it covers. `z`: the order ingredients draw on a plate. A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
+  "_comment": "Kitchen (#100-#106) tuning, ported from design/kitchen-104-preview/balance.js. `work_ticks`: every machine but the Bin holds a plate this long. A machine's `size` is the floor tiles it covers: 1; 2 (a body beside the work tile); 3 (the Join, in a line); 4 (the Press, two by two). A station `adds` an ingredient or `applies` a process to everything on the plate. `z`: the order ingredients draw on a plate. `add_on`: only its station puts it on a plate, never an inlet. A recipe is a set of ingredients, each with the processes it must have had (\"salmon.sear\"). A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
   "size": 7,
   "tick_seconds": 0.45,
   "feed_ticks": 2,
@@ -9,16 +9,31 @@
     "salmon": {"name": "Salmon", "value": 6, "z": 2},
     "tuna": {"name": "Tuna", "value": 8, "z": 3},
     "rice": {"name": "Rice", "value": 2, "z": 0},
-    "egg": {"name": "Egg", "value": 4, "z": 1}
+    "egg": {"name": "Egg", "value": 4, "z": 1},
+    "roe": {"name": "Roe", "add_on": true, "z": 4},
+    "wasabi": {"name": "Wasabi", "add_on": true, "z": 5}
+  },
+  "processes": {
+    "sear": {"name": "Seared"},
+    "press": {"name": "Pressed"}
   },
   "machines": {
     "join": {"name": "Join", "price": 200, "size": 3},
-    "bin": {"name": "Bin", "price": 80, "size": 1}
+    "bin": {"name": "Bin", "price": 80, "size": 1},
+    "wasabi": {"name": "Wasabi", "price": 500, "size": 1, "adds": "wasabi"},
+    "sear": {"name": "Sear", "price": 900, "size": 2, "applies": "sear"},
+    "roe": {"name": "Roe", "price": 1500, "size": 2, "adds": "roe"},
+    "press": {"name": "Press", "price": 2200, "size": 4, "applies": "press"}
   },
   "recipes": {
     "nigiri": {"name": "Salmon nigiri", "has": ["rice", "salmon"], "value": 12},
     "tamago": {"name": "Tamago nigiri", "has": ["rice", "egg"], "value": 10},
-    "maguro": {"name": "Tuna nigiri", "has": ["rice", "tuna"], "value": 16}
+    "maguro": {"name": "Tuna nigiri", "has": ["rice", "tuna"], "value": 16},
+    "spicy": {"name": "Wasabi nigiri", "has": ["rice", "salmon", "wasabi"], "value": 24},
+    "seared": {"name": "Seared nigiri", "has": ["rice", "salmon.sear"], "value": 26},
+    "jewel": {"name": "Roe tamago", "has": ["rice", "egg", "roe"], "value": 30},
+    "deluxe": {"name": "Roe nigiri", "has": ["rice", "salmon", "roe"], "value": 34},
+    "oshi": {"name": "Pressed tuna", "has": ["rice.press", "tuna.press"], "value": 48}
   },
   "layouts": {
     "1/1": "W3in,N5out",
