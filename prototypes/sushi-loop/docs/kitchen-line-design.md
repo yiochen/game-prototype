@@ -69,9 +69,9 @@ The machines:
 |---|---|---|
 | **Join** | 3 tiles in a line | Takes a plate in at each end, waits for both, merges them into one plate and hands it on from the middle. Untyped: it merges whatever arrives. Belt may reach an end from any side but the middle's; one belt leaves the middle, to either side. In the game since #101 (2026-12-25). |
 | **Bin** | 1 tile | Ends a line and takes anything off the belt, ruined plates included, from every side at once and with no work time. In the game since #103 (2026-12-25). |
-| **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. |
-| **Sear** | 2 tiles | Sears everything already on the plate. |
-| **Press** | 2×2 | Stands on a corner of its own block, so the only two free faces are at right angles. The belt has to turn through it. |
+| **Add-on station** (Wasabi 1 tile, Roe 2 tiles) | — | Adds its ingredient. Add-ons never come from inlets. In the game since #104 (2026-12-26). |
+| **Sear** | 2 tiles | Sears everything already on the plate. In the game since #105 (2026-12-26). |
+| **Press** | 2×2 | Stands on a corner of its own block, so the only two free faces are at right angles. The belt has to turn through it. In the game since #106 (2026-12-26). |
 | **Plater** | 1 tile | Placed last, just before an outlet. Sets the plate color: no Plater gives a plain plate, and each Plater level gives the next color. Levels cost coins and are gated by mastery. (Room grid; not in the prototype yet.) |
 
 - Select a machine to **turn** it with the Turn button or **drag** it somewhere else. Belt stays where it was drawn, so moving a machine can leave loose ends.

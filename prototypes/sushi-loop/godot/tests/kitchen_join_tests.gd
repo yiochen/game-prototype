@@ -163,7 +163,7 @@ func set_down_on_belt() -> void:
 	check(s.belts[K(5, 3)].ins.is_empty(), "on both sides")
 	var t := Kitchen.create("N3in,S1out")
 	stroke(t, [conn(t, "N3in"), K(3, 0), K(3, 1), K(3, 2)])
-	check(Kitchen.best_axis(t, K(3, 3)) == "v" and Kitchen.best_axis(t, K(5, 3)) == "h", "a new one turns to suit the belt under it")
+	check(Kitchen.best_axis(t, "join", K(3, 3)) == "v" and Kitchen.best_axis(t, "join", K(5, 3)) == "h", "a new one turns to suit the belt under it")
 
 func turning() -> void:
 	var s := Kitchen.create("W3in,S3out")
