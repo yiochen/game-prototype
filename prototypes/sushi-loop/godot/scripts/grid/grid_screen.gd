@@ -31,6 +31,7 @@ const UiChip = preload("res://scripts/ui/ui_chip.gd")
 const UiBubble = preload("res://scripts/ui/ui_bubble.gd")
 const UiTip = preload("res://scripts/ui/ui_tip.gd")
 const UiClose = preload("res://scripts/ui/ui_close.gd")
+const Locator = preload("res://scripts/ui/ui_locator.gd")
 const UiMotion = preload("res://scripts/ui/ui_motion.gd")
 const GameButton = preload("res://scripts/game_button.gd")
 const ROUNDED = preload("res://scripts/grid/rounded.gdshader")
@@ -60,8 +61,15 @@ var _workshop := "locked"
 var _unlocking := false
 var _opening_left := 0.0
 var _selected := ""
-## While choosing where a pipe goes: {"from": key, "outlet": index}.
+## Link mode, while choosing where a pipe goes: {"from": key, "outlet": index}.
 var _linking: Dictionary = {}
+## The outlet whose row takes the focus back when link mode ends, or -1.
+var _refocus := -1
+var _mastery := -1
+var _mastery_part := 0.0
+var _mastery_bar: UiBar
+## Tips told once while the app is open: a dropped plate, the first dish sent.
+var _told := {}
 var _more := false
 var _menu_open := false
 var _unit := 1.0
@@ -162,7 +170,7 @@ func open(snapshot: Dictionary, select := "") -> void:
 	show()
 	_built_for = Vector2.ZERO
 	refresh(snapshot)
-	if select != "" and _tiles.has(select): _tiles[select].grab_focus()
+	if select != "" and _tiles.has(select): _tiles[select].grab_focus(true)
 
 ## The game calls this every frame. Numbers update in place; the bubbles and the sheet
 ## rebuild only when what they show changes, so a press in progress is never lost.
@@ -170,6 +178,10 @@ func refresh(snapshot: Dictionary) -> void:
 	_grid = snapshot.get("grid", {})
 	_rooms = snapshot.get("rooms", {})
 	_coins = int(snapshot.get("coins", 0))
+	var pipes: Dictionary = snapshot.get("pipes", {})
+	var before := _mastery
+	_mastery = int(pipes.get("mastery", 0))
+	_mastery_part = float(pipes.get("mastery_part", 0.0))
 	var expedition: Dictionary = snapshot.get("expedition", {})
 	_salvage = int(expedition.get("salvage", 0))
 	if expedition.has("charge"): _charge = ExpeditionBook.charge({"expedition": expedition}, Time.get_unix_time_from_system())
@@ -185,17 +197,30 @@ func refresh(snapshot: Dictionary) -> void:
 		for p in _grid.plots:
 			by_key[p.key] = p
 			for out in p.get("outs", []):
-				if str(out.to) != "": links.append([p.key, str(out.to)])
+				if str(out.to) != "": links.append({"from": p.key, "outlet": p.outs.find(out), "to": str(out.to), "inlet": int(out.inlet)})
 		_art.set_plots(by_key, links)
 		_place_tiles()
 		_sync_bubbles()
-	_art.selected = _selected
-	_art.targets = _link_targets()
+	_show_link()
 	var sheet_key := _sheet_key()
 	if sheet_key != _sheet_for:
 		_sheet_for = sheet_key
 		_fill_sheet()
+		_give_back_focus()
 	_update_numbers()
+	if before == 0 and _mastery > 0 and _linking.is_empty() and not _menu_open and not _told.has("mastery"):
+		_told.mastery = true
+		say("Dishes sent down a pipe raise Mastery", false, _menu_button.position + _menu_button.size * Vector2(0.5, 1.0))
+
+## The plates in the pipes now, every frame, and the plates full rooms have lost since the
+## last call (`drops`: {from, outlet, to}).
+func ride(traffic: Dictionary, drops: Array) -> void:
+	_art.ride(traffic.riding, float(traffic.clock))
+	for drop in drops:
+		_art.fall(str(drop.from), int(drop.outlet))
+		if _told.has("drop") or _selected != "" or _menu_open: continue
+		_told.drop = true
+		say("Full: plates lost", true, Vector2(_art.centre(drop.to).x, _art.roof(drop.to) - 4.0 * _unit))
 
 func _structure_of() -> Array:
 	var structure := []
@@ -203,15 +228,16 @@ func _structure_of() -> Array:
 		structure.append([p.key, p.state, p.get("kind", ""), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", [])])
 	for key in _rooms:
 		var r: Dictionary = _rooms[key]
-		structure.append([key, int(r.notes) > 0, bool(r.signal)])
-	structure.append([_workshop, bool(_charge.ready), _dive_pending])
+		structure.append([key, int(r.notes) > 0, r.losing.is_empty()])
+	structure.append([_workshop, bool(_charge.ready), _dive_pending, _linking.is_empty()])
 	return structure
 
 func _sheet_key() -> Array:
 	var p := _plot(_selected)
 	var r: Dictionary = _rooms.get(_selected, {})
 	var key := [_selected, _linking, _more, size, p.get("state"), p.get("kind"), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", []),
-		int(r.get("notes", 0)) > 0, bool(r.get("signal", false)), bool(r.get("open", false))]
+		int(r.get("notes", 0)) > 0, r.get("losing", []), bool(r.get("open", false))]
+	if not _linking.is_empty(): key.append(_link_targets().is_empty())
 	if p.get("state") == "locked": key.append([p.open, _grid.variety_now, _grid.variety_needed])
 	if p.get("state") == "trash": key.append(p.next_price)
 	if p.get("state") == "empty": key.append(p.get("build", {}))
@@ -226,8 +252,9 @@ func _update_numbers() -> void:
 	if _salvage_pill.amount != shown_salvage: _salvage_pill.set_amount(shown_salvage); _salvage_pill.accessibility_name = "Salvage %d" % shown_salvage
 	_update_charge()
 	var r: Dictionary = _rooms.get(_selected, {})
-	if is_instance_valid(_rate_chip) and not r.is_empty():
-		var rate := "%d/min" % int(r.per_minute)
+	if is_instance_valid(_mastery_bar) and _menu_open and absf(_mastery_bar.value - _mastery_part) > 0.001: _mastery_bar.set_value(_mastery_part)
+	if is_instance_valid(_rate_chip):
+		var rate := "%d/min" % (int(r.per_minute) if not r.is_empty() else int(_plot(_selected).get("sent_per_minute", 0)))
 		if _rate_chip.props.get("text") != rate: _rate_chip.update({"text": rate})
 	if is_instance_valid(_collect) and not r.is_empty():
 		var notes := UiMotion.grouped(int(r.notes))
@@ -239,8 +266,12 @@ var _last_ok := false
 func result(outcome: Dictionary) -> void:
 	_last_ok = bool(outcome.get("ok", false))
 	if outcome.get("ok", false):
-		if not _linking.is_empty(): _linking = {}
+		if not _linking.is_empty():
+			if _asked_link != "": _art.lay(str(_linking.from), int(_linking.outlet))
+			_end_link()
+		_asked_link = ""
 		return
+	_asked_link = ""
 	say(describe(outcome), true)
 
 ## The Workshop or the dive covers the screen: the pier stops animating behind it.
@@ -303,7 +334,7 @@ func _place_tiles() -> void:
 		var lift := GridArt.height_of(p) * 0.7 * k
 		tile.position = Vector2(_art.plot_left(int(p.c)), _art.plot_top(int(p.r)) - lift)
 		tile.size = Vector2(GridArt.PLOT * k, GridArt.PLOT * k + lift)
-		tile.accessibility_name = _plot_label(p)
+		tile.accessibility_name = _plot_label(p) + _link_label(p.key)
 		tile.set_pressed_no_signal(p.key == _selected)
 	# The shore: each piece's tap area, at least 48 px each way about its centre. The
 	# submerged submarine has no target until it has surfaced.
@@ -340,18 +371,23 @@ func _plot_label(p: Dictionary) -> String:
 
 # ---------------------------------------------------------------- bubbles
 
-## 💵 notes waiting and ⚠ plates dropped on each guest room, each its own 44 px target.
+## 💵 notes waiting and ⚠ plates dropped on each guest room, and + on a kitchen with no
+## pipe yet (#93), each its own 44 px target. None while choosing where a pipe goes.
 func _wanted_bubbles() -> Array:
 	var list := []
+	if not _linking.is_empty(): return list
 	# ⚓ on the surfaced, charged submarine: it opens Expedition (Dive or Quick trip).
 	if _workshop == "open" and _charge.ready and not _dive_pending:
 		list.append({"id": "sub/trip", "art": "bubbles/anchor", "name": "Expedition ready", "alert": false, "key": "sub", "index": 0, "of": 1})
 	for p in _grid.get("plots", []):
-		if p.state != "room" or not _rooms.has(p.key): continue
+		if p.state != "room": continue
+		if p.kind == "kitchen" and not p.outs.is_empty() and p.outs.all(func(out): return str(out.to) == ""):
+			list.append({"id": "%s/pipe" % p.key, "art": "bubbles/plus", "name": "No pipe yet: add one", "alert": false, "key": p.key, "index": 0, "of": 1})
+		if not _rooms.has(p.key): continue
 		var r: Dictionary = _rooms[p.key]
 		var here := []
 		if int(r.notes) > 0: here.append({"id": "%s/notes" % p.key, "art": "bubbles/cash", "name": "Collect notes", "alert": false})
-		if r.signal: here.append({"id": "%s/drops" % p.key, "art": "bubbles/warning", "name": "Plates dropped", "alert": true})
+		if not r.losing.is_empty(): here.append({"id": "%s/drops" % p.key, "art": "bubbles/warning", "name": "Plates dropped", "alert": true})
 		for i in here.size():
 			here[i].key = p.key; here[i].index = i; here[i].of = here.size()
 			list.append(here[i])
@@ -378,19 +414,26 @@ func _sync_bubbles(relayout := false) -> void:
 			bubble.pressed.connect(_bubble_tapped.bind(id))
 			_bubble_layer.add_child(bubble)
 			_bubbles[id] = bubble
+		if not fresh and not relayout:
+			# A room built above, or a second bubble beside it, moves this one.
+			bubble.set_meta("rest", _bubble_rest(b))
 		if fresh or relayout:
 			bubble.setup({"art": b.art, "alert": b.alert, "name": b.name}, _unit)
-			var rest: Vector2
-			if b.key in GridArt.SHORE:
-				# Over the submarine's periscope, clear of its tap target.
-				var hit := _shore_hit(b.key)
-				rest = Vector2(hit.get_center().x - 22.0 * _unit, minf(_art.shore_root(b.key).y - 1.66 * _art.k, hit.position.y) - 47.0 * _unit)
-			else:
-				var x: float = _art.centre(b.key).x - 22.0 * _unit + (b.index - (b.of - 1) / 2.0) * 40.0 * _unit
-				rest = Vector2(x, _art.roof(b.key) - 47.0 * _unit)
+			var rest := _bubble_rest(b)
 			bubble.set_meta("rest", rest); bubble.position = rest
 		if fresh and not relayout: bubble.appear()
 	_bubble_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _bubble_rest(b: Dictionary) -> Vector2:
+	if b.key in GridArt.SHORE:
+		# Over the submarine's periscope, clear of its tap target.
+		var hit := _shore_hit(b.key)
+		return Vector2(hit.get_center().x - 22.0 * _unit, minf(_art.shore_root(b.key).y - 1.66 * _art.k, hit.position.y) - 47.0 * _unit)
+	var x: float = _art.centre(b.key).x - 22.0 * _unit + (b.index - (b.of - 1) / 2.0) * 40.0 * _unit
+	# Under another room it sits lower, clear of that room's middle.
+	var at := GridRules.cell(b.key)
+	var under: bool = at.y > 0 and _plot(GridRules.key(at.x, at.y - 1)).get("state") == "room"
+	return Vector2(x, _art.roof(b.key) - (21.0 if under else 47.0) * _unit)
 
 func _bubble_tapped(id: String) -> void:
 	var key := id.get_slice("/", 0)
@@ -403,6 +446,8 @@ func _bubble_tapped(id: String) -> void:
 	elif what == "drops":
 		_select(key)
 		say("Full: plates lost", true, Vector2(_art.centre(key).x, _art.roof(key) - 4.0 * _unit))
+	elif what == "pipe":
+		start_link(key, 0)
 	elif what == "trip":
 		# ⚓ only opens Expedition (user, 2026-12-13): a one-tap trip would hide the dive.
 		_select(key)
@@ -511,7 +556,7 @@ func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventScreenTouch: return
 	if event.pressed: _down_at = event.position; return
 	if _down_at.distance_to(event.position) < 10.0 * _unit and (_selected != "" or not _linking.is_empty()):
-		if not _linking.is_empty(): _linking = {}
+		if not _linking.is_empty(): _end_link()
 		else: _deselect()
 		accept_event()
 	_down_at = Vector2.INF
@@ -525,7 +570,7 @@ func _deselect() -> void:
 ## there is nothing left to close (the grid is home).
 func back() -> bool:
 	if _menu_open: _close_menu(); return true
-	if not _linking.is_empty(): _linking = {}; return true
+	if not _linking.is_empty(): _end_link(); return true
 	if _selected != "": _deselect(); return true
 	return false
 
@@ -540,7 +585,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus != null and not focus in _tiles.values() and focus != self: return
 	var next := _next_key(_selected if _selected != "" else "2,3", step)
-	_select(next); _tiles[next].grab_focus()
+	if _linking.is_empty(): _select(next)
+	_tiles[next].grab_focus()
 	get_viewport().set_input_as_handled()
 
 ## Arrow keys: down from the shore row reaches the submarine (once surfaced) or the
@@ -558,24 +604,90 @@ func _next_key(from_key: String, step: Vector2i) -> String:
 
 # ---------------------------------------------------------------- pipes
 
+## Choose where an outlet's pipe goes: the rooms it can reach turn green with their price.
+func start_link(from: String, outlet: int) -> void:
+	if outlet < 0 or outlet >= _plot(from).get("outs", []).size(): return
+	_select(from)
+	_linking = {"from": from, "outlet": outlet}
+	_show_link()
+
+func _end_link() -> void:
+	if _linking.is_empty(): return
+	_refocus = int(_linking.outlet)
+	_linking = {}
+	_show_link()
+
+## After link mode, the outlet's row has the focus again (with no ring unless keys are in use).
+func _give_back_focus() -> void:
+	if _refocus < 0 or not _linking.is_empty(): return
+	for node in _sheet_body.find_children("*", "Button", true, false):
+		if node.get_meta("outlet", -1) == _refocus and not node.is_queued_for_deletion(): node.grab_focus(true)
+	_refocus = -1
+
+## Everything the map shows of the selection and link mode.
+func _show_link() -> void:
+	_art.selected = _selected
+	var tags := {}
+	var targets := []
+	if not _linking.is_empty():
+		for p in _grid.plots:
+			if p.state != "room": continue
+			var option := _link_option(p.key)
+			if option.ok: targets.append(p.key)
+			match str(option.get("reason", "")):
+				"": tags[p.key] = {"text": UiMotion.grouped(option.cost) if option.cost > 0 else "Free", "tone": "can", "cash": option.cost > 0}
+				"cash": tags[p.key] = {"text": UiMotion.grouped(option.cost), "tone": "short", "cash": true}
+				"no_free_inlet": tags[p.key] = {"text": "Full", "tone": "", "cash": false}
+				"current": tags[p.key] = {"text": "Now", "tone": "now", "cash": false}
+	_art.tags = tags
+	_art.targets = targets
+	_art.linking = _linking
+
 func _link_targets() -> Array:
 	if _linking.is_empty(): return []
-	var list := []
-	for p in _grid.plots:
-		if p.state == "room" and p.kind == "guest" and p.key != _linking.from and p.inbound.size() < int(p.shape.in): list.append(p.key)
-	return list
+	return _grid.plots.filter(func(p): return _link_option(p.key).ok).map(func(p): return p.key)
+
+## Whether the chosen outlet's pipe can go to `key`: {ok, cost} or {ok: false, reason}.
+func _link_option(key: String) -> Dictionary:
+	var p := _plot(key)
+	if key == _linking.from: return {"ok": false, "reason": "self_link"}
+	if p.get("state") != "room" or p.kind != "guest": return {"ok": false, "reason": "not_guest_room"}
+	if str(_plot(_linking.from).outs[int(_linking.outlet)].to) == key: return {"ok": false, "reason": "current"}
+	if p.inbound.size() >= int(p.shape["in"]): return {"ok": false, "reason": "no_free_inlet"}
+	var cost := _pipe_cost(_linking.from, key)
+	if _coins < cost: return {"ok": false, "reason": "cash", "cost": cost}
+	return {"ok": true, "cost": cost}
+
+## What a plot's button says of link mode.
+func _link_label(key: String) -> String:
+	if _linking.is_empty(): return ""
+	var option := _link_option(key)
+	if option.ok: return ", pipe here %s" % ("for %d" % option.cost if option.cost > 0 else "free")
+	match str(option.reason):
+		"cash": return ", %d, not enough cash" % option.cost
+		"no_free_inlet": return ", no free inlet"
+		"current": return ", piped here now"
+	return ""
+
+var _asked_link := ""
 
 func _link_to(key: String) -> void:
-	if not key in _link_targets():
-		say("Pipes run into a guest room with a free inlet", true, _art.centre(key) - Vector2(0, 2.0 * _art.k)); return
+	var option := _link_option(key)
+	if option.ok:
+		_asked_link = key
+		_send_link(key)
+		return
+	if option.reason == "current": _end_link(); return
+	var told := {"self_link": "Pick another room", "no_free_inlet": "No free inlet", "cash": "Not enough cash"}
+	var at := _art.shore_box(key).get_center() if key in GridArt.SHORE else _art.centre(key)
+	say(told.get(option.reason, "Pipes run into guest rooms"), option.reason != "self_link", at - Vector2(0, 2.0 * _art.k))
+
+func _send_link(to: String) -> void:
 	var from := GridRules.cell(_linking.from)
-	command_requested.emit({"type": "grid_link", "c": from.x, "r": from.y, "outlet": int(_linking.outlet), "to": key})
+	command_requested.emit({"type": "grid_link", "c": from.x, "r": from.y, "outlet": int(_linking.outlet), "to": to})
 
 func _pipe_cost(from: String, to: String) -> int:
-	if to in _plot(from).get("paid", []): return 0
-	var a := GridRules.cell(from)
-	var b := GridRules.cell(to)
-	return int(GridRules.definition().pipe_per_plot) * (absi(a.x - b.x) + absi(a.y - b.y))
+	return 0 if to in _plot(from).get("paid", []) else GridRules.pipe_cost(from, to)
 
 # ---------------------------------------------------------------- sheet
 
@@ -591,13 +703,21 @@ func _fill_sheet() -> void:
 	if _selected in GridArt.SHORE:
 		y = _fill_shore(_selected, width)
 	elif not _linking.is_empty():
-		var line := _label("Tap a lit guest room for this pipe. Pipes cost %d a plot, paid once." % int(GridRules.definition().pipe_per_plot), 15.0, 800, UiKit.WALNUT)
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line.position = Vector2.ZERO; line.size = Vector2(width, 0) * u; _sheet_body.add_child(line)
-		y = line.get_minimum_size().y / u + 10.0
-		var cancel := _button("Cancel", GameButton.Tone.SECONDARY, 120.0)
-		cancel.position = Vector2(0, y) * u; cancel.pressed.connect(func(): tapped.emit(); _linking = {})
+		var port := UiBox.new(UiKit.port(false), u)
+		port.position = Vector2(2.0, 11.0) * u; port.size = Vector2(14.0, 14.0) * u; _sheet_body.add_child(port)
+		_sheet_body.add_child(_dish_icon(Vector2(24.0, 3.0)))
+		var line := _label("No room can take this pipe" if _link_targets().is_empty() else "Tap a green room", 16.0, 900, Color("5a3418"))
+		line.position = Vector2(62.0, 0) * u; line.size = Vector2(width - 62.0, 36.0) * u; line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_sheet_body.add_child(line)
+		y = 46.0
+		var piped: bool = str(p.outs[int(_linking.outlet)].to) != ""
+		var cancel := _button("Cancel", GameButton.Tone.SECONDARY, width - (168.0 if piped else 0.0))
+		cancel.position = Vector2(0, y) * u; cancel.pressed.connect(func(): tapped.emit(); _end_link())
 		_sheet_body.add_child(cancel)
+		if piped:
+			var remove := _button("Remove pipe", GameButton.Tone.LINK, 160.0, "trash")
+			remove.position = Vector2(width - 160.0, y) * u; remove.pressed.connect(func(): tapped.emit(); _send_link(""))
+			_sheet_body.add_child(remove)
 		y += 52.0
 	else:
 		y = _fill_plot(p, width)
@@ -635,11 +755,7 @@ func _fill_plot(p: Dictionary, width: float) -> float:
 		_sheet_body.add_child(more)
 	var y := head_h
 	if room:
-		for row in _pipe_rows(p, width):
-			y += 10.0 if row == _pipe_rows_first else 8.0
-			row.position = Vector2(0, y) * u
-			_sheet_body.add_child(row)
-			y += 44.0
+		y = _fill_pipes(p, width, y + 10.0) - 6.0
 	var actions := _actions(p)
 	if not actions.is_empty():
 		y += 10.0
@@ -666,8 +782,6 @@ func _fill_plot(p: Dictionary, width: float) -> float:
 		_sheet_body.add_child(demolish)
 		y += 48.0
 	return y
-
-var _pipe_rows_first: Control
 
 ## A shore sheet (#97): its title, its picture, a line of what it does and its actions.
 ##   Workshop, locked: Unlock · $price (lights it and raises the submarine).
@@ -831,56 +945,89 @@ func _chips(p: Dictionary) -> Array:
 				"guest":
 					if not r.is_empty():
 						_rate_chip = add.call({"icon": "currency/cash", "text": "%d/min" % int(r.per_minute)})
-						if r.signal: add.call({"glyph": "warning", "text": "Plates dropped", "tone": "short"})
-					add.call({"port": "in", "text": "%d / %d in" % [p.inbound.size(), int(p.shape.in)]})
+						add.call({"glyph": "stool", "text": str(int(r.seats))})
+						if not r.losing.is_empty(): add.call({"glyph": "warning", "text": "Dropping plates", "tone": "short"})
 				"kitchen":
-					add.call({"port": "out", "text": "%d out" % int(p.shape.out)})
+					_rate_chip = add.call({"glyph": "dish", "text": "%d/min" % int(p.get("sent_per_minute", 0))})
 	return chips
 
-## One row per pipe: inlets in use, then every outlet (an empty one offers + Pipe).
-func _pipe_rows(p: Dictionary, width: float) -> Array:
-	var rows := []
-	if p.kind == "guest":
-		for i in p.inbound.size():
-			rows.append(_pipe_row("in", "In %d" % (i + 1), p.key, str(p.inbound[i][0]), width, null))
-	for i in p.get("outs", []).size():
-		var to := str(p.outs[i].to)
-		var action: GameButton
-		if to == "":
-			action = _button("Pipe", GameButton.Tone.LINK, 92.0, "upgrade")
-			action.accessibility_name = "Add a pipe from outlet %d" % (i + 1)
-			action.pressed.connect(func(): tapped.emit(); _linking = {"from": p.key, "outlet": i})
-		else:
-			action = _button("", GameButton.Tone.LINK, 44.0, "trash")
-			action.accessibility_name = "Remove the pipe from outlet %d" % (i + 1)
-			action.pressed.connect(func(): _command({"type": "grid_link", "outlet": i, "to": ""}, p))
-		rows.append(_pipe_row("out", "Out %d" % (i + 1), p.key, to, width, action))
-	_pipe_rows_first = rows[0] if not rows.is_empty() else null
-	return rows
-
-func _pipe_row(port: String, caption: String, me: String, to: String, width: float, action: GameButton) -> Control:
+## A room's pipes from kit `y` down: its inlets in use, two to a row (or the market's
+## nigiri when none is), then every outlet. A pipe carries many dishes, so each row shows
+## the one covered dish, never which. Returns the y after the last row and its 6 px gap.
+func _fill_pipes(p: Dictionary, width: float, y: float) -> float:
 	var u := _unit
-	var empty := to == ""
-	var row := PipeRow.new(empty, u)
-	row.size = Vector2(width, 44.0) * u
-	var port_box := UiBox.new(UiKit.port(port == "in"), u)
-	port_box.position = Vector2(10.0, 15.0) * u; port_box.size = Vector2(14.0, 14.0) * u
-	row.add_child(port_box)
-	var label := _label(caption, 16.0, 900, UiKit.WALNUT)
-	label.position = Vector2(32.0, 0) * u; label.size = Vector2(120.0, 44.0) * u; label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(label)
-	var right := width - 10.0
-	if action:
-		var w := float(action.get_meta("kit_width"))
-		action.size = Vector2(w, 44.0) * u; action.fit(u)
-		action.position = Vector2(width - w, 0) * u
+	var half := (width - 6.0) * 0.5
+	if p.kind == "guest":
+		var losing: Array = _rooms.get(p.key, {}).get("losing", [])
+		if p.inbound.is_empty():
+			var row := _pipe_row("", width, 44.0)
+			row.add_child(_dish_icon(Vector2(10.0, 7.0)))
+			_row_text(row, "Market nigiri", 48.0)
+			row.position = Vector2(0, y) * u
+			y += 50.0
+		for i in p.inbound.size():
+			var from := str(p.inbound[i][0])
+			var lost := losing.has(int(p.inbound[i][2]))
+			var row := _pipe_row("in", half, 44.0, false, lost)
+			row.accessibility_name = "Inlet %d, from %s%s" % [int(p.inbound[i][2]) + 1, _plot_label(_plot(from)), ", dropping plates" if lost else ""]
+			row.add_child(_dish_icon(Vector2(32.0, 7.0)))
+			if lost: row.add_child(_glyph("warning", Rect2(68.0, 13.0, 18.0, 18.0), Color("b84432")))
+			var map := Locator.new(); map.setup(p.key, from, u)
+			map.position = Vector2(half - 48.0, 7.0) * u; row.add_child(map)
+			row.position = Vector2((half + 6.0) * (i % 2), y) * u
+			if i % 2 == 1 or i == p.inbound.size() - 1: y += 50.0
+	for i in p.outs.size():
+		var to := str(p.outs[i].to)
+		var row := _pipe_row("out", width, 46.0, to == "")
+		_row_text(row, "Out %d" % (i + 1), 32.0)
+		row.add_child(_dish_icon(Vector2(84.0, 8.0)))
+		var action := _button("+ Pipe" if to == "" else "Change", GameButton.Tone.LINK, 92.0)
+		action.caption_px = 16.0
+		action.size = Vector2(92.0, 46.0) * u; action.fit(u)
+		action.position = Vector2(width - 92.0, 0) * u
+		action.accessibility_name = "Add a pipe from outlet %d" % (i + 1) if to == "" else "Change where outlet %d goes, now %s" % [i + 1, _plot_label(_plot(to))]
+		action.set_meta("outlet", i)
+		action.pressed.connect(func(): tapped.emit(); start_link(p.key, i))
 		row.add_child(action)
-		right = width - w - 4.0
-	if not empty:
-		var map := Locator.new(); map.unit = u; map.me = me; map.to = to
-		map.size = Vector2(38.0, 30.0) * u; map.position = Vector2(right - 38.0, 7.0) * u
-		row.add_child(map)
+		if to != "":
+			var map := Locator.new(); map.setup(p.key, to, u)
+			map.position = Vector2(width - 92.0 - 42.0, 8.0) * u; row.add_child(map)
+		row.position = Vector2(0, y) * u
+		y += 52.0
+	return y
+
+func _pipe_row(port: String, width: float, height: float, empty := false, lost := false) -> Control:
+	var u := _unit
+	var row := PipeRow.new(empty, u)
+	row.lost = lost
+	row.size = Vector2(width, height) * u
+	if port != "":
+		var box := UiBox.new(UiKit.port(port == "in"), u)
+		box.position = Vector2(10.0, height * 0.5 - 7.0) * u; box.size = Vector2(14.0, 14.0) * u
+		row.add_child(box)
+	_sheet_body.add_child(row)
 	return row
+
+func _row_text(row: Control, text: String, x: float) -> void:
+	var label := _label(text, 16.0, 900, UiKit.WALNUT)
+	label.position = Vector2(x * _unit, 0); label.size = Vector2(row.size.x - x * _unit, row.size.y); label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+
+## The covered dish, 30 kit px, at kit `at`.
+func _dish_icon(at: Vector2) -> TextureRect:
+	return _picture(UiKit.art("bubbles/covered-dish"), Rect2(at, Vector2(30.0, 30.0)))
+
+func _glyph(name: String, box: Rect2, color: Color) -> TextureRect:
+	var image := _picture(UiKit.glyph(name), box)
+	image.modulate = color
+	return image
+
+func _picture(art: Texture2D, box: Rect2) -> TextureRect:
+	var image := TextureRect.new(); image.texture = art; image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.position = box.position * _unit; image.size = box.size * _unit
+	return image
 
 ## The plot's buttons (kit widths in meta "kit_width"; "grow" takes the spare width).
 func _actions(p: Dictionary) -> Array:
@@ -1010,6 +1157,8 @@ func _open_sheet(content_h: float) -> void:
 	_sheet.size = Vector2(size.x, height * u)
 	var rest := Vector2(0, size.y - _sheet.size.y)
 	if _sheet_open and _sheet.visible:
+		# Refilled while still rising (a tag leads straight to link mode): the new height wins.
+		UiMotion.settle(_sheet)
 		_sheet.position = rest
 		return
 	_sheet_open = true
@@ -1084,6 +1233,19 @@ func _build_menu() -> void:
 	_variety_note.position = Vector2(16.0, 70.0) * u; _variety_note.size = Vector2(inner - 4.0, 0) * u
 	catalog.add_child(_variety_note)
 	var catalog_h := 70.0 + _variety_note.get_minimum_size().y / u + 14.0
+	# Mastery: a bar with no numbers (#93).
+	catalog.add_child(_glyph("knife", Rect2(16.0, catalog_h + 2.0, 24.0, 24.0), UiKit.WALNUT))
+	var mastery := _label("Mastery", 16.0, 900, UiKit.INK); mastery.position = Vector2(48.0, catalog_h + 2.0) * u; mastery.size = Vector2(120.0, 24.0) * u
+	mastery.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	catalog.add_child(mastery)
+	_mastery_bar = UiBar.new(); _mastery_bar.setup({"kind": "mas", "value": _mastery_part, "w": inner - 8.0}, u)
+	_mastery_bar.position = Vector2(16.0, catalog_h + 34.0) * u; _mastery_bar.accessibility_name = "Mastery"
+	catalog.add_child(_mastery_bar)
+	var mastery_note := _label("Every dish a kitchen sends down a pipe raises it.", 13.0, 700, Color("7a5232"))
+	mastery_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mastery_note.position = Vector2(16.0, catalog_h + 54.0) * u; mastery_note.size = Vector2(inner - 4.0, 0) * u
+	catalog.add_child(mastery_note)
+	catalog_h += 54.0 + mastery_note.get_minimum_size().y / u + 14.0
 	catalog.size = Vector2(width - 20.0, catalog_h) * u
 	_menu.size = Vector2(width, 62.0 + catalog_h + 12.0) * u
 	_menu.position = Vector2(size.x - 10.0 * u - _menu.size.x, _menu_button.position.y + 52.0 * u)
@@ -1172,9 +1334,10 @@ class ShoreThumb extends Control:
 		var src := Rect2(-drawn.position * unit * scale, size * scale)
 		draw_texture_rect_region(texture, Rect2(Vector2.ZERO, size), src)
 
-## A pipe row's cream band (dashed when the outlet is free).
+## A pipe row's cream band: dashed when the outlet is free, pink while its inlet loses plates.
 class PipeRow extends Control:
 	var empty := false
+	var lost := false
 	var unit := 1.0
 	func _init(is_empty: bool, scale_unit: float) -> void:
 		empty = is_empty; unit = scale_unit; mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1182,7 +1345,7 @@ class PipeRow extends Control:
 		var style := StyleBoxFlat.new()
 		style.set_corner_radius_all(int(12.0 * unit)); style.anti_aliasing = true
 		if not empty:
-			style.bg_color = Color("f6e4c2"); draw_style_box(style, Rect2(Vector2.ZERO, size)); return
+			style.bg_color = Color("fbd9cf") if lost else Color("f6e4c2"); draw_style_box(style, Rect2(Vector2.ZERO, size)); return
 		# A dashed 2 px outline (the preview's .pipe-row.empty).
 		var r := 12.0 * unit
 		var inset := Rect2(Vector2.ONE * unit, size - Vector2.ONE * 2.0 * unit)
@@ -1205,20 +1368,6 @@ class PipeRow extends Control:
 				if drawing: draw_line(a.lerp(b, at / leg), a.lerp(b, (at + run) / leg), Color("e1bc85"), 2.0 * unit, true)
 				at += run; carry += run
 				if carry >= (dash if drawing else gap) - 0.001: carry = 0.0; drawing = not drawing
-
-## The 5 x 4 pier map in a pipe row: this room dark, the other end red.
-class Locator extends Control:
-	var unit := 1.0
-	var me := ""
-	var to := ""
-	func _init() -> void: mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		for r in 4:
-			for c in 5:
-				var key := "%d,%d" % [c, r]
-				var color := Color("633b21") if key == me else (Color("ff624b") if key == to else Color("e1cba3"))
-				var box := StyleBoxFlat.new(); box.bg_color = color; box.set_corner_radius_all(int(maxf(1.0, 1.5 * unit))); box.anti_aliasing = true
-				draw_style_box(box, Rect2(Vector2(c * 8.0, r * 8.0) * unit, Vector2(6.0, 6.0) * unit))
 
 ## A plot's animated in/out thumbnail (the preview's .flow): the lot clipped to a rounded
 ## square, blue inlets on top with plates dropping in, green outlets below sending plates out.

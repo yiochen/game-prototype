@@ -12,7 +12,7 @@ extends RefCounted
 ##   {"state": "trash", "pieces": [{"id", "price"}], "becomes": ""}
 ##   {"state": "empty"}
 ##   {"state": "room", "kind": "guest" | "kitchen", "name", "spent",
-##    "outs": [{"to": "" | plot key}], "paid": [plot keys]}
+##    "outs": [{"to": "" | plot key, "inlet": -1 | the inlet of that room it runs to}], "paid": [plot keys]}
 ## The dock is not a plot (#97): the Workshop stands on the shore under the rightmost column
 ## with the submarine beside it. `workshop` is "locked" until the one unlock, then "open";
 ## the submarine surfaces with it.
@@ -76,8 +76,10 @@ static func _room(grid: Dictionary, kind: String, c: int, r: int, spent: int) ->
 	var room := {"state": "room", "kind": kind, "spent": spent, "outs": [], "paid": []}
 	grid.names[kind] = int(grid.names[kind]) + 1
 	room.name = "%s %d" % [definition().build[kind].name, int(grid.names[kind])]
-	for i in shape(c, r).out: room.outs.append({"to": ""})
+	for i in shape(c, r).out: room.outs.append(_no_pipe())
 	return room
+
+static func _no_pipe() -> Dictionary: return {"to": "", "inlet": -1}
 
 static func plot(grid: Dictionary, c: int, r: int) -> Dictionary:
 	return grid.plots.get(key(c, r), {})
@@ -190,20 +192,21 @@ static func demolish(state: Dictionary, c: int, r: int) -> Dictionary:
 	var coins := refund(p)
 	for other in grid.plots.values():
 		for out in other.get("outs", []):
-			if out.to == k: out.to = ""
+			if out.to == k: out.merge(_no_pipe(), true)
 	state.coins = int(state.coins) + coins
 	grid.plots[k] = {"state": "empty"}
 	return {"ok": true, "changed": true, "refund": coins}
 
 # ---------------------------------------------------------------- pipes
 
-## [from key, outlet index] of every pipe into `to`.
+## [from key, outlet index, inlet index] of every pipe into `to`, by inlet.
 static func inbound(grid: Dictionary, to: String) -> Array:
 	var result := []
 	for from in grid.plots:
 		var outs: Array = grid.plots[from].get("outs", [])
 		for i in outs.size():
-			if outs[i].to == to: result.append([from, i])
+			if outs[i].to == to: result.append([from, i, int(outs[i].inlet)])
+	result.sort_custom(func(a, b): return a[2] < b[2])
 	return result
 
 static func free_inlets(grid: Dictionary, to: String) -> int:
@@ -239,7 +242,14 @@ static func link(state: Dictionary, c: int, r: int, outlet: int, to: String) -> 
 	if int(can.cost) > 0:
 		p.paid.append(to)
 		p.spent = int(p.spent) + int(can.cost)
-	p.outs[outlet].to = to
+	if changed:
+		# A new pipe takes the room's lowest free inlet and keeps it.
+		var used := inbound(state.grid, to).map(func(pipe): return pipe[2]) if to != "" else []
+		var inlet := -1
+		if to != "":
+			inlet = 0
+			while used.has(inlet): inlet += 1
+		p.outs[outlet].merge({"to": to, "inlet": inlet}, true)
 	return {"ok": true, "changed": changed, "cost": can.cost}
 
 # ---------------------------------------------------------------- the shore Workshop
@@ -327,14 +337,20 @@ static func valid(state: Dictionary) -> bool:
 				if not p.get("outs") is Array or not p.get("paid") is Array: return false
 				if p.outs.size() != shape(c.x, c.y).out: return false
 				for out in p.outs:
-					if not out is Dictionary or not out.get("to") is String: return false
+					if not out is Dictionary or not out.get("to") is String or not (out.get("inlet") is int or out.get("inlet") is float): return false
 			_: return false
-	# Pipes run from a room's outlet into a guest room, never more than its inlets.
+	# Pipes run from a room's outlet into a guest room, one to an inlet.
+	var used := {}
 	for k in grid.plots:
 		for out in grid.plots[k].get("outs", []):
-			if out.to == "": continue
+			if out.to == "":
+				if int(out.inlet) != -1: return false
+				continue
 			if out.to == k or not is_room(grid, out.to, "guest"): return false
-		if is_room(grid, k, "guest") and free_inlets(grid, k) < 0: return false
+			var end := "%s:%d" % [out.to, int(out.inlet)]
+			var at := cell(out.to)
+			if used.has(end) or int(out.inlet) < 0 or int(out.inlet) >= shape(at.x, at.y).in: return false
+			used[end] = true
 	return true
 
 ## JSON reads whole numbers back as floats.
@@ -344,6 +360,7 @@ static func normalize(state: Dictionary) -> void:
 	for kind in grid.names: grid.names[kind] = int(grid.names[kind])
 	for p in grid.plots.values():
 		if p.has("spent"): p.spent = int(p.spent)
+		for out in p.get("outs", []): out.inlet = int(out.inlet)
 		for piece in p.get("pieces", []): piece.price = int(piece.price)
 
 static func _whole(value: Variant) -> bool:

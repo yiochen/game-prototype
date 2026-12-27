@@ -79,6 +79,7 @@ func run() -> void:
 	session._state.coins = 5000
 	session._state.grid.plots[plot] = {"state": "empty"}
 	check(session.command({"type": "grid_build", "c": at.x, "r": at.y, "kind": "kitchen"}).ok, "a kitchen: W2in,N4in,S2out")
+	check(session.command({"type": "grid_link", "c": at.x, "r": at.y, "outlet": 0, "to": "2,3"}).ok, "piped into the guest room")
 	session._state.coins = 450
 	app.session = session
 	app._refresh(); app._layout()
@@ -124,7 +125,7 @@ func run() -> void:
 	await pick(1, "rice")
 	for i in 600: app.session.advance(0.05)
 	await live(3)
-	check(int(state().served) > 0 and int(state().ruined) == 0 and int(state().earned) == int(state().served) * 12, "two inlets and one Join serve nigiri (%d)" % int(state().served))
+	check(int(state().served) > 0 and int(state().ruined) == 0 and int(app.session.snapshot().pipes.mastery) == int(state().served), "two inlets and one Join send nigiri (%d)" % int(state().served))
 
 	# The cover waits up in its ring and comes down over the work.
 	var highest := 0.0

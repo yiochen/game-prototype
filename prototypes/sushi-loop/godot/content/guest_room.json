@@ -84,12 +84,21 @@
       "recipe_id": "market_nigiri",
       "per_minute": 12
     },
-    "piped": {
-      "recipe_id": "salmon_nigiri",
-      "per_minute": 60
+    "layouts": {
+      "1/1": "W2in,W4out",
+      "1/2": "W2in,W4out,E4out",
+      "2/1": "W2in,W3out,W4in",
+      "2/2": "W2in,W3out,W4in,E3out",
+      "3/1": "W2in,W3out,W4in,E2in",
+      "3/2": "W2in,W3out,W4in,E2in,E3out",
+      "3/3": "W2in,W3out,N3in,E2in,W4out,E4out",
+      "4/1": "W2in,W3out,W4in,E2in,E4in",
+      "4/2": "W2in,W3out,W4in,E2in,E4in,E3out"
     },
+    "piped_menu_seconds": 60,
     "drop_signal_seconds": 10,
     "tip_piles_max": 6,
+    "_layouts": "Hatches by plot shape, inlets/outlets (content/grid.json); the starting plot uses `hatches`. A pipe takes the lowest free inlet, in this order. piped_menu_seconds: how long after its last plate a piped inlet still counts as the room's menu.",
     "_hatches": "Each chute cuts the walkway round the loop; the start room keeps its three on one wall so every stool stays reachable from the door."
   }
 }

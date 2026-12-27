@@ -87,9 +87,9 @@ func joins_serve_nigiri() -> void:
 func bad_mixes_are_ruined() -> void:
 	for pair in [["salmon", "tuna"], ["egg", "salmon"], ["egg", "tuna"]]:
 		var s := line(pair[0], pair[1])
-		var served := of_kind(ticks(s, 40), "served")
+		var served := of_kind(ticks(s, 40), "cleared")
 		check(int(s.ruined) > 0 and not served.is_empty(), "%s come out ruined" % [pair])
-		check(served.all(func(e): return e.value == 0 and Kitchen.ruined(e.on)), "and earn nothing")
+		check(served.all(func(e): return e.value == 0 and Kitchen.ruined(e.on)) and int(s.served) == 0, "and never enter a pipe (#93)")
 	check(not Kitchen.ruined(["rice"]), "one ingredient is never ruined")
 	check(Kitchen.ruined(Kitchen.plate_on(["rice", "salmon"], ["egg"])), "a third ingredient ruins a nigiri")
 	check(Kitchen.ruined(Kitchen.plate_on(["rice", "salmon", "egg"], ["rice"])), "nothing un-ruins a plate")
@@ -199,6 +199,9 @@ func session_machines() -> void:
 	session._state.grid.plots[plot] = {"state": "empty"}
 	check(session.command({"type": "grid_build", "c": at.x, "r": at.y, "kind": "kitchen"}).ok, "build a kitchen")
 	session._state.coins = 1000
+	check(session.command({"type": "grid_link", "c": at.x, "r": at.y, "outlet": 0, "to": "2,3"}).ok, "pipe it to the guest room")
+	session._state.coins = 1000
+	session._state.entrance_open = false
 	var send := func(request: Dictionary): return session.command(request.merged({"kitchen": plot}))
 	# W2in,N4in,S2out: salmon and rice into one Join, nigiri out of the south door.
 	var placed: Dictionary = send.call({"type": "kitchen_machine_place", "machine": "join", "tile": K(3, 3)})
@@ -212,7 +215,7 @@ func session_machines() -> void:
 	send.call({"type": "kitchen_set_inlet", "id": 1, "item": "rice"})
 	for i in 600: session.advance(0.05)
 	var kitchen: Dictionary = session.snapshot().kitchens[plot]
-	check(int(kitchen.served) > 0 and int(kitchen.earned) == int(kitchen.served) * 12, "one Join, two inlets: %d nigiri" % int(kitchen.served))
+	check(int(kitchen.served) > 0 and int(session._state.pipes.mastery) == int(kitchen.served), "one Join, two inlets: %d nigiri" % int(kitchen.served))
 	# Save in the middle of the work.
 	while session._state.kitchens[plot].machines[K(3, 3)].work == null: session.advance(0.05)
 	var loaded := Session.new_session(9, {})

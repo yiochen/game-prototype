@@ -4,6 +4,7 @@ const FloorPresentation = preload("res://scripts/floor_presentation.gd")
 const BuildPalette = preload("res://scripts/features/build_palette.gd")
 ## Room grid (#86): a plain stand-in screen until the real home screen (#88).
 const GridScreen = preload("res://scripts/grid/grid_screen.gd")
+const UiOutletTag = preload("res://scripts/ui/ui_outlet_tag.gd")
 const KitchenScreenScript = preload("res://scripts/kitchen/kitchen_screen.gd")
 const Kitchen = preload("res://scripts/features/kitchen.gd")
 const UiPlayground = preload("res://scripts/ui/ui_playground.gd")
@@ -15,6 +16,8 @@ var belt_head: Variant = null
 var grid_screen: GridScreen
 ## ‹ Pier: in a guest room, back to the grid (#88).
 var pier_button: UiHud
+## The open room's outlet tags, in outlet order (#93).
+var outlet_tags: Array = []
 ## The room's HUD in the shared kit (#88): the cash pill and Build/Hide.
 var cash_pill: UiHud
 var edit_pill: UiHud
@@ -226,13 +229,14 @@ func _make_grid_screen() -> void:
 	kitchen_ui.dispatch = _kitchen_command
 	kitchen_ui.tapped.connect(func(): audio.play_cue("click"))
 	kitchen_ui.leave_requested.connect(_leave_kitchen)
+	kitchen_ui.pipe_requested.connect(func(outlet: int): _leave_kitchen(outlet))
 	add_child(kitchen_ui)
 	move_child(kitchen_ui, grid_screen.get_index() + 1)
 	grid_screen.dock_requested.connect(_open_landmark)
 	_open_grid.call_deferred()
 	pier_button = UiHud.new()
 	pier_button.accessibility_name = "Back to the pier"
-	pier_button.pressed.connect(_leave_room)
+	pier_button.pressed.connect(func(): _leave_room())
 	pier_button.hide()
 	add_child(pier_button)
 	cash_pill = UiHud.new(); cash_pill.accessibility_name = "Cash"; cash_pill.hide(); add_child(cash_pill)
@@ -270,13 +274,14 @@ func _enter_kitchen(key: String) -> void:
 		kitchen_ui.open(key, session.snapshot())
 		_refresh(), func(): return kitchen_ui.area.get_center())
 
-## ‹ Pier or Back in a kitchen: back to the grid with the kitchen selected.
-func _leave_kitchen() -> void:
+## ‹ Pier or Back in a kitchen: back to the grid with the kitchen selected. From an
+## outlet's tag (#93), choosing where that outlet's pipe goes.
+func _leave_kitchen(outlet := -1) -> void:
 	if save_blocked or backgrounded or transition.busy or not kitchen_ui.visible: return
 	var key := kitchen_ui.key
 	transition.play(kitchen_ui.pier.get_global_rect().get_center(), func():
 		kitchen_ui.hide()
-		_open_grid(key), func(): return grid_screen.plot_point(key))
+		_open_grid(key, outlet), func(): return grid_screen.plot_point(key))
 
 ## A kitchen screen command: run, refresh the screen, save.
 func _kitchen_command(request: Dictionary) -> Dictionary:
@@ -285,22 +290,25 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 	_refresh()
 	return result
 
-## ‹ Pier or system Back in a room: back to the grid with that room still selected.
-func _leave_room() -> void:
+## ‹ Pier or system Back in a room: back to the grid with that room still selected, or
+## from an outlet's tag choosing where its pipe goes.
+func _leave_room(outlet := -1) -> void:
 	if save_blocked or backgrounded or transition.busy or grid_screen.visible: return
 	audio.play_cue("click")
 	var key := session.open_room()
 	transition.play(pier_button.get_global_rect().get_center(), func():
-		_open_grid(key), func(): return grid_screen.plot_point(key))
+		_open_grid(key, outlet), func(): return grid_screen.plot_point(key))
 
 func _toggle_grid() -> void:
 	if grid_screen.visible: grid_screen.close_requested.emit()
 	else: _open_grid()
 
-func _open_grid(select := "") -> void:
+func _open_grid(select := "", outlet := -1) -> void:
 	if save_blocked or backgrounded: return
 	grid_screen.reduced_motion = world.reduced_motion
+	session.pipe_events.clear()
 	grid_screen.open(session.snapshot(), select)
+	if outlet >= 0: grid_screen.start_link(select, outlet)
 	world.visible = false
 	_refresh()
 
@@ -351,7 +359,6 @@ func _make_cheat_menu() -> void:
 		var room: Dictionary = world.state.get("room", {})
 		return [
 			{"section": "Room", "info": "Drops %d · notes %d of %d piles" % [int(room.get("drops", 0)), int(room.get("piles", 0)), int(room.get("piles_max", 6))]},
-			{"section": "Room", "label": "DEV · Pipe plates in: %s" % ("on" if room.get("piped", false) else "off"), "keep_open": true, "action": func(): _grid_command({"type": "room_cheat_pipe"})},
 			{"section": "Room", "label": "DEV · Fill notes", "action": func(): _grid_command({"type": "room_cheat_fill_notes"})},
 			{"section": "Room", "label": "DEV · Fill room", "action": func(): _grid_command({"type": "room_cheat_fill"})},
 		])
@@ -599,6 +606,9 @@ func _process(delta: float) -> void:
 		_hidden_refresh_elapsed = 0.0
 		_refresh()
 	_frame_events = false
+	if hidden and not _restaurant_covered():
+		grid_screen.ride(session.pipe_traffic(), session.pipe_events)
+	session.pipe_events.clear()
 
 ## `max_steps` > 0 caps the service steps this call runs (a frame's budget, #87).
 func advance_time(elapsed: float, refresh_view := true, max_steps := 0) -> Array:
@@ -663,8 +673,36 @@ func _refresh() -> void:
 	var selected := _selected_object(world.state)
 	editor_ui.set_selection(world.cell_base(float(selected.get("x", 0)), float(selected.get("y", 0))), not selected.is_empty() and not gesture_lifted)
 	if not on_room: editor_ui.hide()
+	_refresh_outlet_tags(on_room and not editing and session.has_rooms() and not (kitchen_ui != null and kitchen_ui.visible))
 	_refresh_floor_ui()
 	world.queue_redraw()
+
+## A tag beside each of the open room's outlets (#93), on the hatch as the camera moves;
+## out of the way while building.
+func _refresh_outlet_tags(shown: bool) -> void:
+	var outlets: Array = []
+	var outs: Array = []
+	if shown:
+		outlets = world.belt_line().get("connectors", []).filter(func(c): return c.kind == "out")
+		for p in world.state.grid.plots:
+			if p.key == session.open_room(): outs = p.get("outs", [])
+	while outlet_tags.size() < outlets.size():
+		var tag := UiOutletTag.new()
+		var index := outlet_tags.size()
+		tag.pressed.connect(func(): _leave_room(index))
+		add_child(tag); move_child(tag, pier_button.get_index())
+		outlet_tags.append(tag)
+	for i in outlet_tags.size():
+		var tag: UiOutletTag = outlet_tags[i]
+		tag.visible = i < outlets.size() and i < outs.size()
+		if not tag.visible: continue
+		var c: Dictionary = outlets[i]
+		var inward := {"W": Vector2(0.5, 0), "E": Vector2(-0.5, 0), "N": Vector2(0, 0.75), "S": Vector2(0, -0.45)}
+		var at: Vector2 = world.belt_hatch_base(c) + (inward[c.wall] - Vector2(0, 0.25)) * world.cell + world.position + world_clip.position
+		var state := [session.open_room(), str(outs[i].to), at, _hud_unit]
+		if tag.get_meta("state", []) == state: continue
+		tag.set_meta("state", state)
+		tag.place(i, session.open_room(), str(outs[i].to), at, c.wall, world.hud_area(), _hud_unit)
 
 ## The one path for a player's command: refuse while an accepted change is
 ## waiting to be saved, run the command (all or nothing), then make an
@@ -1508,7 +1546,7 @@ func belt_tap(p: Vector2) -> void:
 		return
 	if hatch >= 0:
 		if Kitchen.connector(line, hatch).kind == "in": _select_belt(null if belt_head is int and int(belt_head) == hatch else hatch)
-		else: editor_ui.say("Plates here go back to the kitchen", false)
+		else: editor_ui.say("Tap Done to pipe this outlet", false)
 		return
 	var piece: String = world.belt_at(p)
 	if piece != "":

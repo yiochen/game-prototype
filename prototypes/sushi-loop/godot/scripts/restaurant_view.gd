@@ -65,6 +65,7 @@ var tip_effects: Array = []
 const DISH_FLIGHT_SECONDS := 0.34
 var dish_flights: Array = []
 var meal_attachments: Dictionary = {}
+const PlateArt = preload("res://scripts/kitchen/plate_art.gd")
 const RecipeArt = preload("res://scripts/recipe_art.gd")
 var reduced_motion := false
 var editor_preview: Dictionary = {}
@@ -1137,6 +1138,23 @@ func customer_feedback(customer: Dictionary) -> Dictionary:
 		return {"object": "tea-ask", "clip": "static", "seconds": 0.0, "timer": clampf(float(customer.get("tea_progress", 1)), 0, 1)}
 	return {}
 
+## The preference bubble asking for a kitchen's plate (#93): the authored bubble with its
+## nigiri painted out and the plate in its place. It grows from and shrinks into its tail.
+func _plate_bubble(customer: Dictionary, feedback: Dictionary, base: Vector2, pitch: float) -> void:
+	var grow := 1.0
+	if not reduced_motion and str(feedback.clip).ends_with("appear"): grow = smoothstep(0.0, 0.25, float(feedback.seconds))
+	elif str(feedback.clip).ends_with("fade"): grow = 0.0 if reduced_motion else 1.0 - smoothstep(0.0, 0.3, float(feedback.seconds))
+	if grow <= 0.01: return
+	var side := pitch * grow
+	sprite("bubble-preference", base, "idle", "S", 0.0, side)
+	var px: float = side / art.cell_size
+	var face := base - Vector2(0, 56.0) * px
+	if not _record_only:
+		var patch := PackedVector2Array()
+		for i in 32: patch.append(face + Vector2(cos(i * TAU / 32.0) * 24.0, sin(i * TAU / 32.0) * 16.0 - 1.0) * px)
+		draw_colored_polygon(patch, Color("fbf4e2"))
+	_draw_recipe_centered(str(customer.preferred_recipe_id), face + Vector2(0, 3.0) * px, side * 0.62)
+
 func _feedback_at(customer: Dictionary, base: Vector2, pitch: float) -> void:
 	var feedback := customer_feedback(customer)
 	if feedback.is_empty():
@@ -1145,7 +1163,8 @@ func _feedback_at(customer: Dictionary, base: Vector2, pitch: float) -> void:
 	if feedback.object == "tea-ask":
 		TipArt.draw_tea_ask(self, bubble_base, pitch, float(feedback.timer), str(customer.get("id", "")))
 		return
-	sprite(feedback.object, bubble_base, feedback.clip, "S", 0.0 if reduced_motion else float(feedback.seconds), pitch)
+	if feedback.object == "bubble-preference" and _is_plate(str(customer.get("preferred_recipe_id", ""))): _plate_bubble(customer, feedback, bubble_base, pitch)
+	else: sprite(feedback.object, bubble_base, feedback.clip, "S", 0.0 if reduced_motion else float(feedback.seconds), pitch)
 	if float(feedback.timer) >= 0.0:
 		var center: Vector2 = bubble_base + Vector2(37, -84) * pitch / art.cell_size
 		var radius := pitch * 0.115
@@ -1156,8 +1175,22 @@ func _feedback_at(customer: Dictionary, base: Vector2, pitch: float) -> void:
 		if progress > 0.001:
 			draw_arc(center, radius, -PI * 0.5, -PI * 0.5 + TAU * progress, 36, Color("3c8d7b") if progress > 0.25 else Color("bf8147"), stroke, true)
 
+## A dish's art: the content's recipe, or a white plate's sizes for a kitchen's plate (#93).
+func _recipe(identity: String) -> Dictionary:
+	return state.get("recipes", {}).get(identity, {"tier": "White", "food_cell": 2})
+
+func _is_plate(identity: String) -> bool:
+	return not state.get("recipes", {}).has(identity) and Kitchen.is_dish(identity)
+
 func _draw_recipe(identity: String, bounds: Rect2, tint := Color.WHITE) -> void:
 	if _collect_ground_shadows: return
+	if _is_plate(identity):
+		# The kitchen draws its plates at one cell; a belt dish here is 0.76 of one.
+		var pitch := bounds.size.x / 0.76
+		var at := bounds.position + RecipeArt.plate_center(_recipe(identity)) * bounds.size.x
+		for layer in PlateArt.layers(art, Kitchen.plate_of(identity)):
+			sprite(str(layer[0]), at - Vector2(0, float(layer[1]) * pitch), "static", "S", 0.0, pitch, tint)
+		return
 	var recipe: Dictionary = state.get("recipes", {}).get(identity, {"tier":"White", "food_cell":3 if identity == "cucumber_maki" else 2})
 	if painting_floor(): tint.a *= .28
 	if _capture_hits and _keeps_hits():
@@ -1199,7 +1232,7 @@ func _meal_landing(guest: Dictionary) -> Vector3:
 	var direction := str(FACING.get(str(guest.get("facing","south")),"S"))
 	# Higher-tier meals use the composed empty-hands pose and its static socket.
 	if not guest.meal_dish.recipe_id in ["salmon_nigiri", "cucumber_maki"]:
-		var recipe: Dictionary = state.recipes[guest.meal_dish.recipe_id]
+		var recipe := _recipe(str(guest.meal_dish.recipe_id))
 		var hands: Vector2 = (art.socket(identity,"hand_left",direction)+art.socket(identity,"hand_right",direction))*0.5/art.cell_size
 		var center: Vector2 = hands-Vector2(0.27,0.40)+RecipeArt.plate_center(recipe)*0.54
 		return Vector3(center.x,center.y,0.54*RecipeArt.plate_visible_width(recipe))
@@ -1224,7 +1257,7 @@ func _draw_dish_flights() -> void:
 		var control := (source+target)*0.5-Vector2(0,arc)
 		var t := 1.0-pow(1.0-progress,2.0)
 		var center: Vector2 = source*(1.0-t)*(1.0-t)+control*2.0*(1.0-t)*t+target*t*t
-		var recipe: Dictionary = state.recipes[flight.recipe_id]
+		var recipe := _recipe(str(flight.recipe_id))
 		var edge := lerpf(cell*0.76,cell*landing.z/RecipeArt.plate_visible_width(recipe),t)
 		_draw_recipe_centered(str(flight.recipe_id),center,edge)
 

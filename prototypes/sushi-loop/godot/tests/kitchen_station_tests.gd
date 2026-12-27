@@ -62,9 +62,9 @@ func line(topping: String, before := "", after := []) -> Dictionary:
 	for i in after.size(): ok(Kitchen.place_machine(s, after[i], [K(3, 5), K(2, 5)][i]), after[i])
 	return s
 
-## What a line serves: always the same plate.
+## What a line sends out: always the same plate (a ruined one is cleared, #93).
 func serves(s: Dictionary, what: String) -> Dictionary:
-	var served := of_kind(ticks(s, 120), "served")
+	var served := ticks(s, 120).filter(func(e): return e.kind in ["served", "cleared"])
 	check(served.size() > 8, "%s: served %d" % [what, served.size()])
 	check(served.all(func(e): return e.on == served[0].on), what + ": all alike")
 	return served[-1]
@@ -90,7 +90,7 @@ func add_ons() -> void:
 func wrong_order_is_ruined() -> void:
 	var s := line("salmon", "", ["sear"])
 	var e := serves(s, "seared late")
-	check(e.on == ["rice.sear", "salmon.sear"] and Kitchen.ruined(e.on) and e.value == 0 and int(s.earned) == 0 and int(s.ruined) > 8, "searing after the Join sears the rice too")
+	check(e.on == ["rice.sear", "salmon.sear"] and Kitchen.ruined(e.on) and e.value == 0 and int(s.served) == 0 and int(s.ruined) > 8, "searing after the Join sears the rice too")
 	check(Kitchen.ruined(serves(line("salmon", "", ["press"]), "pressed salmon").on), "no dish has pressed salmon")
 
 func processes() -> void:

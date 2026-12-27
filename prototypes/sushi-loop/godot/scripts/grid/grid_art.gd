@@ -7,12 +7,14 @@ extends Control
 ## design/room-grid-88-preview/ and design/dock-97-preview/), placed as the previews place it. The screen (grid_screen.gd) owns the layout numbers and the taps; this
 ## only draws. Everything moves with `time` and stops under reduced motion.
 ##
-## Phones pay for every draw command rebuilt in GDScript, so the art is five layers that
+## Phones pay for every draw command rebuilt in GDScript, so the art is in layers that
 ## redraw only when what they show changes: the sky and sea (layout), the moving sea (every
 ## frame), the pier and pipe glass (layout, pipes), the rings and riding plates (while lit),
-## the plots (plots, and while a new piece pops in), and the shore and its added light
+## the plots (plots, and while a new piece pops in), the selected room's pipes and their
+## plates over the roofs (#93), and the shore and its added light
 ## (every frame while anything there moves). The moving sea stamps tinted shapes
 ## from one baked atlas (sea-fx.png, tools/bake_sea_fx.py), so they batch.
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
 const DIR := "res://assets/grid/"
 const COLS := 5
 const ROWS := 4
@@ -46,11 +48,31 @@ var reduced_motion := false:
 var time := 0.0
 ## The grid snapshot's plots by key, and the pipes as [from, to] plot keys.
 var plots := {}
+## The pipes (#93): {from, outlet, to, inlet}; _cache_routes adds each one's route
+## (`path`, its length `long`, and `round`, the path with rounded corners).
 var pipes: Array = []
 var selected := "":
 	set(value):
 		if value == selected: return
-		selected = value; _redraw("marks")
+		selected = value; _redraw_pipes()
+## The outlet whose target is being chosen, {from, outlet}, or {}: everything but the
+## rooms it can reach goes dark.
+var linking: Dictionary = {}:
+	set(value):
+		if value == linking: return
+		linking = value; _redraw_pipes(); _redraw("plots"); _dim_shore()
+## Link mode's word on each room: key -> {text, tone: "can" | "short" | "" | "now", cash}.
+var tags: Dictionary = {}:
+	set(value):
+		if value == tags: return
+		tags = value; _redraw("over"); _redraw("plots")
+## The plates in the pipes and the pipes' clock now (Pipes' `riding` and `clock`).
+var riding: Array = []
+var clock := 0.0
+## The pipe just laid, {from, outlet, at}: it draws itself in.
+var _laying := {}
+## Plates a full room lost, hopping out of the pipe's end: {at, from, side}.
+var _falls: Array = []
 ## The Workshop: "locked" (lights off, the submarine submerged), "opening" (the unlock
 ## playing) or "open" (lit, working, the submarine afloat). Set by the screen.
 var workshop := "locked":
@@ -107,7 +129,7 @@ func _init() -> void:
 	if _fx.is_empty():
 		_fx = JSON.parse_string(FileAccess.get_file_as_string(DIR + "sea-fx.json"))
 		_fx_texture = load(DIR + "sea-fx.png")
-	for name in ["back", "sea", "ground", "marks", "plots", "shore", "glow"]:
+	for name in ["back", "sea", "ground", "marks", "plots", "shore", "glow", "over", "riders"]:
 		var layer := Control.new()
 		# The bulbs, lanterns and sparks add light (the preview's mix-blend-mode: screen).
 		if name == "glow":
@@ -147,15 +169,48 @@ static func _gradient(stops: Array) -> GradientTexture2D:
 	texture.width = 64; texture.height = 64
 	return texture
 
+func _redraw_pipes() -> void:
+	for layer in ["ground", "marks", "over", "riders"]: _redraw(layer)
+
+func _dim_shore() -> void:
+	var tint := Color.WHITE if linking.is_empty() else Color(0.45, 0.45, 0.45)
+	for layer in ["shore", "glow"]: _layers[layer].modulate = tint
+
 ## The plots changed: note which pieces changed, so they pop in.
 func set_plots(by_key: Dictionary, links: Array) -> void:
 	for key in by_key:
 		var piece := piece_for(by_key[key])
 		if _pieces.has(key) and _pieces[key] != piece: _changed[key] = time
 		_pieces[key] = piece
-	if links != pipes: _redraw("ground")
-	plots = by_key; pipes = links
+	plots = by_key
+	if links != pipes.map(func(p): return {"from": p.from, "outlet": p.outlet, "to": p.to, "inlet": p.inlet}):
+		pipes = links
+		_cache_routes()
+		_redraw_pipes()
 	_redraw("marks"); _redraw("plots")
+
+## The plates in the pipes now; the screen calls this every frame.
+func ride(plates: Array, now: float) -> void:
+	var moved := now != clock and not (plates.is_empty() and riding.is_empty())
+	riding = plates; clock = now
+	if moved: _redraw("marks"); _redraw("riders")
+
+## Lay a new pipe in from its outlet.
+func lay(from: String, outlet: int) -> void:
+	if reduced_motion: return
+	_laying = {"from": from, "outlet": outlet, "at": Time.get_ticks_msec()}
+
+## A plate the room at the end of a pipe had no space for.
+func fall(from: String, outlet: int) -> void:
+	var pipe := pipe_of(from, outlet)
+	if pipe.is_empty(): return
+	_falls.append({"at": Time.get_ticks_msec(), "from": Vector2(pipe.path[-1].x, centre(pipe.to).y + 1.1 * k), "side": -1.0 if _falls.size() % 2 else 1.0})
+	if _falls.size() > 12: _falls.pop_front()
+
+func pipe_of(from: String, outlet: int) -> Dictionary:
+	for pipe in pipes:
+		if pipe.from == from and int(pipe.outlet) == outlet: return pipe
+	return {}
 
 func _process(delta: float) -> void:
 	if not visible: return
@@ -163,10 +218,16 @@ func _process(delta: float) -> void:
 		_laid = [size, unit, k, pier]
 		_cache_layout()
 		_redraw_all()
+	if not _falls.is_empty():
+		_falls = _falls.filter(func(f): return Time.get_ticks_msec() - int(f.at) < FALL_MS)
+		_redraw("riders")
+	if not _laying.is_empty():
+		if Time.get_ticks_msec() - int(_laying.at) >= LAY_MS: _laying = {}
+		_redraw("ground"); _redraw("over")
 	if reduced_motion: return
 	time += delta
 	_redraw("sea")
-	if not pipes.is_empty() or not targets.is_empty() or selected != "": _redraw("marks")
+	if not targets.is_empty() or selected != "": _redraw("marks")
 	if not _changed.is_empty(): _redraw("plots")
 	_redraw("shore")
 	if workshop != "locked": _redraw("glow")
@@ -207,26 +268,69 @@ func roof(key: String) -> float:
 	var p: Dictionary = plots.get(key, {})
 	return centre(key).y - float(ROOF.get(str(p.get("kind", "")), 2.0)) * k
 
-## A pipe's route along the street centrelines (the preview's pipeRoute).
-func route(from: String, to: String) -> PackedVector2Array:
-	var a := from.split(","); var b := to.split(",")
-	var sc := int(a[0]); var sr := int(a[1]); var tc := int(b[0]); var tr := int(b[1])
-	var px := func(c: int) -> float: return pier.x + (STREET + c * (PLOT + STREET) + PLOT / 2.0) * k
+## Every inlet and outlet has its own place along a plot's edge: inlets left, outlets right.
+func port_x(key: String, inlet: bool, index: int) -> float:
+	var shape: Dictionary = plots[key].shape
+	var count := int(shape["in"]) + int(shape.out)
+	var at := index if inlet else int(shape["in"]) + index
+	return centre(key).x + (-1.1 + 2.2 * at / (count - 1) if count > 1 else 0.0) * k
+
+## Pipes that share a street run in lanes, so no two lie on top of each other.
+const LANES := [0.0, -0.3, 0.3]
+
+func _cache_routes() -> void:
+	var taken := []
+	for pipe in pipes:
+		pipe.path = _route(pipe, taken)
+		pipe.long = 0.0
+		for i in range(1, pipe.path.size()): pipe.long += pipe.path[i].distance_to(pipe.path[i - 1])
+		pipe.round = _rounded(pipe.path, 0.3 * k)
+
+## A pipe's route along the streets (the preview's routePipe).
+func _route(pipe: Dictionary, taken: Array) -> PackedVector2Array:
+	var from: PackedStringArray = str(pipe.from).split(","); var to: PackedStringArray = str(pipe.to).split(",")
+	var sc := int(from[0]); var sr := int(from[1]); var tc := int(to[0]); var tr := int(to[1])
+	var sx := port_x(pipe.from, false, int(pipe.outlet))
+	var tx := port_x(pipe.to, true, int(pipe.inlet))
 	var street_y := func(j: int) -> float: return pier.y + (j * (PLOT + STREET) + STREET / 2.0) * k
-	var street_x := func(i: int) -> float: return pier.x + (i * (PLOT + STREET) + STREET / 2.0) * k
-	var sx: float = px.call(sc); var tx: float = px.call(tc)
+	var top := func(r: int) -> float: return plot_top(r) + 0.5 * k
+	var bottom := func(r: int) -> float: return plot_top(r) + (PLOT - 0.3) * k
+	# The first lane of a street that no other pipe uses over this stretch.
+	var lane := func(street: String, a: float, b: float) -> float:
+		var low := minf(a, b) - 0.5 * k
+		var high := maxf(a, b) + 0.5 * k
+		var pick := 0
+		for n in LANES.size():
+			if not taken.any(func(t): return t[0] == street and t[1] == n and t[2] < high and t[3] > low): pick = n; break
+		taken.append([street, pick, minf(a, b), maxf(a, b)])
+		return LANES[pick] * k
 	if sr == tr:
-		var y := plot_top(sr) + PLOT * 0.62 * k
-		var dir := 1.0 if tc > sc else -1.0
-		return PackedVector2Array([Vector2(sx + dir * 1.2 * k, y), Vector2(tx - dir * 1.2 * k, y)])
+		var y: float = street_y.call(sr + 1) + lane.call("h%d" % (sr + 1), sx, tx)
+		return PackedVector2Array([Vector2(sx, bottom.call(sr)), Vector2(sx, y), Vector2(tx, y), Vector2(tx, bottom.call(tr))])
 	var down := tr > sr
-	var sy := plot_top(sr) + ((PLOT - 0.3) if down else 0.3) * k
-	var ty := plot_top(tr) + (0.3 if down else (PLOT - 0.3)) * k
-	var s1: float = street_y.call(sr + 1 if down else sr)
-	var t1: float = street_y.call(tr if down else tr + 1)
-	if is_equal_approx(s1, t1): return PackedVector2Array([Vector2(sx, sy), Vector2(sx, s1), Vector2(tx, s1), Vector2(tx, ty)])
-	var col: float = street_x.call(tc if tc > sc else tc + 1)
-	return PackedVector2Array([Vector2(sx, sy), Vector2(sx, s1), Vector2(col, s1), Vector2(col, t1), Vector2(tx, t1), Vector2(tx, ty)])
+	var j1 := sr + 1 if down else sr
+	var j2 := tr if down else tr + 1
+	var sy: float = bottom.call(sr) if down else top.call(sr)
+	var ty: float = top.call(tr) if down else bottom.call(tr)
+	if j1 == j2:
+		var y: float = street_y.call(j1) + lane.call("h%d" % j1, sx, tx)
+		return PackedVector2Array([Vector2(sx, sy), Vector2(sx, y), Vector2(tx, y), Vector2(tx, ty)])
+	var i := tc if tc > sc else tc + 1
+	var x: float = pier.x + (i * (PLOT + STREET) + STREET / 2.0) * k + lane.call("v%d" % i, street_y.call(j1), street_y.call(j2))
+	var y1: float = street_y.call(j1) + lane.call("h%d" % j1, sx, x)
+	var y2: float = street_y.call(j2) + lane.call("h%d" % j2, x, tx)
+	return PackedVector2Array([Vector2(sx, sy), Vector2(sx, y1), Vector2(x, y1), Vector2(x, y2), Vector2(tx, y2), Vector2(tx, ty)])
+
+static func _rounded(path: PackedVector2Array, radius: float) -> PackedVector2Array:
+	var result := PackedVector2Array([path[0]])
+	for i in range(1, path.size() - 1):
+		var p := path[i]
+		var before := p.move_toward(path[i - 1], minf(radius, p.distance_to(path[i - 1]) * 0.5))
+		var after := p.move_toward(path[i + 1], minf(radius, p.distance_to(path[i + 1]) * 0.5))
+		if before.is_equal_approx(p) or after.is_equal_approx(p): continue
+		for step in 7: result.append(before.lerp(p, step / 6.0).lerp(p.lerp(after, step / 6.0), step / 6.0))
+	result.append(path[path.size() - 1])
+	return result
 
 # ---------------------------------------------------------------- drawing
 
@@ -266,9 +370,11 @@ func _paint(layer: CanvasItem, name: String) -> void:
 		_cache_layout()
 		_redraw_all()
 	match name:
+		"over": _draw_over()
+		"riders": _draw_riders()
 		"back": _draw_sky(); _draw_still_sea()
 		"sea": _draw_sea()
-		"ground": _draw_pier(); _draw_pipes()
+		"ground": _draw_pier(); _draw_ground_pipes()
 		"marks": _draw_marks()
 		"plots": _draw_plots()
 		"shore": _draw_shore()
@@ -305,6 +411,7 @@ func _sea_at(fx: float, fy: float) -> Vector2:
 
 ## What depends only on the layout: where the crests, glints and foam sit.
 func _cache_layout() -> void:
+	_cache_routes()
 	var top := _sea_top()
 	var h := size.y - top
 	var w := size.x
@@ -444,33 +551,111 @@ func _draw_pier() -> void:
 	for i in range(0, int(UNITS_W) + 1, 3):
 		sprite("rail-post", Vector2(pier.x + clampf(i, 0.3, UNITS_W - 0.3) * k, rail))
 
-## The pipes' glass: still until the pipes change.
-func _draw_pipes() -> void:
-	var w := k * 0.62
-	for i in pipes.size():
-		var path := route(pipes[i][0], pipes[i][1])
-		_c.draw_polyline(path, Color(0.17, 0.44, 0.56, 0.6), w + 3.0 * unit, true)
-		_c.draw_polyline(path, Color(0.56, 0.9, 1.0, 0.25), w + 4.0 * unit, true)
-		_c.draw_polyline(path, Color(0.72, 0.94, 1.0, 0.85), w, true)
-		var shine := PackedVector2Array()
-		for point in path: shine.append(point - Vector2.ONE * w * 0.22)
-		_c.draw_polyline(shine, Color(1, 1, 1, 0.75), 1.4 * unit, true)
+const PIPE := 0.4
+const DARK := Color("0b1a2699")
+const LAY_MS := 700.0
+const FALL_MS := 900.0
+## A pipe's edge and glass: at rest, leaving the selected room (green) and coming into it
+## (blue), the ports' colours.
+const GLASS := {"": [Color("2c6f8fbf"), Color("b8f0ff")], "goes": [Color("2f9a50"), Color("a9f5bd")], "comes": [Color("2f74c4"), Color("b3dbff")]}
+
+## "goes" or "comes" for a pipe of the selected room; while choosing, only the chosen
+## outlet's pipe counts. Those draw over the roofs.
+func _side_of(pipe: Dictionary) -> String:
+	if not linking.is_empty(): return "goes" if pipe.from == linking.from and int(pipe.outlet) == int(linking.outlet) else ""
+	if selected == "": return ""
+	return "goes" if pipe.from == selected else ("comes" if pipe.to == selected else "")
+
+## The pipes on the streets, under a dark veil while choosing: still until they change.
+func _draw_ground_pipes() -> void:
+	if not linking.is_empty(): _c.draw_rect(Rect2(Vector2.ZERO, size), DARK)
+	for pipe in pipes:
+		if _side_of(pipe) == "": _draw_pipe(pipe, "", 1.0 if linking.is_empty() else 0.35)
+
+func _draw_pipe(pipe: Dictionary, side: String, alpha: float) -> void:
+	var path: PackedVector2Array = pipe.round
+	if _laying.get("from") == pipe.from and _laying.get("outlet") == pipe.outlet:
+		path = _part(path, pipe.long * _ease_out((Time.get_ticks_msec() - int(_laying.at)) / LAY_MS))
+		if path.size() < 2: return
+	var w := k * PIPE
+	_c.draw_polyline(path, Color(GLASS[side][0], GLASS[side][0].a * alpha), w + 4.0 * unit, true)
+	_c.draw_polyline(path, Color(GLASS[side][1], alpha), w, true)
+	var shine := PackedVector2Array()
+	for point in path: shine.append(point - Vector2.ONE * w * 0.2)
+	_c.draw_polyline(shine, Color(1, 1, 1, 0.75 * alpha), 1.2 * unit, true)
+
+## The first `reach` px of a path.
+static func _part(path: PackedVector2Array, reach: float) -> PackedVector2Array:
+	var result := PackedVector2Array([path[0]])
+	for i in range(1, path.size()):
+		var leg := path[i].distance_to(path[i - 1])
+		if leg >= reach:
+			if reach > 0.01: result.append(path[i - 1].move_toward(path[i], reach))
+			break
+		result.append(path[i]); reach -= leg
+	return result
 
 ## What is lit on the ground: the plates riding the pipes and the selection and target rings.
 func _draw_marks() -> void:
-	var w := k * 0.62
-	if not reduced_motion:
-		for i in pipes.size():
-			var path := route(pipes[i][0], pipes[i][1])
-			var length := 0.0
-			for j in range(1, path.size()): length += path[j].distance_to(path[j - 1])
-			for n in 3:
-				var at := _along(path, length * _cycle(2.6, -n * 0.87 - i * 0.3))
-				_ellipse(at, Vector2(w * 0.42, w * 0.3), Color.WHITE, 0.0)
-				_ellipse(at, Vector2(w * 0.42, w * 0.3), Color("c7a27a"), 1.0 * unit)
-				_ellipse(at + Vector2(0, -w * 0.08), Vector2(w * 0.26, w * 0.14), Color("f08a5d"), 0.0)
-	for key in targets: _ring(_box(str(key)), Color("6fe08c"), 0.6 + 0.4 * _swing(0.65))
+	_draw_plates(false)
+	for key in targets: _ring(_box(str(key)), Color("6fe08c"), 0.6 + 0.4 * _swing(0.65), 1.0 / 3.0)
 	if selected != "": _ring(shore_box(selected) if selected in SHORE else _box(selected), Color("fff1d3"), 0.5 + 0.5 * _swing(1.3))
+
+## Every dish rides under the same silver cover: a pipe never says which (user, 2026-12-26).
+func _draw_plates(over: bool) -> void:
+	if riding.is_empty(): return
+	var dish := UiKit.art("bubbles/covered-dish")
+	var side := 0.86 * k
+	var by := {}
+	for pipe in pipes:
+		if (_side_of(pipe) != "") == over: by["%s:%d" % [pipe.from, pipe.outlet]] = pipe
+	var tint := Color(1, 1, 1, 1.0 if over or linking.is_empty() else 0.35)
+	for plate in riding:
+		var pipe: Dictionary = by.get("%s:%d" % [plate.from, plate.outlet], {})
+		if pipe.is_empty(): continue
+		var part := (clock - float(plate.left)) / maxf(0.001, float(plate.due) - float(plate.left))
+		var at := _along(pipe.path, float(pipe.long) * clampf(part, 0.0, 1.0))
+		_c.draw_texture_rect(dish, Rect2(at - Vector2(0.5, 0.62) * side, Vector2.ONE * side), false, tint)
+
+## Over the roofs: the selected room's pipes, and link mode's word on each room.
+func _draw_over() -> void:
+	for pipe in pipes:
+		var side := _side_of(pipe)
+		if side != "": _draw_pipe(pipe, side, 0.92)
+	for key in tags: _draw_tag(centre(key) + Vector2(0, 0.95 * k), tags[key])
+
+const TAG := {"": [Color("efe0c2"), Color("d8c19a"), Color("6b5a45"), Color("7a5a38")], "can": [Color("e2f9e2"), Color("6fe08c"), Color("1d5c2c"), Color("2f9a50")],
+	"short": [Color("fbd9cf"), Color("e08a76"), Color("b84432"), Color("a04a38")], "now": [Color("fff1d3"), Color("fff1d3"), Color("633b21"), Color("7a5a38")]}
+
+func _draw_tag(at: Vector2, tag: Dictionary) -> void:
+	var colors: Array = TAG[tag.tone]
+	var cash := UiKit.art("currency/cash")
+	var icon := 15.0 * cash.get_width() / cash.get_height() + 3.0 if tag.cash else 0.0
+	var words := UiKit.text_width(tag.text, 14.0 * unit) / unit
+	var box := Rect2(at - Vector2((icon + words + 20.0) * 0.5, 13.0) * unit, Vector2(icon + words + 20.0, 26.0) * unit)
+	var style := StyleBoxFlat.new()
+	style.bg_color = colors[0]; style.border_color = colors[1]; style.anti_aliasing = true
+	style.set_border_width_all(maxi(1, roundi(2.0 * unit))); style.set_corner_radius_all(roundi(13.0 * unit))
+	style.shadow_color = colors[3]; style.shadow_size = 1; style.shadow_offset = Vector2(0, 2.0 * unit)
+	_c.draw_style_box(style, box)
+	var x := box.position.x + 10.0 * unit
+	if tag.cash:
+		_c.draw_texture_rect(cash, Rect2(x, at.y - 7.5 * unit, (icon - 3.0) * unit, 15.0 * unit), false)
+		x += icon * unit
+	UiKit.draw_text(_c, tag.text, x, at.y, 14.0, unit, colors[2])
+
+## The plates in the pipes over the roofs, and those a full room lost: each hops out of
+## the pipe's end, tips over and is gone.
+func _draw_riders() -> void:
+	_draw_plates(true)
+	var dish := UiKit.art("bubbles/covered-dish")
+	for f in _falls:
+		var q := clampf((Time.get_ticks_msec() - int(f.at)) / FALL_MS, 0.0, 1.0)
+		var side := 1.5 * k
+		var at: Vector2 = f.from + Vector2(f.side * q * 1.5, q * 1.1 - sin(minf(1.0, q * 1.25) * PI) * 1.7) * k
+		_c.draw_set_transform(at, 0.0 if reduced_motion else f.side * q * 2.6)
+		_c.draw_texture_rect(dish, Rect2(-Vector2.ONE * side * 0.5, Vector2.ONE * side), false, Color(1, 1, 1, 1.0 if q < 0.7 else 1.0 - (q - 0.7) / 0.3))
+	_c.draw_set_transform(Vector2.ZERO)
 
 func _box(key: String) -> Rect2:
 	var c := key.split(",")
@@ -484,6 +669,7 @@ static func _along(path: PackedVector2Array, distance: float) -> Vector2:
 	return path[path.size() - 1]
 
 func _draw_plots() -> void:
+	var props := Color.WHITE if linking.is_empty() else Color(0.5, 0.5, 0.5)
 	for r in ROWS:
 		for c in COLS:
 			var key := "%d,%d" % [c, r]
@@ -495,26 +681,30 @@ func _draw_plots() -> void:
 				if t >= 1.0 or reduced_motion: _changed.erase(key)
 				else:
 					scale = lerpf(0.6, 1.0, _back_out(t)); alpha = lerpf(0.2, 1.0, minf(t * 2.0, 1.0))
-			sprite(piece, centre(key) + Vector2(0, (1.0 - scale) * 0.6 * k), scale, Color(1, 1, 1, alpha))
+			sprite(piece, centre(key) + Vector2(0, (1.0 - scale) * 0.6 * k), scale, Color(1, 1, 1, alpha) if _lit(key) else Color(0.42, 0.42, 0.42, alpha))
 		for i in [0, 2, 3, 5]:
-			if (i + r) % 2 == 0 or i == 0 or i == 5: _lamp(i, r + 1)
-	sprite("life-ring", Vector2(pier.x + 7.5 * k, sea_top() - 0.1 * k))
-	sprite("life-ring", Vector2(pier.x + 19.5 * k, sea_top() - 0.1 * k))
+			if (i + r) % 2 == 0 or i == 0 or i == 5: _lamp(i, r + 1, props)
+	sprite("life-ring", Vector2(pier.x + 7.5 * k, sea_top() - 0.1 * k), 1.0, props)
+	sprite("life-ring", Vector2(pier.x + 19.5 * k, sea_top() - 0.1 * k), 1.0, props)
+
+## While choosing where a pipe goes, only its own room and the rooms it can or does reach stay lit.
+func _lit(key: String) -> bool:
+	return linking.is_empty() or key == linking.from or tags.get(key, {}).get("tone", "") in ["can", "now"]
 
 static func _back_out(t: float) -> float:
 	var c1 := 1.70158
 	return 1.0 + (c1 + 1.0) * pow(t - 1.0, 3.0) + c1 * pow(t - 1.0, 2.0)
 
-func _lamp(i: int, j: int) -> void:
+func _lamp(i: int, j: int, tint := Color.WHITE) -> void:
 	var at := pier + Vector2((i * (PLOT + STREET) + 0.5) * k, (j * (PLOT + STREET) + 0.5) * k)
-	_c.draw_texture_rect(_glow, Rect2(at.x - k, at.y - 2.1 * k, 2.0 * k, 2.0 * k), false)
-	sprite("lamp", at)
+	_c.draw_texture_rect(_glow, Rect2(at.x - k, at.y - 2.1 * k, 2.0 * k, 2.0 * k), false, Color.WHITE if tint == Color.WHITE else Color(1, 1, 1, 0.3))
+	sprite("lamp", at, 1.0, tint)
 
 ## The selection ring on the ground: a cream outline with a soft glow (the preview's .select-ring).
-func _ring(box: Rect2, color: Color, glow: float) -> void:
+func _ring(box: Rect2, color: Color, glow: float, fill := 0.0) -> void:
 	var grown := box.grow(3.0 * unit)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color.TRANSPARENT
+	style.bg_color = Color(color, fill)
 	style.set_corner_radius_all(int(9.0 * unit))
 	style.set_border_width_all(int(maxf(1.0, 3.0 * unit)))
 	style.border_color = color

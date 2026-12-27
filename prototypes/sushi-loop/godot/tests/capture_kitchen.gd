@@ -31,7 +31,6 @@ func run() -> void:
 	if app.performance_overlay != null: app.performance_overlay.hide()
 	var session := Session.new_session(100)
 	session._state.coins = 100000
-	session.command({"type": "room_cheat_pipe"})
 	app.session = session
 	app._refresh(); app._layout()
 	app.grid_screen.enter_room_requested.emit("2,3")

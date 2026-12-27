@@ -49,7 +49,7 @@ extends RefCounted
 ##    "machines": {"x,y" (a Join's middle, a station's work tile): {"id", "axis": "h"|"v" for a Join, "o" for
 ##      one tile (no way round), else the sides its body is on ("E", "ES"),
 ##      "work": null|{"left", "on", "began", and "a", "b" (a Join) or "was" (a station)}}},
-##    "next_plate", "served", "cleared", "ruined", "earned", "steps"}
+##    "next_plate", "served", "cleared", "ruined", "steps"}
 ## A guest room's line (GameSession.room_line) is the same record with no machines.
 const PATH := "res://content/kitchen.json"
 const SIDES := ["N", "E", "S", "W"]
@@ -151,7 +151,7 @@ static func create(connector_text: String, items := {}) -> Dictionary:
 		connectors.append({"id": i, "wall": c.wall, "at": c.at, "kind": c.kind,
 			"item": items.get(i) if c.kind == "in" else null, "mode": "serve" if c.kind == "out" else null, "feed": 0})
 		i += 1
-	return {"tick": 0, "steps": 0, "connectors": connectors, "belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "ruined": 0, "earned": 0}
+	return {"tick": 0, "steps": 0, "connectors": connectors, "belts": {}, "plates": {}, "machines": {}, "next_plate": 1, "served": 0, "cleared": 0, "ruined": 0}
 
 static func connector(state: Dictionary, id: int) -> Dictionary:
 	var list: Array = state.connectors
@@ -228,6 +228,26 @@ static func value_of(on: Array) -> int:
 	var recipe := recipe_of(on)
 	if recipe != "": return int(balance().recipes[recipe].value)
 	return int(balance().ingredients[item_of(on[0])].get("value", 0)) if on.size() == 1 and not ruined(on) else 0
+
+# A plate in a guest room or a pipe is named by its set: "rice+salmon" (#93).
+static var _dishes := {}
+
+static func dish_id(on: Array) -> String: return "+".join(on)
+
+static func plate_of(id: String) -> Array: return Array(id.split("+"))
+
+static func is_dish(id: Variant) -> bool:
+	return id is String and not dish(id).is_empty()
+
+## {name, price} of a kitchen's plate, or {} for an id no kitchen can send.
+static func dish(id: String) -> Dictionary:
+	if not _dishes.has(id):
+		var on := plate_of(id)
+		_dishes[id] = {}
+		if _valid_set(on) and plate_on(on, []) == on and not ruined(on):
+			var recipe := recipe_of(on)
+			_dishes[id] = {"name": str(balance().recipes[recipe].name) if recipe != "" else ", ".join(on.map(name_of)), "price": value_of(on)}
+	return _dishes[id]
 
 ## Whether only its station puts an ingredient on a plate, never an inlet.
 static func is_add_on(item: String) -> bool: return bool(balance().ingredients[item].get("add_on", false))
@@ -609,11 +629,17 @@ static func set_inlet(state: Dictionary, id: int, item: Variant) -> Dictionary:
 	c.item = item
 	return {"ok": true}
 
-static func toggle_outlet(state: Dictionary, id: int) -> Dictionary:
-	var c := connector(state, id)
-	if c.is_empty() or c.kind != "out": return _fail("Not an outlet.")
-	c.mode = "clear" if c.mode == "serve" else "serve"
-	return {"ok": true, "mode": c.mode}
+## An outlet's connector id to its place among the plot's outlets, and back (-1: none).
+static func outlet_index(state: Dictionary, id: int) -> int:
+	return state.connectors.filter(func(c): return c.kind == "out").map(func(c): return int(c.id)).find(id)
+
+## The outlets with a pipe serve; the others only clear their plates (#93).
+static func set_piped(state: Dictionary, piped: Array) -> void:
+	var i := 0
+	for c in state.connectors:
+		if c.kind != "out": continue
+		c.mode = "serve" if i < piped.size() and piped[i] else "clear"
+		i += 1
 
 # ---------------------------------------------------------------- one tick
 
@@ -796,11 +822,10 @@ static func _binned(tile: String, from: String, on: Array) -> Dictionary:
 	return {"kind": "binned", "tile": tile, "from": from, "on": on, "value": 0}
 
 static func _arrive(state: Dictionary, outlet: Dictionary, plate: Dictionary, from: String) -> Dictionary:
-	if outlet.mode == "serve":
-		var value := value_of(plate.on)
+	# A ruined plate never enters a pipe (#93).
+	if outlet.mode == "serve" and not ruined(plate.on):
 		state.served = int(state.served) + 1
-		state.earned = int(state.earned) + value
-		return {"kind": "served", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": value, "plate": int(plate.id)}
+		return {"kind": "served", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": value_of(plate.on), "plate": int(plate.id)}
 	state.cleared = int(state.cleared) + 1
 	return {"kind": "cleared", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": 0, "plate": int(plate.id)}
 
@@ -809,7 +834,7 @@ static func _arrive(state: Dictionary, outlet: Dictionary, plate: Dictionary, fr
 ## Whether a saved kitchen record is well formed.
 static func valid(state: Variant) -> bool:
 	if not state is Dictionary: return false
-	for field in ["tick", "steps", "next_plate", "served", "cleared", "ruined", "earned"]:
+	for field in ["tick", "steps", "next_plate", "served", "cleared", "ruined"]:
 		var v: Variant = state.get(field)
 		if not (v is int or v is float) or float(v) < 0.0: return false
 	if not state.get("connectors") is Array or not state.get("belts") is Dictionary or not state.get("plates") is Dictionary or not state.get("machines") is Dictionary: return false
@@ -857,7 +882,7 @@ static func _valid_machines(state: Dictionary) -> bool:
 
 ## JSON numbers come back as floats: counters and indices back to ints.
 static func normalize(state: Dictionary) -> void:
-	for field in ["tick", "steps", "next_plate", "served", "cleared", "ruined", "earned"]: state[field] = int(state[field])
+	for field in ["tick", "steps", "next_plate", "served", "cleared", "ruined"]: state[field] = int(state[field])
 	for c in state.connectors:
 		c.id = int(c.id); c.at = int(c.at); c.feed = int(c.feed)
 	for b in state.belts.values():

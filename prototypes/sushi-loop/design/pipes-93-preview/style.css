@@ -1,0 +1,65 @@
+/* #93 pipes: on top of #97's grid styles. Scoped with .pipes-93, so the built site's stylesheet order never matters. */
+.pipes-93 .review-bar button{min-height:32px;border:1px solid #3d5966;border-radius:9px;background:#183a49;color:inherit;font-weight:800;padding:0 10px;cursor:pointer}
+.pipes-93 .review-bar button[aria-pressed=true]{background:#2f7d5b}
+.pipes-93 .review-bar .stats{font-weight:800;font-variant-numeric:tabular-nums;min-width:150px}
+@media (max-width:500px){
+  .pipes-93 .review-bar{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding:6px 8px;scrollbar-width:none;touch-action:pan-x}
+  .pipes-93 .review-bar>*{flex:none}.pipes-93 .review-bar b,.pipes-93 .review-bar .wide{display:none}
+  .pipes-93 .stage{display:block;overflow:hidden}
+}
+.pipes-93 .layer{position:absolute;inset:0;pointer-events:none}
+.pipes-93 #l-back{pointer-events:auto}
+.pipes-93 .layer button,.pipes-93 .layer .sheet,.pipes-93 .layer .shield,.pipes-93 .layer .menu{pointer-events:auto}
+.pipes-93 #l-hud{z-index:5}.pipes-93 #l-sheet{z-index:7}.pipes-93 #l-menu{z-index:8}.pipes-93 #l-tips{z-index:9}
+
+/* pipes: green leaving the selected room, blue coming in (the ports' colours) */
+.pipes-93 .pipes .glass{filter:none}
+.pipes-93 .pipes .edge{stroke:#2c6f8f;stroke-opacity:.75}
+.pipes-93 .pipe.goes .edge{stroke:#2f9a50;stroke-opacity:1}.pipes-93 .pipe.goes .glass{stroke:#a9f5bd}
+.pipes-93 .pipe.comes .edge{stroke:#2f74c4;stroke-opacity:1}.pipes-93 .pipe.comes .glass{stroke:#b3dbff}
+.pipes-93 .pipes.over{opacity:.92}
+.pipes-93 .pipe.laying path{stroke-dasharray:1;animation:lay .7s ease-out both}
+@keyframes lay{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+/* link mode */
+.pipes-93 .linking #l-back::after{content:"";position:absolute;inset:0;background:#0b1a2699}
+.pipes-93 .linking #l-pipes{opacity:.35}
+.pipes-93 .linking #l-shore{filter:brightness(.45)}
+.pipes-93 .plot-sprite.dim{filter:brightness(.42) saturate(.6)}
+.pipes-93 .linking .lamp-glow{opacity:.3}
+.pipes-93 .linking #l-plots>.sprite:not(.plot-sprite){filter:brightness(.5)}
+.pipes-93 .select-ring.can{border-color:#6fe08c;background:#6fe08c55;box-shadow:0 0 0 2px #1f7a3daa,0 0 14px 4px #6fe08caa;animation:can .65s ease-in-out infinite alternate}
+@keyframes can{from{box-shadow:0 0 0 2px #1f7a3daa,0 0 8px 2px #6fe08c88}to{box-shadow:0 0 0 2px #1f7a3daa,0 0 18px 6px #6fe08cee}}
+.pipes-93 .tag-at{position:absolute;transform:translate(-50%,-50%)}
+.pipes-93 .price-tag{display:flex;align-items:center;gap:3px;height:26px;padding:0 8px;border-radius:13px;border:2px solid #d8c19a;background:#efe0c2;color:#6b5a45;font-weight:900;font-size:14px;white-space:nowrap;box-shadow:0 2px 0 #7a5a38,0 3px 6px #0006;font-variant-numeric:tabular-nums}
+.pipes-93 .price-tag img{height:15px}
+.pipes-93 .price-tag.can{background:#e2f9e2;border-color:#6fe08c;color:#1d5c2c;box-shadow:0 2px 0 #2f9a50,0 3px 6px #0006}
+.pipes-93 .price-tag.short{background:#fbd9cf;border-color:#e08a76;color:#b84432;box-shadow:0 2px 0 #a04a38,0 3px 6px #0006}
+.pipes-93 .price-tag.now{background:#fff1d3;border-color:#fff1d3;color:#633b21}
+.pipes-93 .bubble .plus{width:18px;height:18px;transform:translateY(-3px);background:linear-gradient(#2f9a50,#2f9a50) center/18px 5px no-repeat,linear-gradient(#2f9a50,#2f9a50) center/5px 18px no-repeat}
+
+/* sheet */
+.pipes-93 .sheet.enter{animation:sheet-in .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes sheet-in{from{transform:translateY(100%)}}
+.pipes-93 .dish-pic{width:30px;height:30px;flex:none;object-fit:contain}
+.pipes-93 .ui-chips{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.pipes-93 .in-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.pipes-93 .in-grid .market{grid-column:1/-1}
+.pipes-93 .pipe-row.lost{background:#fbd9cf;color:#b84432}
+.pipes-93 .out-rows{display:grid;gap:6px;margin-top:6px}
+.pipes-93 .pipe-row.out{padding-right:0;height:46px}
+.pipes-93 .pipe-row .grow{flex:1}
+.pipes-93 .pipe-row .ui-btn{min-height:44px;padding:0 14px;font-size:16px}
+.pipes-93 .link-head{display:flex;align-items:center;gap:8px;color:#5a3418;font-weight:900;font-size:16px}
+.pipes-93 .link-head p{margin:0}
+.pipes-93 .sheet .row .ui-btn.secondary{flex:1}
+.pipes-93 .callout.ui-tip::after{margin-left:calc(-7px + var(--caret,0px))}
+
+/* rooms */
+.pipes-93 .room-view{display:block;background:#151b3c}
+.pipes-93 .room-view .hud{right:auto}
+.pipes-93 .outlet-tag{position:absolute;z-index:2;min-height:44px;gap:7px;padding:0 12px;font-size:16px}
+.pipes-93 .outlet-tag.left{transform:translateY(-50%)}.pipes-93 .outlet-tag.right{transform:translate(-100%,-50%)}.pipes-93 .outlet-tag.mid{transform:translateX(-50%)}
+.pipes-93 .outlet-tag:active{filter:brightness(.94)}
+.pipes-93 .outlet-tag .locator{margin:0}
+.pipes-93 .outlet-tag .ui-glyph{--s:16px}

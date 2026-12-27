@@ -79,7 +79,7 @@ func single_line_serves() -> void:
 	check(int(s.served) >= 10, "served %d" % s.served)
 	var value := 0
 	for e in events: value += int(e.value)
-	check(value == int(s.served) * 6 and int(s.earned) == value, "each salmon earns 6")
+	check(value == int(s.served) * 6, "each salmon is worth 6")
 
 func drawn_only_from_a_head() -> void:
 	var s := Kitchen.create("W1in,S3out")
@@ -187,10 +187,11 @@ func inlets_and_outlets() -> void:
 	check(Kitchen.set_inlet(s, conn(s, "W1in"), "tuna").ok, "pick tuna")
 	ticks(s, 10)
 	check(int(s.served) > 0, "tuna served")
-	check(Kitchen.toggle_outlet(s, conn(s, "W3out")).mode == "clear", "the outlet clears")
+	Kitchen.set_piped(s, [false])
+	check(Kitchen.connector(s, conn(s, "W3out")).mode == "clear", "with no pipe the outlet clears")
 	var served := int(s.served)
 	ticks(s, 10)
-	check(int(s.served) == served and int(s.cleared) > 0, "clearing earns nothing")
+	check(int(s.served) == served and int(s.cleared) > 0, "cleared plates are not sent on")
 	check(Kitchen.set_inlet(s, conn(s, "W1in"), null).ok, "pick nothing")
 	ticks(s, 12)
 	check(s.plates.is_empty(), "the line empties out")
@@ -229,7 +230,7 @@ func feeder_after_remove() -> void:
 	check(Kitchen.erase(s, K(1, 1)).ok and Kitchen.ghosts_of(s, K(0, 1)).size() == 3, "the end is free to build again")
 
 ## The session builds a kitchen on a kitchen plot with the plot's connectors;
-## kitchens tick on their own clock, pay what they serve and survive a save.
+## kitchens tick on their own clock, send plates down their pipes and survive a save.
 func session_kitchens() -> void:
 	var session := Session.new_session(3, {})
 	session._state.coins = 100000
@@ -249,11 +250,13 @@ func session_kitchens() -> void:
 		check(r.get("ok", false), "draw in the session: %s" % r)
 	check(not session.command({"type": "kitchen_draw", "kitchen": plot, "from": K(3, 3), "to": K(3, 4)}).ok, "a refused draw")
 	check(session.command({"type": "kitchen_set_inlet", "kitchen": plot, "id": 0, "item": "salmon"}).ok, "pick salmon")
+	check(session.command({"type": "grid_link", "c": at.x, "r": at.y, "outlet": 1, "to": "2,3"}).ok, "pipe it to the guest room")
+	session._state.entrance_open = false
 	var coins := int(session._state.coins)
 	for i in 400: session.advance(0.05)
 	var served := int(session.snapshot().kitchens[plot].served)
 	check(served > 0, "the session's kitchen serves (%d)" % served)
-	check(int(session._state.coins) == coins + served * 6, "serving pays the ingredient's value")
+	check(int(session._state.coins) == coins and int(session._state.pipes.mastery) == served, "a kitchen earns nothing itself; each dish raises mastery")
 	var saved := session.save_data()
 	var loaded := Session.new_session(9, {})
 	check(loaded.restore(JSON.parse_string(JSON.stringify(saved))), "a kitchen survives a save")

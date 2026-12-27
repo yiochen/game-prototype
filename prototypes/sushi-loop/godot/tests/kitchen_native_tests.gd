@@ -1,8 +1,8 @@
 extends SceneTree
 ## #100: real touches in a kitchen. Enter from the grid sheet through the iris;
 ## Build; tap the inlet's ghost, then ghosts tile by tile to the outlet and its
-## ring; a joint; the inlet picker; serving pays; Remove steps back; tapping an
-## outlet switches it to clearing; Back closes Build, then leaves for the grid.
+## ring; a joint; the inlet picker; dishes go down the pipe; Remove steps back;
+## tapping an outlet leads to link mode; Back closes Build, then leaves for the grid.
 ##   python3 tools/test_native.py --script tests/kitchen_native_tests.gd --visible --resolution 390x844
 const Session = preload("res://scripts/session.gd")
 const Grid = preload("res://scripts/grid/grid.gd")
@@ -63,6 +63,7 @@ func run() -> void:
 	session._state.grid.plots[PLOT] = {"state": "empty"}
 	var at := Grid.cell(PLOT)
 	check(session.command({"type": "grid_build", "c": at.x, "r": at.y, "kind": "kitchen"}).ok, "a kitchen on 2,0 (1 in, 2 out)")
+	check(session.command({"type": "grid_link", "c": at.x, "r": at.y, "outlet": 0, "to": "2,3"}).ok, "outlet 1 is piped into the guest room")
 	app.session = session
 	app._refresh(); app._layout()
 	app._open_grid(PLOT)
@@ -120,12 +121,16 @@ func run() -> void:
 	var salmon: Control = screen().picker_buttons[screen().picker_items.find("salmon")]
 	await tap(salmon)
 	check(state().connectors[0].item == "salmon" and not screen().picker.visible, "picking salmon sets the inlet")
-	var coins := int(app.session.snapshot().coins)
 	for i in 400: app.session.advance(0.05)
 	await live(3)
-	check(int(state().served) > 0 and int(app.session.snapshot().coins) > coins, "the line serves and pays (%d)" % int(state().served))
+	check(int(state().served) > 0 and int(app.session.snapshot().pipes.mastery) == int(state().served), "the line sends its dishes down the pipe (%d)" % int(state().served))
 	await tap_at(screen().point_for(outlet) - Vector2(0, 0.3 * screen().cell) + screen().get_global_rect().position)
-	check(state().connectors[outlet].mode == "clear" and screen().tip_text() == "Clearing the line", "tapping an outlet switches it to clearing")
+	await settled()
+	check(app.grid_screen.visible and app.grid_screen._linking == {"from": PLOT, "outlet": Kitchen.outlet_index(state(), outlet)}, "tapping an outlet chooses where its pipe goes, on the pier")
+	app.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST); await live(3)
+	check(app.grid_screen._linking.is_empty() and app.grid_screen._selected == PLOT, "Back leaves link mode first")
+	app._enter_kitchen(PLOT)
+	await settled()
 
 	# Back: Build closes first, then the kitchen.
 	await tap(screen().build_pill)

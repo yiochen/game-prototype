@@ -33,9 +33,12 @@ extends Control
 ## - The machines to buy scroll sideways beside Remove: a sideways swipe scrolls, a drag
 ##   up lifts one.
 ## - A ruined plate is mush with fumes; the first time a mix is ruined a tip names it.
-## - Outside Build: tap an inlet to pick what it sends, an outlet to switch
-##   serving and clearing.
+## - Outside Build: tap an inlet to pick what it sends. Each outlet has a tag (#93)
+##   showing where its pipe goes; the tag or the outlet leads to link mode on the pier.
+##   An outlet with no pipe throws its plates away.
 signal leave_requested
+## An outlet's tag (#93): choose where its pipe goes, on the pier.
+signal pipe_requested(outlet: int)
 signal tapped
 
 const Kitchen = preload("res://scripts/features/kitchen.gd")
@@ -48,6 +51,8 @@ const UiTip = preload("res://scripts/ui/ui_tip.gd")
 const UiBox = preload("res://scripts/ui/ui_box.gd")
 const UiChip = preload("res://scripts/ui/ui_chip.gd")
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
+const PlateArt = preload("res://scripts/kitchen/plate_art.gd")
+const UiOutletTag = preload("res://scripts/ui/ui_outlet_tag.gd")
 const KitchenLayer = preload("res://scripts/kitchen/kitchen_layer.gd")
 const TINT = preload("res://scripts/kitchen/tint.gdshader")
 const UiMotion = preload("res://scripts/ui/ui_motion.gd")
@@ -76,14 +81,10 @@ const RED := Color("d81f34")
 const POSTS := {"h": [[-1, -1, -1], [-1, 1, -1], [1, -1, 1], [1, 1, 1]], "v": [[-1, -1, -1], [1, -1, -1], [-1, 1, 1], [1, 1, 1]]}
 const RAIL_ORDER := {"N": 0.3, "W": 0.4, "E": 0.4, "S": 2.5}
 ## Heights on screen: the projection draws a unit of height as 0.7 of a cell.
-const HEIGHT := 0.7
-## Plate layer heights, the ring's corner and the cover's lift, from the Join's kit.
-static var _join_kit: Dictionary = {}
+const HEIGHT := PlateArt.HEIGHT
 ## Seconds a plate takes from a Bin's rim to its bottom.
 const DROP := 0.34
 const BUMP := 0.26
-## How high an add-on sits on a plate of one ingredient, in cells.
-const LOOSE := {"salmon": 0.075, "salmon.sear": 0.075, "tuna": 0.075, "rice": 0.1, "egg": 0.12}
 ## The Press's kit direction for each way round.
 const PRESS_WAY := {"ES": "S", "NE": "E", "WN": "N", "SW": "W"}
 ## How far up a tool waits, from where it is modelled, in cells.
@@ -168,6 +169,9 @@ var _swiping := false
 var _swipe_from := 0.0
 ## The machines to buy: {id: {"card", "thumb", "name", "chip"}}.
 var cards: Dictionary = {}
+## An outlet's tag each, in outlet order (#93).
+var outlet_tags: Array = []
+var _outs: Array = []
 var turn_button: GameButton
 var sell_button: GameButton
 
@@ -286,6 +290,9 @@ func open(plot: String, snapshot: Dictionary) -> void:
 func refresh(snapshot: Dictionary, events: Array) -> void:
 	kitchen = snapshot.get("kitchens", {}).get(key, {})
 	coins = int(snapshot.get("coins", 0))
+	_outs = []
+	for p in snapshot.get("grid", {}).get("plots", []):
+		if p.key == key: _outs = p.get("outs", [])
 	_per_tick = maxi(1, roundi(float(Kitchen.balance().tick_seconds) / 0.05))
 	if active is String and Kitchen.belt(kitchen, active) == null: active = null
 	_beat = clampf(float(kitchen.get("steps", 0)) / float(_per_tick), 0.0, 1.0)
@@ -299,7 +306,6 @@ func refresh(snapshot: Dictionary, events: Array) -> void:
 			"served", "cleared":
 				var c := Kitchen.connector(kitchen, int(event.connector))
 				_departing.append({"tile": event.tile, "on": event.on, "side": str(c.get("wall", "S"))})
-				if int(event.value) > 0: _rises.append({"at": _hatch_at(c), "amount": int(event.value), "t": _time})
 	if cash.amount != coins: cash.set_amount(coins)
 	_refresh_controls()
 	queue_redraw()
@@ -431,10 +437,36 @@ func _refresh_controls() -> void:
 	for id in _machine_ids():
 		if (cards[id].chip.props.get("tone", "") == "short") != (coins < Kitchen.machine_price(id)): _setup_chip(id)
 	_place_actions(machine)
+	_place_outlet_tags()
 	picker.visible = picker_for >= 0
 	if picker_for >= 0:
 		var c := Kitchen.connector(kitchen, picker_for)
 		for i in picker_buttons.size(): picker_buttons[i].selected = c.get("item") == picker_items[i]
+
+## One tag per outlet, over its hatch; out of the way while building.
+func _place_outlet_tags() -> void:
+	var outlets: Array = kitchen.get("connectors", []).filter(func(c): return c.kind == "out")
+	while outlet_tags.size() < outlets.size():
+		var tag := UiOutletTag.new()
+		var index := outlet_tags.size()
+		tag.pressed.connect(func(): _pipe_from(index))
+		add_child(tag); move_child(tag, sheet.get_index())
+		outlet_tags.append(tag)
+	for i in outlet_tags.size():
+		var tag: UiOutletTag = outlet_tags[i]
+		tag.visible = i < outlets.size() and i < _outs.size() and not building
+		if not tag.visible: continue
+		var c: Dictionary = outlets[i]
+		var state := [key, str(_outs[i].to), area, cell, int(c.id)]
+		if tag.get_meta("state", []) == state: continue
+		tag.set_meta("state", state)
+		var hatch := _hatch_at(c) - Vector2(0, 0.25 * cell)
+		var inward := {"W": Vector2(0.5, 0), "E": Vector2(-0.5, 0), "N": Vector2(0, 0.75), "S": Vector2(0, -0.45)}
+		tag.place(i, key, str(_outs[i].to), hatch + inward[c.wall] * cell, c.wall, area, unit)
+
+func _pipe_from(outlet: int) -> void:
+	tapped.emit()
+	pipe_requested.emit(outlet)
 
 ## The selected machine, or {}.
 func _active_machine() -> Dictionary:
@@ -776,7 +808,7 @@ func tap(p: Vector2) -> void:
 		if not g.is_empty(): _lay(g); return
 		if hatch >= 0:
 			var c := Kitchen.connector(kitchen, hatch)
-			if c.kind != "in": _toggle(hatch)
+			if c.kind != "in": select(null)
 			elif active is int and int(active) == hatch: select(null)
 			else: select(hatch)
 			return
@@ -786,9 +818,10 @@ func tap(p: Vector2) -> void:
 		else: select(piece)
 		return
 	if hatch >= 0:
-		tapped.emit()
-		if Kitchen.connector(kitchen, hatch).kind == "in": _open_picker(hatch)
-		else: _toggle(hatch)
+		if Kitchen.connector(kitchen, hatch).kind == "in":
+			tapped.emit()
+			_open_picker(hatch)
+		else: _pipe_from(Kitchen.outlet_index(kitchen, hatch))
 		return
 
 func _lay(g: Dictionary) -> void:
@@ -805,12 +838,6 @@ func _lay(g: Dictionary) -> void:
 			var mid := Kitchen.machine_at(kitchen, g.to)
 			told = "Joined" if mid == "" else "Runs into the %s" % Kitchen.machine_name(kitchen.machines[mid].id)
 		say(told, false, point_for(g.to))
-
-func _toggle(id: int) -> void:
-	var result := _send({"type": "kitchen_toggle_outlet", "kitchen": key, "id": id})
-	if result.get("ok", false):
-		var h := _hatch_at(Kitchen.connector(kitchen, id))
-		say("Serving" if result.mode == "serve" else "Clearing the line", result.mode != "serve", h - Vector2(0, 0.8 * cell))
 
 func remove_active() -> void:
 	if not active is String or not _active_machine().is_empty(): return
@@ -942,9 +969,7 @@ func _belt_tile(k: String, at: Vector2, seconds: float, st: Dictionary, tint := 
 	_sprite(str(parts.deck), at, direction, 0.0 if shape[2] else seconds, tint)
 	for part in parts.lips: _sprite(str(parts.lips[part]), at, direction, 0.0, tint)
 
-## A plate and what is on it. A set no recipe allows is mush. One raw or seared
-## ingredient is its own plate sprite, with any add-on on top; more stack in draw order,
-## each lifted by what is under it.
+## A plate and what is on it (PlateArt's layers). A set no recipe allows is mush.
 func _plate(on: Array, at: Vector2, alpha := 1.0) -> void:
 	var p := at - Vector2(0, deck())
 	var tint := Color(1, 1, 1, alpha)
@@ -952,12 +977,7 @@ func _plate(on: Array, at: Vector2, alpha := 1.0) -> void:
 		_kit("plate-ruined-S", p, tint)
 		_fumes(p, alpha)
 		return
-	var alone: bool = art.objects.has("kitchen-plate-" + str(on[0])) and on.slice(1).all(func(token): return Kitchen.is_add_on(Kitchen.item_of(token)))
-	_kit("plate-%s-S" % on[0] if alone else "stack-plate-S", p, tint)
-	var up := float(LOOSE[on[0]]) if alone else 0.0
-	for token in on.slice(1) if alone else on:
-		_kit("stack-%s-S" % token, p - Vector2(0, up * HEIGHT * cell), tint)
-		up += float(join_kit().heights[token])
+	for layer in PlateArt.layers(art, on): _sprite(layer[0], p - Vector2(0, float(layer[1]) * cell), "S", 0.0, tint)
 
 ## The plate on a tile. One a station is working on changes part way through, the
 ## Sear's little by little.
@@ -982,9 +1002,7 @@ func _fumes(p: Vector2, alpha: float) -> void:
 		_canvas.draw_polyline(line, Color(Color("3b2a45"), a), 4.4 * unit, true)
 		_canvas.draw_polyline(line, Color(Color("d3e05c"), a), 2.4 * unit, true)
 
-static func join_kit() -> Dictionary:
-	if _join_kit.is_empty(): _join_kit = JSON.parse_string(FileAccess.get_file_as_string("res://assets/kitchen/join.json"))
-	return _join_kit
+static func join_kit() -> Dictionary: return PlateArt.kit()
 
 # ---------------------------------------------------------------- machines
 
