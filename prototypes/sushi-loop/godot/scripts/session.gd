@@ -6,7 +6,7 @@ extends RefCounted
 ## A caller decides when time passes and where snapshots are stored.
 
 ## The only save format this game reads; there are no released saves to upgrade.
-const SAVE_VERSION := 16
+const SAVE_VERSION := 17
 const RecipeBook = preload("res://scripts/recipe_book.gd")
 const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const Store = preload("res://scripts/engine/store.gd")
@@ -35,7 +35,7 @@ const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## Kitchens (#100): belt drawn in a kitchen plot's room, its inlets and outlets.
 ## Every request names the kitchen by plot key (`kitchen`).
 const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet",
-	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell"]
+	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell", "kitchen_plater_upgrade"]
 const ROOM_COMMANDS := ["room_collect", "room_cheat_fill_notes", "room_cheat_fill"]
 ## Rooms as worlds (#87): see `_world` below.
 const ROOM_WORLD_PREFIX := "room:"
@@ -208,7 +208,8 @@ static func _slices_written(type: String) -> Array:
 	if type.begins_with("workshop_"): return ["workshop", "expedition"]
 	match type:
 		"set_mode": return ["editor"]
-		"discover_recipe": return ["recipe_book"]
+		"cheat_mastery": return ["pipes"]
+		"discover_recipe", "dish_log_seen", "ingredients_seen": return ["recipe_book"]
 	return []
 
 func _bind_slices() -> void:
@@ -268,10 +269,13 @@ func _command(request: Dictionary) -> Dictionary:
 	if request.get("type") == "cheat_cash":
 		_state.coins = int(_state.coins) + maxi(0, int(request.get("amount", 1000)))
 		return {"ok": true, "changed": true}
+	if request.get("type") == "cheat_mastery":
+		_state.pipes.mastery = (Pipes.mastery_level(_state.pipes) + 1) * int(Grid.definition().mastery_step)
+		return {"ok": true, "changed": true}
 	if request.get("type") in AWAY_COMMANDS: return _away_command(request)
 	if str(request.get("type", "")).begins_with("workshop_"): return WorkshopBook.command(_state, request)
 	if request.get("type") in TIP_COMMANDS: return _tip_command(request)
-	if request.get("type") == "discover_recipe":
+	if request.get("type") in ["discover_recipe", "dish_log_seen", "ingredients_seen"]:
 		return RecipeBook.command(_configuration, _state, request)
 	if str(request.get("type", "")).begins_with("editor_"):
 		return _editor_command(request)
@@ -441,6 +445,7 @@ func snapshot() -> Dictionary:
 		"pipes": Pipes.snapshot(_state.pipes),
 		# Every kitchen's belt, plates and connectors (#100).
 		"kitchens": _state.get("kitchens", {}).duplicate(true),
+		"caught": caught_creatures(),
 		# What the build palette sells and what each piece costs (#90).
 		"palette": BuildPalette.snapshot(int(_state.coins), _objects(), str(_state.editor.get("floor_brush", ""))),
 	}
@@ -707,6 +712,7 @@ func _normalize_restored_numbers() -> void:
 	Grid.normalize(_state)
 	for kitchen in _state.get("kitchens", {}).values(): Kitchen.normalize(kitchen)
 	Pipes.normalize(_state)
+	RecipeBook.normalize(_state)
 	GuestRoom.normalize(_state)
 	# A pour sheet is not saved: a guest saved mid-pour is asking again.
 	for customer in Customers.rows(_store, _world):
@@ -1329,7 +1335,7 @@ func _upstream_belts(target_id: String, index: Dictionary) -> Dictionary:
 	return reached
 
 ## What reaches a seat's chair `chair` (every chair when -1): {active, reason,
-## ready, menu, front}.
+## ready, menu, front}. Dishes are named without their plate: guests ask for the food (#94).
 func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 	var result := {"active": false, "reason": "no_belt", "ready": [], "menu": [], "front": ""}
 	if index.is_empty(): index = _service_index()
@@ -1337,7 +1343,7 @@ func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 	if belts.is_empty():
 		return result
 	for belt in belts:
-		if belt.dish != null and result.front == "": result.front = belt.dish.recipe_id
+		if belt.dish != null and result.front == "": result.front = Kitchen.dish_on_any(belt.dish.recipe_id)
 	if not _seat_reachable(seat, chair):
 		result.reason = "no_access"
 		return result
@@ -1345,8 +1351,8 @@ func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 	for belt in belts: reaching.merge(_upstream_belts(belt.id, index))
 	for object in _objects():
 		if object.kind == "belt" and object.dish != null and reaching.has(object.id):
-			if not result.ready.has(object.dish.recipe_id):
-				result.ready.append(object.dish.recipe_id)
+			var dish := Kitchen.dish_on_any(object.dish.recipe_id)
+			if not result.ready.has(dish): result.ready.append(dish)
 	# What comes in is the room's menu: market nigiri always, or with a pipe what each
 	# inlet's pipe last brought (#93).
 	var coming: Array = []
@@ -1354,7 +1360,7 @@ func _seat_service(seat: Dictionary, index := {}, chair := -1) -> Dictionary:
 	else:
 		for key in _state.room.came:
 			var last: Dictionary = _state.room.came[key]
-			if float(_state.elapsed) - float(last.at) < float(_configuration.room.piped_menu_seconds): coming.append([_room_shape(_bound).inlets[int(key)], str(last.dish)])
+			if float(_state.elapsed) - float(last.at) < float(_configuration.room.piped_menu_seconds): coming.append([_room_shape(_bound).inlets[int(key)], Kitchen.dish_on_any(str(last.dish))])
 	for entry in coming:
 		var inlet: Dictionary = entry[0]
 		if _inlet_fed(inlet) and reaching.has(GuestRoom.belt_id(Vector2i(int(inlet.mouth_x), int(inlet.mouth_y)))) and not result.menu.has(entry[1]): result.menu.append(entry[1])
@@ -1681,7 +1687,7 @@ func _step_customers(delta: float, events: Array) -> void:
 				# A plate comes only from a belt tile the guest's chair reaches (#109).
 				var taken := false
 				for tile in _reached_belts(seat, int(customer.chair)):
-					if tile.dish != null and (customer.preference_phase != "active" or tile.dish.recipe_id == customer.preferred_recipe_id):
+					if tile.dish != null and (customer.preference_phase != "active" or Kitchen.dish_on_any(tile.dish.recipe_id) == customer.preferred_recipe_id):
 						_take_dish(customer, seat, tile, events)
 						taken = true
 						break
@@ -1701,7 +1707,7 @@ func _step_customers(delta: float, events: Array) -> void:
 		_store.remove_row(_world, "customer", str(customer.id))
 
 func _take_dish(customer: Dictionary, seat: Dictionary, tile: Dictionary, events: Array) -> void:
-	var matched: bool = not customer.first_dish_received and customer.preference_phase == "active" and tile.dish.recipe_id == customer.preferred_recipe_id
+	var matched: bool = not customer.first_dish_received and customer.preference_phase == "active" and Kitchen.dish_on_any(tile.dish.recipe_id) == customer.preferred_recipe_id
 	customer.meal_dish = tile.dish
 	customer.meal_elapsed = 0.0
 	customer.meal_duration = float(_configuration.service.eating_seconds)
@@ -3325,7 +3331,7 @@ func _sync_kitchens() -> void:
 	var kitchens: Dictionary = _state.kitchens
 	for key in kitchens.keys():
 		if Grid.is_room(_state.grid, key, "kitchen"): continue
-		for machine in kitchens[key].machines.values(): _state.coins = int(_state.coins) + Kitchen.machine_price(machine.id)
+		for machine in kitchens[key].machines.values(): _state.coins = int(_state.coins) + Kitchen.worth_of(machine)
 		kitchens.erase(key)
 		_sends.erase(key)
 	for key in _state.grid.plots:
@@ -3350,13 +3356,15 @@ func _step_kitchens(count: int, began: float) -> void:
 			into += per_tick
 			var events := Kitchen.tick(kitchen)
 			for event in events:
+				if event.has("dish"): event.first = RecipeBook.plate(_state, event.dish, event.level)
 				if event.kind != "served": continue
-				_state.pipes.mastery = int(_state.pipes.mastery) + 1
+				# A loose ingredient is no dish: it earns no mastery (#94).
+				if Kitchen.recipe_of(event.on) != "": _state.pipes.mastery = int(_state.pipes.mastery) + 1
 				if not _sends.has(key): _sends[key] = {"since": began, "at": []}
 				var at: Array = _sends[key].at
 				at.append(_clock_advance(began, float(_configuration.service.step_seconds) * into))
 				while at[-1] - at[0] >= 60.0: at.pop_front()
-				_send_plate(key, Kitchen.outlet_index(kitchen, int(event.connector)), Kitchen.dish_id(event.on), _clock_advance(began, float(_configuration.service.step_seconds) * into))
+				_send_plate(key, Kitchen.outlet_index(kitchen, int(event.connector)), Kitchen.dish_id(event.on, event.level), _clock_advance(began, float(_configuration.service.step_seconds) * into))
 			var list: Array = kitchen_events.get_or_add(key, [])
 			list.append({"kind": "tick", "tick": int(kitchen.tick)})
 			list.append_array(events)
@@ -3389,7 +3397,7 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 			return {"ok": true, "changed": true}
 		"kitchen_set_inlet":
 			var item: Variant = request.get("item")
-			var set := Kitchen.set_inlet(kitchen, int(request.get("id", -1)), item if item is String else null)
+			var set := Kitchen.set_inlet(kitchen, int(request.get("id", -1)), item if item is String else null, caught_creatures())
 			return {"ok": true, "changed": true} if set.ok else {"ok": false, "reason": "refused", "why": set.why}
 		"kitchen_machine_place":
 			var id := str(request.get("machine", ""))
@@ -3411,9 +3419,23 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 		"kitchen_machine_sell":
 			var sold := Kitchen.sell_machine(kitchen, str(request.get("tile", "")))
 			if not sold.ok: return {"ok": false, "reason": "refused", "why": sold.why}
-			_state.coins = int(_state.coins) + Kitchen.machine_price(sold.id)
-			return {"ok": true, "changed": true, "refund": Kitchen.machine_price(sold.id)}
+			_state.coins = int(_state.coins) + int(sold.worth)
+			return {"ok": true, "changed": true, "refund": int(sold.worth)}
+		"kitchen_plater_upgrade":
+			# `level` is the one being bought, so a repeated request pays once.
+			var tile := str(request.get("tile", ""))
+			var can := Kitchen.can_upgrade(kitchen, tile, Pipes.mastery_level(_state.pipes), int(_state.coins))
+			if not can.ok: return {"ok": false, "reason": "refused", "why": can.why}
+			if int(request.get("level", -1)) != int(kitchen.machines[tile].level) + 1: return {"ok": false, "reason": "stale"}
+			_state.coins = int(_state.coins) - int(can.next.price)
+			kitchen.machines[tile].level = int(kitchen.machines[tile].level) + 1
+			return {"ok": true, "changed": true, "price": int(can.next.price)}
 	return {"ok": false, "reason": "unknown_command"}
+
+## The creatures caught at least once: their recipe is discovered. Their ingredients are
+## unlocked at every inlet (#94).
+func caught_creatures() -> Array:
+	return ExpeditionBook.creatures().filter(func(id): return str(ExpeditionBook.species(id).recipe) in _state.recipe_book.discovered)
 
 ## Whether a request names a floor tile and a way round ("" lets the rules pick).
 static func _kitchen_spot(tile: Variant, axis: String) -> bool:

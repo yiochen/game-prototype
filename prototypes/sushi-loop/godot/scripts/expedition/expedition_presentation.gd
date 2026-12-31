@@ -32,9 +32,13 @@ const UISkin = preload("res://scripts/ui_skin.gd")
 const HarpoonButton = preload("res://scripts/expedition/harpoon_button.gd")
 const CreatureView = preload("res://scripts/expedition/creature_view.gd")
 const Cheats = preload("res://scripts/cheats.gd")
-const RecipeBook = preload("res://scripts/recipe_book.gd")
 const GameButton = preload("res://scripts/game_button.gd")
 const UiHud = preload("res://scripts/ui/ui_hud.gd")
+const UiBox = preload("res://scripts/ui/ui_box.gd")
+const UiKit = preload("res://scripts/ui/ui_kit.gd")
+const Kitchen = preload("res://scripts/features/kitchen.gd")
+const DishPicture = preload("res://scripts/kitchen/dish_picture.gd")
+const PlaterSheet = preload("res://scripts/kitchen/plater_sheet.gd")
 
 signal returned_to_restaurant
 signal save_requested
@@ -124,18 +128,11 @@ var _versus_t := 99.0
 var _versus_animate := false
 var _salvage_home := Vector2.ZERO
 var _resistance_home := Vector2.ZERO
-## Recipe award card pieces (see design/pursuit-preview).
+## The new ingredient card's pieces (#94, design/plater-94-preview).
 var award: Dictionary = {}
 
-## Small clock glyph for the award's base-prep chip.
-class Clock extends Control:
-	func _draw() -> void:
-		var r := minf(size.x, size.y) * .5 - 1.5
-		var c := size * .5
-		draw_circle(c, r, Color("fff8e6"))
-		draw_arc(c, r, 0, TAU, 32, Color("592c10"), maxf(1.5, r * .24), true)
-		draw_line(c, c + Vector2(0, -r * .58), Color("592c10"), maxf(1.5, r * .22), true)
-		draw_line(c, c + Vector2(r * .45, r * .3), Color("592c10"), maxf(1.5, r * .22), true)
+## The game's ArtBook, for the caught ingredient's picture.
+var dish_art
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -376,58 +373,34 @@ func _callout(title: String, text: String, seconds := 2.6, low := false) -> void
 	callout_title.text = title; callout_text.text = text
 	_callout_left = seconds; _callout_age = 0.0; _callout_low = low; layout(area)
 
-# ------------------------------------------------------------ recipe award (#24)
+# ------------------------------------------------------------ the catch award (#24, #94)
 
+## A creature's first catch unlocks its ingredient at every inlet (#94).
 func _build_award() -> void:
-	_card("award", "New recipe!", "", [["Continue", true, _award_continue]])
+	_card("award", "New ingredient!", "", [["Continue", true, _award_continue]])
 	var panel: Panel = cards.award.panel
-	var art := TextureRect.new(); art.texture = load("res://assets/ui/awards/eel-roll-backdrop.webp")
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED; art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var rounded := ShaderMaterial.new(); rounded.shader = load("res://scripts/rounded_image.gdshader"); art.material = rounded
-	panel.add_child(art)
-	var glow := TextureRect.new(); glow.texture = ExpeditionView._radial([Color(1, .965, .84, .85), Color(1, .9, .63, .35), Color(1, .86, .55, 0)], [0.0, .55, 1.0])
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glow.stretch_mode = TextureRect.STRETCH_SCALE; glow.mouse_filter = Control.MOUSE_FILTER_IGNORE; art.add_child(glow)
-	var plate := TextureRect.new(); var food := TextureRect.new()
-	for layer in [plate, food]:
-		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; layer.stretch_mode = TextureRect.STRETCH_SCALE; layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; art.add_child(layer)
-	var name_label := _label(panel, 950); name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; name_label.add_theme_color_override("font_color", Color("592c10"))
-	var from := _label(panel, 800); from.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; from.add_theme_color_override("font_color", Color("8a5a33"))
-	var chips: Array = []
-	for caption in ["Price", "Base prep"]:
-		var chip := Panel.new(); chip.mouse_filter = Control.MOUSE_FILTER_IGNORE; panel.add_child(chip)
-		var top := _label(chip, 850); top.text = caption; top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; top.add_theme_color_override("font_color", Color("8a5a33"))
-		var value := _label(chip, 950); value.add_theme_color_override("font_color", Color("592c10"))
-		var icon: Control
-		if caption == "Price":
-			var coin := TextureRect.new(); coin.texture = load("res://assets/ui/coin.svg"); coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; icon = coin
-		else: icon = Clock.new()
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE; chip.add_child(icon)
-		chips.append({"panel": chip, "caption": top, "value": value, "icon": icon})
-	award = {"art": art, "glow": glow, "plate": plate, "food": food, "name": name_label, "from": from, "chips": chips, "recipe": ""}
+	var well := UiBox.new(UiKit.catalog()); panel.add_child(well)
+	var picture := DishPicture.new(); picture.with_rays(); well.add_child(picture)
+	var name_label := PlaterSheet.label(well, "", 900, HORIZONTAL_ALIGNMENT_CENTER)
+	var icon := TextureRect.new(); icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE; icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; well.add_child(icon)
+	var from := PlaterSheet.label(well, "", 800)
+	var note := PlaterSheet.label(well, "Every kitchen can order it now", 800, HORIZONTAL_ALIGNMENT_CENTER)
+	award = {"well": well, "picture": picture, "name": name_label, "icon": icon, "from": from, "note": note, "item": ""}
 
-## Fill the award from a catch result (recipe facts come from the catalog).
+## Fill the award from a catch result.
 func _fill_award(caught: Dictionary) -> void:
-	var catalog := RecipeBook.catalog()
-	var id := str(caught.get("recipe", ""))
-	var recipe: Dictionary = catalog.recipes.get(id, {})
-	var tier := str(recipe.get("tier", "White"))
-	var tier_at: int = maxi(0, catalog.tiers.find(tier))
-	var sheet := func(path: String, cell: int) -> AtlasTexture:
-		var tex: Texture2D = load(path)
-		var w := tex.get_width() / 3.0; var h := w  # square cells, three per row
-		var atlas := AtlasTexture.new(); atlas.atlas = tex; atlas.region = Rect2((cell % 3) * w, (cell / 3) * h, w, h)
-		return atlas
-	award.plate.texture = sheet.call("res://assets/ui/recipes/plates.png", tier_at)
-	award.food.texture = sheet.call("res://assets/ui/recipes/food.png", int(recipe.get("food_cell", 0)))
-	award.recipe = id
-	award.name.text = str(recipe.get("name", id))
-	award.from.text = "From the %s" % str(Book.species(str(caught.get("id", ""))).name)
-	award.chips[0].value.text = str(int(recipe.get("price", 0)))
-	award.chips[1].value.text = "%s sec" % String.num(float(recipe.get("preparation_seconds", 0.0)), 1)
-	award.art.accessibility_name = "%s on a %s plate with a %s rim." % [award.name.text, tier.to_lower(), str(catalog.rim_patterns[tier_at])]
-	cards.award.panel.accessibility_name = "New recipe! %s" % award.name.text
+	var id := str(caught.get("id", ""))
+	var items: Array = Kitchen.inlet_items().filter(func(item): return Kitchen.catch_of(item) == id)
+	award.item = items[0] if not items.is_empty() else ""
+	award.picture.art = dish_art
+	award.picture.reduced_motion = view.reduced_motion
+	if award.item != "": award.picture.put([award.item])
+	award.name.text = str(Kitchen.balance().ingredients[award.item].name) if award.item != "" else ""
+	award.icon.texture = CreatureView.icon(id)
+	award.from.text = "From the %s" % str(Book.species(id).name)
+	cards.award.panel.accessibility_name = "New ingredient! %s. %s. %s" % [award.name.text, award.from.text, award.note.text]
+	layout(area)
 
 func _open_award(value: Dictionary) -> void:
 	result = value
@@ -902,55 +875,29 @@ func _layout_card(card: Dictionary, unit: float, physical: float, height: float,
 		button.size = Vector2(width, action_height)
 		button.caption_px = 17.0; button.fit(unit, physical)
 
-## Award card: title, 3:2 illustration with the plated dish centred on its
-## spotlight, name, origin line, two fact chips and Continue (as the HTML review).
+## Award card: title, the ingredient on its paper over turning rays, its name, the
+## creature it came from and Continue (design/plater-94-preview/review/11).
 func _layout_award(unit: float, physical: float) -> void:
 	var card: Dictionary = cards.award
 	var panel: Panel = card.panel
-	var width := minf(area.size.x - 28 * unit, 362 * unit)
+	var width := 300 * unit
 	var inset := 16 * unit
-	var art_w := width - 2 * inset
-	var art_h := art_w * 2.0 / 3.0
+	var inside := width - 2 * inset
+	card.title.position = Vector2(inset, 17 * unit); card.title.size = Vector2(inside, 28 * unit); card.title.add_theme_font_size_override("font_size", maxi(1, int(22 * unit)))
+	award.well.configure(UiKit.catalog(), unit)
+	award.well.position = Vector2(inset, 55 * unit); award.well.size = Vector2(inside, 266 * unit)
+	award.picture.position = Vector2((inside - 140 * unit) * 0.5, 18 * unit); award.picture.size = Vector2.ONE * 140 * unit
+	PlaterSheet.place(award.name, Rect2(0, 165, inside / unit, 30), 22.0, unit)
+	var words := UiKit.text_width(award.from.text, 14.0 * unit, 800) / unit
+	var x := (inside / unit - words - 34.0) * 0.5
+	award.icon.position = Vector2(x, 198) * unit; award.icon.size = Vector2(28, 26) * unit
+	PlaterSheet.place(award.from, Rect2(x + 34.0, 199, words + 6.0, 24), 14.0, unit)
+	PlaterSheet.place(award.note, Rect2(0, 230, inside / unit, 22), 15.0, unit)
+	var y := 335 * unit
 	var action_height := maxf(52.0 * unit, 44.01 / physical)
-	var y := 18 * unit
-	card.title.position = Vector2(inset, y); card.title.size = Vector2(art_w, 36 * unit); card.title.add_theme_font_size_override("font_size", maxi(1, int(27 * unit)))
-	y += 50 * unit
-	award.art.position = Vector2(inset, y); award.art.size = Vector2(art_w, art_h)
-	award.art.material.set_shader_parameter("surface_size", award.art.size); award.art.material.set_shader_parameter("corner_radius", 16 * unit)
-	var dish := art_w * .47
-	var centre := Vector2(art_w * .5, art_h * .58)
-	award.glow.size = Vector2(art_w * .7, art_w * .7 / 1.9); award.glow.position = Vector2(art_w * .5, art_h * .61) - award.glow.size * .5
-	award.plate.size = Vector2.ONE * dish; award.plate.position = centre - award.plate.size * .5
-	# The dish sits at its calibrated inset over the plate (assets/ui/recipes manifest).
-	award.food.size = Vector2.ONE * dish * .76; award.food.position = award.plate.position + Vector2(dish * .12, dish * .01)
-	y += art_h + 14 * unit
-	award.name.position = Vector2(inset, y); award.name.size = Vector2(art_w, 34 * unit); award.name.add_theme_font_size_override("font_size", maxi(1, int(26 * unit)))
-	y += 34 * unit
-	award.from.position = Vector2(inset, y); award.from.size = Vector2(art_w, 20 * unit); award.from.add_theme_font_size_override("font_size", maxi(1, int(14 * unit)))
-	y += 34 * unit
-	var gap := 12 * unit
-	var chip_w := minf((art_w - gap) / 2.0, 150 * unit)
-	var chip_h := 62 * unit
-	var chip_x := (width - (chip_w * 2 + gap)) / 2.0
-	for i in range(2):
-		var chip: Dictionary = award.chips[i]
-		chip.panel.position = Vector2(chip_x + i * (chip_w + gap), y); chip.panel.size = Vector2(chip_w, chip_h)
-		var face := PopupSkin.flat(Color("fff0cf"), 16 * unit); face.border_color = Color("e9c189"); face.set_border_width_all(maxi(1, int(unit)))
-		face.shadow_color = Color("d5a669"); face.shadow_size = 0; face.shadow_offset = Vector2(0, 2 * unit)
-		chip.panel.add_theme_stylebox_override("panel", face)
-		chip.caption.position = Vector2(0, 7 * unit); chip.caption.size = Vector2(chip_w, 16 * unit); chip.caption.add_theme_font_size_override("font_size", maxi(1, int(12 * unit)))
-		var value: Label = chip.value
-		value.add_theme_font_size_override("font_size", maxi(1, int(21 * unit)))
-		value.size = Vector2.ZERO; value.reset_size()
-		var icon_size := 23 * unit
-		var row_w := icon_size + 6 * unit + value.size.x
-		chip.icon.size = Vector2.ONE * icon_size; chip.icon.position = Vector2((chip_w - row_w) / 2.0, 26 * unit + (28 * unit - icon_size) / 2.0)
-		value.position = Vector2(chip.icon.position.x + icon_size + 6 * unit, 26 * unit); value.size.y = 28 * unit; value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		chip.icon.queue_redraw()
-	y += chip_h + 18 * unit
 	var button: GameButton = card.buttons[0]
-	button.position = Vector2(inset, y); button.size = Vector2(art_w, action_height)
-	button.caption_px = 20.0; button.fit(unit, physical)
+	button.position = Vector2(inset, y); button.size = Vector2(inside, action_height)
+	button.caption_px = 17.0; button.fit(unit, physical)
 	y += action_height + 20 * unit
 	panel.size = Vector2(width, y)
 	panel.position = Vector2(area.get_center().x - width / 2.0, area.get_center().y - y / 2.0)

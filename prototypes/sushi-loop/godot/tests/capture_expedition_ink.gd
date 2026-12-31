@@ -132,7 +132,7 @@ func run() -> void:
 	for i in range(400):
 		if ui.overlay == "award": break
 		await process_frame
-	check(ui.overlay == "award" and ui.award.name.text == "Ika nigiri", "the award names Ika nigiri")
+	check(ui.overlay == "award" and ui.award.name.text == "Ika", "the award names Ika")
 	await create_timer(0.6).timeout
 	await capture("10-award")
 

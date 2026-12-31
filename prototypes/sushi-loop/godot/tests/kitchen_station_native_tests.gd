@@ -130,7 +130,7 @@ func run() -> void:
 	var row: Rect2 = screen().shelf.get_global_rect()
 	var remove_at: Vector2 = screen().remove_button.global_position
 	check(screen().well.get_global_rect().encloses(row), "the row is inside the well")
-	check(row.end.x < screen().cards.press.card.global_position.x and screen().cards.sear.card.global_position.x < row.end.x - 8.0, "the Sear peeks in, the Press waits off the row")
+	check(row.end.x < screen().cards.press.card.global_position.x and screen().cards.wasabi.card.global_position.x < row.end.x - 8.0, "the Wasabi peeks in, the Press waits off the row")
 	await slide(card("bin"), card("bin") + Vector2(-140, -4) * screen().unit)
 	check(screen().shelf_at > 90.0 and screen().drag.is_empty(), "scrolled %.0f, nothing lifted" % screen().shelf_at)
 	await move(card("bin") + Vector2(-600, -90) * screen().unit)
@@ -151,7 +151,7 @@ func run() -> void:
 	check(state().machines.has("3,4") and coins() == 10000 - 500, "bought Wasabi")
 	check(screen().sell_button.visible and not screen().turn_button.visible, "one tile: Sell, no Turn")
 	var got := await served()
-	check(got.size() >= 2 and got.all(func(e): return e == ["spicy", 24]), "Wasabi nigiri: %s" % [got])
+	check(got.size() >= 2 and got.all(func(e): return e == ["spicy", 6]), "Wasabi nigiri: %s" % [got])
 	await buy("roe", "2,5")
 	check(state().machines["2,5"].id == "roe" and Kitchen.loose_ends(state()).is_empty(), "Roe on the same line, turned to suit it")
 	got = await served()
@@ -161,11 +161,11 @@ func run() -> void:
 	check(screen().active == "3,4", "tapped Wasabi")
 	await tap(screen().sell_button)
 	got = await served()
-	check(got.size() >= 2 and got.all(func(e): return e == ["deluxe", 34]), "Roe nigiri: %s" % [got])
+	check(got.size() >= 2 and got.all(func(e): return e == ["deluxe", 9]), "Roe nigiri: %s" % [got])
 	await dish("egg")
 	await buy("roe", "2,5")
 	got = await served()
-	check(got.size() >= 2 and got.all(func(e): return e == ["jewel", 30]), "Roe tamago: %s" % [got])
+	check(got.size() >= 2 and got.all(func(e): return e == ["jewel", 8]), "Roe tamago: %s" % [got])
 	var body: String = Kitchen.body_of("2,5", state().machines["2,5"].axis)[0]
 	screen().select(null)
 	await tap_at(tile_point(body))
@@ -184,7 +184,7 @@ func run() -> void:
 	await touch(tile_point("1,2"), false)
 	check(state().machines.has("1,2") and state().belts["1,2"].outs == ["E"] and Kitchen.loose_ends(state()).is_empty(), "set down without cutting either line")
 	got = await served()
-	check(got.size() >= 2 and got.all(func(e): return e == ["seared", 26]), "Seared nigiri: %s" % [got])
+	check(got.size() >= 2 and got.all(func(e): return e == ["seared", 7]), "Seared nigiri: %s" % [got])
 
 	# #106: the Press on the corner of the dish line.
 	await dish("tuna")
@@ -199,12 +199,12 @@ func run() -> void:
 	var actions: Rect2 = screen().turn_button.get_global_rect().merge(screen().sell_button.get_global_rect())
 	check(screen().area.encloses(actions) and not actions.intersects(screen().sheet.get_global_rect()), "Turn and Sell are on screen, clear of the sheet")
 	got = await served()
-	check(got.size() >= 2 and got.all(func(e): return e == ["oshi", 48]), "Pressed tuna: %s" % [got])
+	check(got.size() >= 2 and got.all(func(e): return e == ["oshi", 12]), "Pressed tuna: %s" % [got])
 
 	# An inlet never offers an add-on.
 	await tap(screen().build_pill)
 	await tap_at(hatch_point(0))
-	check(screen().picker.visible and screen().picker_items == ["salmon", "tuna", "rice", "egg", null], "the picker: %s" % [screen().picker_items])
+	check(screen().picker.visible and screen().picker_items == ["salmon", "tuna", "rice", "egg", "eel", "squid", "budai", null], "the picker: %s" % [screen().picker_items])
 	await create_timer(0.6).timeout  # let the last click sound end before quitting
 	print("kitchen_station_native_tests: %d checks, %d failures" % [count, failures.size()])
 	quit(1 if not failures.is_empty() else 0)

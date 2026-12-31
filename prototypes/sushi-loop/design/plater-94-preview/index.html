@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151b3c">
+<title>Sushi Loop · #94 Plater preview</title>
+<link rel="stylesheet" href="../ui-kit/ui-kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="review-bar" role="toolbar" aria-label="Review options">
+  <b>#94 Plater, plates, dish log</b>
+  <label>Plot <select id="layout"></select></label>
+  <button type="button" id="jump">With and without a plate</button>
+  <button type="button" id="best">Black plate</button>
+  <button type="button" id="wasabiFirst">Wasabi, then Plater</button>
+  <button type="button" id="tooSoon">Plater too early</button>
+  <button type="button" id="unagi">Eel nigiri</button>
+  <button type="button" id="spicy">No Plater</button>
+  <label>First catch <select id="catches"><option value="">Pick…</option><option value="eel">Storm Eel</option><option value="squid">Inkfin</option><option value="budai">Parrotfish</option></select></label>
+  <button type="button" id="masteryUp">Mastery up</button>
+  <button type="button" id="fillLog">Fill the dish log</button>
+  <button type="button" id="clearRoom">Empty room</button>
+  <button type="button" id="rich">Cash $10,000</button>
+  <span class="hint">Tap the Plater for its plates. Tap an inlet to change what it sends. Press Build to drag machines onto your belt.</span>
+</div>
+<main class="stage">
+  <div class="phone ui" id="phone">
+    <canvas id="view" width="390" height="844" aria-label="Kitchen"></canvas>
+    <div class="hud" id="hud">
+      <button class="ui-hud" id="pier" aria-label="Back to the pier"><span class="ui-glyph g-back"></span>Pier</button>
+      <div class="ui-hud cash" role="status" aria-live="polite"><img id="cashIcon" alt=""><span id="cash">0</span></div>
+      <button class="ui-hud" id="build" aria-controls="palette" aria-expanded="false"><span class="ui-glyph g-edit"></span><span id="buildLabel">Build</span></button>
+    </div>
+    <p class="instruction" id="instruction" hidden></p>
+    <div class="actions" id="actions" hidden>
+      <button class="ui-btn secondary" id="turn">Turn</button>
+      <button class="ui-btn secondary" id="upgrade" hidden><span class="ui-glyph g-upgrade"></span>Plates</button>
+      <button class="ui-btn maple" id="sell">Sell</button>
+    </div>
+    <button class="ui-hud log" id="log" aria-label="Dish log"><span class="ui-glyph g-book"></span>Dishes&nbsp;<span id="logCount">0</span></button>
+    <button class="ui-panel news" id="news" aria-live="polite" hidden>
+      <span class="rays"><img id="newsArt" alt=""></span>
+      <span class="words"><small>New dish!</small><b id="newsName"></b><span class="jump" id="newsPrice"></span></span>
+    </button>
+    <section class="ui-sheet plater" id="plater" role="dialog" aria-label="Plater" hidden>
+      <div class="top"><div><h2>Plater</h2><span id="platerDish"></span></div><button class="ui-close" id="platerX" aria-label="Close"></button></div>
+      <div class="ui-catalog"><ol class="ladder" id="ladder"></ol>
+        <div class="need" id="mastery" hidden><span></span><div class="ui-bar mas"><i></i></div></div>
+        <button class="ui-btn primary" id="buyPlate"></button><p class="best" id="finest" hidden>The finest plate there is</p></div>
+    </section>
+    <div class="veil" id="veil" hidden>
+      <section class="ui-panel book" id="book" role="dialog" aria-label="Dish log" hidden>
+        <div class="top"><div><h2>Dishes</h2><span id="kinds"></span></div><button class="ui-close" id="bookX" aria-label="Close"></button></div>
+        <ul class="ui-catalog dishes" id="dishes"></ul>
+      </section>
+      <section class="ui-panel award" id="award" role="dialog" aria-label="New ingredient" hidden>
+        <h2>New ingredient!</h2>
+        <div class="ui-catalog"><span class="rays"><img id="awardArt" alt=""></span><b id="awardName"></b><span class="from"><img id="awardIcon" alt=""><span id="awardFrom"></span></span><p>Every kitchen can order it now</p></div>
+        <button class="ui-btn primary" id="awardOk">Continue</button>
+      </section>
+    </div>
+    <img class="lift" id="lift" alt="" hidden>
+    <section class="ui-panel picker" id="picker" role="dialog" aria-label="Inlet ingredient" hidden>
+      <div class="picker-title">This inlet sends</div>
+      <div class="picker-row" id="pickerRow"></div>
+    </section>
+    <section class="ui-sheet palette" id="palette" aria-label="Build palette" hidden>
+      <div class="tabs" role="tablist">
+        <button class="ui-btn maple selected" role="tab" aria-selected="true"><span class="ui-glyph g-layout"></span>Line</button>
+      </div>
+      <div class="ui-catalog band" id="band"></div>
+    </section>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

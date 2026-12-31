@@ -437,13 +437,35 @@ func _room_items() -> void:
 		_feedback_at(customer, cell_base(float(customer.x), float(customer.y)), cell)
 	for pop in sale_pops:
 		var age := time - float(pop.time)
-		if age >= 0.0 and age < 0.9:
-			# Sales show the cash note rising above the guest with the same
-			# timing and quiet fade as the earlier coin.
-			var t := 0.0 if reduced_motion else age / 0.9
-			var grow := minf(1.0, 0.3 + 3.0 * t)
-			sprite("cash-pop", cell_base(float(pop.x), float(pop.y)) - Vector2(0, cell * (1.1 + 0.3 * t)), "static", "S", 0.0, cell * 0.75 * grow, Color(1, 1, 1, 1.0 - age / 0.9))
+		if age < 0.0: continue
+		_sale_pop(pop, age)
 	TipArt.draw_overlay(self)
+
+## A sale over its guest. A plated dish's is the big gold one with a star (#94); one that
+## sold for little stays small and pale.
+func _sale_pop(pop: Dictionary, age: float) -> void:
+	var plated := int(pop.get("level", -1)) >= 0
+	var life := 1.5 if plated else 0.9
+	if age >= life: return
+	var unit := portrait.size.x / 390.0
+	var f := age / life
+	var up := 0.0 if reduced_motion else 34.0 * f if not plated else 12.0 * minf(1.0, f / 0.14) + 28.0 * maxf(0.0, (f - 0.7) / 0.3)
+	var grow := 1.0 if reduced_motion or not plated else lerpf(0.6, 1.15, f / 0.14) if f < 0.14 else lerpf(1.15, 1.0, minf(1.0, (f - 0.14) / 0.2))
+	var fade := minf(1.0, f / 0.1) * (1.0 - clampf((f - 0.7) / 0.3, 0.0, 1.0))
+	var px := (25.0 if plated else 17.0 if int(pop.price) >= 10 else 14.0) * grow
+	var words := "+" + str(int(pop.price))
+	var note := UiKit.art("currency/cash")
+	var side := Vector2(note.get_width(), note.get_height()) * (px * unit / note.get_height())
+	var wide := UiKit.text_width(words, px * unit)
+	var star := px * 0.75 * unit if plated else 0.0
+	var at := cell_base(float(pop.x), float(pop.y)) - Vector2((side.x + wide + star) * 0.5 + 2.0 * unit, cell * 1.25 + up * unit)
+	at.x = clampf(at.x, portrait.position.x + 6.0 * unit, portrait.end.x - side.x - wide - star - 10.0 * unit)
+	draw_texture_rect(note, Rect2(at - Vector2(0, side.y * 0.5), side), false, Color(1, 1, 1, fade))
+	var x := at.x + side.x + 3.0 * unit
+	var rim := Color(Color("592c10"), fade)
+	draw_string_outline(UiKit.font(900), Vector2(x, at.y + px * 0.36 * unit), words, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(px * unit), roundi(5.0 * unit), rim)
+	draw_string(UiKit.font(900), Vector2(x, at.y + px * 0.36 * unit), words, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(px * unit), Color(Color("ffe27a") if plated else Color("d9f7c9") if int(pop.price) >= 10 else Color("dfe5dc"), fade))
+	if plated: PlateArt.star(self, Vector2(x + wide + star * 0.7, at.y - px * 0.25 * unit), star * 0.6, Color(1, 1, 1, fade))
 
 func _render_room_items(items: Array = []) -> void:
 	# Rendering and picking share this exact pass, including sprite frame,
@@ -1188,8 +1210,10 @@ func _draw_recipe(identity: String, bounds: Rect2, tint := Color.WHITE) -> void:
 		# The kitchen draws its plates at one cell; a belt dish here is 0.76 of one.
 		var pitch := bounds.size.x / 0.76
 		var at := bounds.position + RecipeArt.plate_center(_recipe(identity)) * bounds.size.x
-		for layer in PlateArt.layers(art, Kitchen.plate_of(identity)):
-			sprite(str(layer[0]), at - Vector2(0, float(layer[1]) * pitch), "static", "S", 0.0, pitch, tint)
+		var level := Kitchen.level_of(identity)
+		for layer in PlateArt.layers(art, Kitchen.plate_of(identity), level):
+			sprite(str(layer[0]), at - Vector2(0, float(layer[1]) * pitch), "static", "S", 0.0, pitch * float(layer[2]), tint)
+		if level >= 0 and not _record_only: PlateArt.glints(self, at, pitch, level, time, at.x * 0.003, tint.a, reduced_motion)
 		return
 	var recipe: Dictionary = state.get("recipes", {}).get(identity, {"tier":"White", "food_cell":3 if identity == "cucumber_maki" else 2})
 	if painting_floor(): tint.a *= .28

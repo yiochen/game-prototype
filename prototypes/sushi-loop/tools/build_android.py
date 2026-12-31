@@ -81,6 +81,7 @@ def runtime_sources(source: Path) -> dict[str, Path]:
     paths.append(source / "assets/kitchen/manifest.json")
     paths.append(source / "assets/kitchen/junctions.json")
     paths.append(source / "assets/kitchen/join.json")
+    paths += [source / "assets/kitchen/star.png", source / "assets/kitchen/rays.png"]  # #94
     paths.append(source / "assets/ui/editor/manifest.json")
     paths.append(source / "assets/ui/wood-editor/manifest.json")
     paths.append(source / "assets/ui/recipes/manifest.json")
