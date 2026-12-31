@@ -73,7 +73,7 @@ func plates_are_sets() -> void:
 	check(Kitchen.plate_on(["rice"], ["rice"]) == ["rice"], "a set holds one of each")
 	for id in Kitchen.balance().recipes:
 		check(Kitchen.recipe_of(Kitchen.balance().recipes[id].has) == id, "%s is found" % id)
-	check(Kitchen.value_of(["salmon"]) == 6 and Kitchen.value_of(["rice", "tuna"]) == 16, "values")
+	check(Kitchen.value_of(["salmon"]) == 1 and Kitchen.value_of(["rice", "tuna"]) == 4 and Kitchen.value_of(["rice", "tuna"], 0) == 16, "values")
 
 func joins_serve_nigiri() -> void:
 	for pair in [["salmon", "rice"], ["rice", "salmon"]]:
@@ -81,7 +81,7 @@ func joins_serve_nigiri() -> void:
 		check(Kitchen.loose_ends(s).is_empty(), "no loose ends")
 		var served := of_kind(ticks(s, 60), "served")
 		check(served.size() >= 8, "served %d" % served.size())
-		check(served.all(func(e): return e.on == ["rice", "salmon"] and e.value == 12), "all nigiri at the nigiri's value")
+		check(served.all(func(e): return e.on == ["rice", "salmon"] and e.value == 3), "all nigiri at the nigiri's value")
 		check(int(s.ruined) == 0, "none ruined")
 
 func bad_mixes_are_ruined() -> void:

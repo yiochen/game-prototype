@@ -1,15 +1,18 @@
 {
-  "_comment": "Kitchen (#100-#106) tuning, ported from design/kitchen-104-preview/balance.js. `work_ticks`: every machine but the Bin holds a plate this long. A machine's `size` is the floor tiles it covers: 1; 2 (a body beside the work tile); 3 (the Join, in a line); 4 (the Press, two by two). A station `adds` an ingredient or `applies` a process to everything on the plate. `z`: the order ingredients draw on a plate. `add_on`: only its station puts it on a plate, never an inlet. A recipe is a set of ingredients, each with the processes it must have had (\"salmon.sear\"). A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
+  "_comment": "Kitchen (#94, #100-#106) tuning, ported from design/plater-94-preview/balance.js. `work_ticks`: every machine but the Bin holds a plate this long. A machine's `size` is the floor tiles it covers: 1; 2 (a body beside the work tile); 3 (the Join, in a line); 4 (the Press, two by two). A station `adds` an ingredient or `applies` a process to everything on the plate. `z`: the order ingredients draw on a plate. A dish sells for its recipe's `value` times its plate's `mult`, on paper times `bare`. `plates` are the Plater's levels: `price` buys one and needs `mastery` bars of dishes sent out (content/grid.json mastery_step). `catch`: the creature whose first catch unlocks an ingredient at every inlet (content/expedition.json). `add_on`: only its station puts it on a plate, never an inlet. A recipe is a set of ingredients, each with the processes it must have had (\"salmon.sear\"). A plate no recipe has room for is ruined and earns nothing. Rules: scripts/features/kitchen.gd. Layouts: one per plot shape \"inlets/outlets\" (content/grid.json); a connector is wall + row-or-column + in|out, no two on one floor tile, no inlet straight across from an outlet.",
   "size": 7,
   "tick_seconds": 0.45,
   "feed_ticks": 2,
   "belt_price": 0,
   "work_ticks": 3,
   "ingredients": {
-    "salmon": {"name": "Salmon", "value": 6, "z": 2},
-    "tuna": {"name": "Tuna", "value": 8, "z": 3},
-    "rice": {"name": "Rice", "value": 2, "z": 0},
-    "egg": {"name": "Egg", "value": 4, "z": 1},
+    "salmon": {"name": "Salmon", "value": 1, "z": 2},
+    "tuna": {"name": "Tuna", "value": 1, "z": 3},
+    "rice": {"name": "Rice", "value": 1, "z": 0},
+    "egg": {"name": "Egg", "value": 1, "z": 1},
+    "eel": {"name": "Eel", "value": 1, "z": 3.2, "catch": "storm-eel"},
+    "squid": {"name": "Ika", "value": 1, "z": 3.4, "catch": "inkfin-cuttlefish"},
+    "budai": {"name": "Budai", "value": 1, "z": 3.6, "catch": "boulderhead-parrotfish"},
     "roe": {"name": "Roe", "add_on": true, "z": 4},
     "wasabi": {"name": "Wasabi", "add_on": true, "z": 5}
   },
@@ -19,12 +22,21 @@
   },
   "machines": {
     "join": {"name": "Join", "price": 200, "size": 3},
+    "plater": {"name": "Plater", "price": 300, "size": 1, "plates": true},
     "bin": {"name": "Bin", "price": 80, "size": 1},
     "wasabi": {"name": "Wasabi", "price": 500, "size": 1, "adds": "wasabi"},
     "sear": {"name": "Sear", "price": 900, "size": 2, "applies": "sear"},
     "roe": {"name": "Roe", "price": 1500, "size": 2, "adds": "roe"},
     "press": {"name": "Press", "price": 2200, "size": 4, "applies": "press"}
   },
+  "bare": 0.25,
+  "plates": [
+    {"id": "white", "name": "White", "mult": 1, "price": 0, "mastery": 0},
+    {"id": "yellow", "name": "Yellow", "mult": 1.5, "price": 900, "mastery": 1},
+    {"id": "red", "name": "Red", "mult": 2.25, "price": 2200, "mastery": 2},
+    {"id": "blue", "name": "Blue", "mult": 3.25, "price": 5000, "mastery": 3},
+    {"id": "black", "name": "Black", "mult": 5, "price": 12000, "mastery": 4}
+  ],
   "recipes": {
     "nigiri": {"name": "Salmon nigiri", "has": ["rice", "salmon"], "value": 12},
     "tamago": {"name": "Tamago nigiri", "has": ["rice", "egg"], "value": 10},
@@ -33,7 +45,10 @@
     "seared": {"name": "Seared nigiri", "has": ["rice", "salmon.sear"], "value": 26},
     "jewel": {"name": "Roe tamago", "has": ["rice", "egg", "roe"], "value": 30},
     "deluxe": {"name": "Roe nigiri", "has": ["rice", "salmon", "roe"], "value": 34},
-    "oshi": {"name": "Pressed tuna", "has": ["rice.press", "tuna.press"], "value": 48}
+    "oshi": {"name": "Pressed tuna", "has": ["rice.press", "tuna.press"], "value": 48},
+    "unagi": {"name": "Eel nigiri", "has": ["rice", "eel.sear"], "value": 48},
+    "ika": {"name": "Ika nigiri", "has": ["rice", "squid"], "value": 54},
+    "budai": {"name": "Budai nigiri", "has": ["rice", "budai"], "value": 58}
   },
   "layouts": {
     "1/1": "W3in,N5out",

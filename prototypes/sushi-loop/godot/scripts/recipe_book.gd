@@ -1,6 +1,9 @@
 extends RefCounted
 ## Pure recipe rules: the catalog and the recipes the restaurant has discovered
-## (the dive awards them). Content/balance lives in recipe_catalog.json, never in UI.
+## (the dive awards them), and the dish log (#94): `plated` holds the best plate each
+## kitchen recipe (content/kitchen.json) has been on, `plated_new` those not yet looked at.
+## Content/balance lives in recipe_catalog.json, never in UI.
+const Kitchen = preload("res://scripts/features/kitchen.gd")
 const PATH := "res://content/recipe_catalog.json"
 
 static var _catalog: Dictionary = {}
@@ -25,7 +28,7 @@ static func initialize(config: Dictionary, state: Dictionary) -> void:
 		recipe.tier = tier(str(recipe.get("tier", source.get("tier", "White"))))
 		recipe.food_cell = int(recipe.get("food_cell", source.get("food_cell", 2)))
 	if not state.has("recipe_book"):
-		state.recipe_book = {"discovered": previously_known, "new": []}
+		state.recipe_book = {"discovered": previously_known, "new": [], "plated": {}, "plated_new": []}
 
 static func valid(config: Dictionary, state: Dictionary) -> bool:
 	var definition := catalog()
@@ -43,9 +46,27 @@ static func valid(config: Dictionary, state: Dictionary) -> bool:
 			unique[id] = true
 	for id in book.new:
 		if not id in book.discovered: return false
-	return true
+	if not book.get("plated") is Dictionary or not book.get("plated_new") is Array: return false
+	for id in book.plated:
+		if not Kitchen.balance().recipes.has(id) or not Kitchen.is_level(book.plated[id]): return false
+	return book.plated_new.all(func(id): return book.plated.has(id))
+
+static func normalize(state: Dictionary) -> void:
+	for id in state.recipe_book.plated: state.recipe_book.plated[id] = int(state.recipe_book.plated[id])
+
+## A Plater finished a dish. True the first time it is made.
+static func plate(state: Dictionary, dish: String, level: int) -> bool:
+	var book: Dictionary = state.recipe_book
+	var first: bool = not book.plated.has(dish)
+	if first: book.plated_new.append(dish)
+	book.plated[dish] = maxi(level, int(book.plated.get(dish, level)))
+	return first
 
 static func command(config: Dictionary, state: Dictionary, request: Dictionary) -> Dictionary:
+	# The new marks go once the player has looked (#94): the dish log, an inlet's picker.
+	match request.type:
+		"dish_log_seen": state.recipe_book.plated_new = []; return {"ok": true, "changed": true}
+		"ingredients_seen": state.recipe_book.new = []; return {"ok": true, "changed": true}
 	var id := str(request.get("recipe_id", ""))
 	if not config.recipes.has(id): return {"ok":false, "reason":"unknown_recipe"}
 	if request.type == "discover_recipe":

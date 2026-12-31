@@ -36,6 +36,10 @@ extends Control
 ## - Outside Build: tap an inlet to pick what it sends. Each outlet has a tag (#93)
 ##   showing where its pipe goes; the tag or the outlet leads to link mode on the pier.
 ##   An outlet with no pipe throws its plates away.
+## - The Plater (#94, design/plater-94-preview/, approved 2026-12-27) is the last touch: its
+##   dome puts a dish on a coloured plate in a burst of stars. Tapped outside Build it
+##   opens its sheet (plater_sheet.gd); a dish plated for the first time gets a card
+##   (dish_news.gd) that flies into the Dishes pill, which opens the log (dish_log.gd).
 signal leave_requested
 ## An outlet's tag (#93): choose where its pipe goes, on the pier.
 signal pipe_requested(outlet: int)
@@ -53,6 +57,11 @@ const UiChip = preload("res://scripts/ui/ui_chip.gd")
 const PopupSkin = preload("res://scripts/maple_popup_skin.gd")
 const PlateArt = preload("res://scripts/kitchen/plate_art.gd")
 const UiOutletTag = preload("res://scripts/ui/ui_outlet_tag.gd")
+const PlaterSheet = preload("res://scripts/kitchen/plater_sheet.gd")
+const DishLog = preload("res://scripts/kitchen/dish_log.gd")
+const DishNews = preload("res://scripts/kitchen/dish_news.gd")
+const PickerCard = preload("res://scripts/kitchen/picker_card.gd")
+const ExpeditionBook = preload("res://scripts/expedition/expedition_book.gd")
 const KitchenLayer = preload("res://scripts/kitchen/kitchen_layer.gd")
 const TINT = preload("res://scripts/kitchen/tint.gdshader")
 const UiMotion = preload("res://scripts/ui/ui_motion.gd")
@@ -88,19 +97,26 @@ const BUMP := 0.26
 ## The Press's kit direction for each way round.
 const PRESS_WAY := {"ES": "S", "NE": "E", "WN": "N", "SW": "W"}
 ## How far up a tool waits, from where it is modelled, in cells.
-const REST := {"wasabi": 0.2, "press": 0.12}
+const REST := {"plater": 0.3, "wasabi": 0.2, "press": 0.12}
 ## When a station's plate changes, in ticks into the job.
-const SWAP := {"wasabi": 1.7, "roe": 2.0, "press": 1.5, "sear": 1.9}
+const SWAP := {"plater": 1.7, "wasabi": 1.7, "roe": 2.0, "press": 1.5, "sear": 1.9}
 ## How far a station reaches up, in cells, for its outline and buttons.
-const HIGH := {"wasabi": 0.75, "roe": 0.6, "sear": 0.7, "press": 0.85}
+const HIGH := {"plater": 0.75, "wasabi": 0.75, "roe": 0.6, "sear": 0.7, "press": 0.85}
 ## A station's picture: its way round, belt in and out, then the box round its own tile
 ## in cells (left, right, up, down).
-const PICTURE := {"wasabi": ["o", "W", "E", -0.6, 0.6, 1.62, 0.55], "sear": ["E", "W", "S", -0.6, 1.6, 1.62, 0.55],
+const PICTURE := {"plater": ["o", "W", "E", -0.6, 0.6, 1.62, 0.55], "wasabi": ["o", "W", "E", -0.6, 0.6, 1.62, 0.55], "sear": ["E", "W", "S", -0.6, 1.6, 1.62, 0.55],
 	"roe": ["E", "W", "S", -0.6, 1.6, 1.42, 0.55], "press": ["NE", "W", "S", -0.6, 1.6, 2.45, 0.55]}
 ## A card in the build sheet and the gap after it, in kit px.
 const CARD := 80.0
 const CARD_GAP := 4.0
+## A lifted machine's picture, in kit px.
+const LIFT := {"join": Vector2(150.0, 91.0), "bin": Vector2(150.0, 91.0), "plater": Vector2(56.0, 101.0)}
+## The Plater's burst: how long it lasts, when it starts (ticks into the job) and its gold.
+const BURST := 1.1
+const REVEAL := 2.15
+const GOLDS := [Color("fff3c4"), Color("ffe27a"), Color("ffd15a"), Color("ffe27a"), Color("ffc83a")]
 static var _glow: GradientTexture2D
+static var _shine: GradientTexture2D
 
 ## Runs a session command and returns its result (the game sets it).
 var dispatch: Callable
@@ -128,6 +144,18 @@ var _departing: Array = []
 var _dropping: Array = []         # plates going into a Bin: {on, tile, from, tick: when they set off}
 var _event_tick := 0
 var _rises: Array = []
+var _bursts: Array = []           # {tile, level, t: when it started}
+var _shone: Dictionary = {}       # Plater tile -> the job whose burst has played
+var plater_sheet: PlaterSheet
+## The Plater whose sheet is open, or "".
+var sheet_for := ""
+var log_pill: UiHud
+var dish_log: DishLog
+var news: DishNews
+var plates_button: GameButton
+var _book: Dictionary = {}        # the recipe book: dishes plated, new marks
+var _caught: Array = []           # species caught so far
+var _pipes: Dictionary = {}       # the mastery the sheet shows
 var _glass: Dictionary = {}
 var _press := Vector2.INF
 var _finger := -1
@@ -208,20 +236,38 @@ func _init() -> void:
 	sell_button = _button("Sell", GameButton.Tone.MAPLE)
 	sell_button.cost_icon = UiKit.art("currency/cash")
 	sell_button.pressed.connect(sell_active)
-	for b in [turn_button, sell_button]: b.caption_px = 16.0; add_child(b); b.hide()
+	plates_button = _button("Plates", GameButton.Tone.SECONDARY, "upgrade")
+	plates_button.accessibility_name = "See the selected Plater's plates"
+	plates_button.pressed.connect(func():
+		var mid: String = active
+		tapped.emit()
+		set_building(false)
+		open_plater(mid))
+	for b in [turn_button, plates_button, sell_button]: b.caption_px = 16.0; add_child(b); b.hide()
 	picker = UiBox.new(UiKit.panel()); picker.mouse_filter = Control.MOUSE_FILTER_STOP; add_child(picker)
 	picker_title = Label.new(); picker_title.text = "This inlet sends"; picker_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picker_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; picker_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	picker_title.add_theme_font_override("font", UiKit.font(900)); picker_title.add_theme_color_override("font_color", UiKit.INK)
 	picker.add_child(picker_title)
 	for item in Kitchen.inlet_items() + [null]:
-		var b := _button(str(Kitchen.balance().ingredients[item].name) if item != null else "Nothing", GameButton.Tone.SECONDARY)
+		var b := PickerCard.new(item)
 		b.pressed.connect(func(): _pick(item))
 		picker.add_child(b)
 		picker_buttons.append(b)
 		picker_items.append(item)
+	log_pill = UiHud.new(); add_child(log_pill); log_pill.hide()
+	log_pill.pressed.connect(func(): tapped.emit(); open_log())
+	plater_sheet = PlaterSheet.new(); add_child(plater_sheet)
+	plater_sheet.closed.connect(func(): tapped.emit(); close_plater())
+	plater_sheet.buy_requested.connect(_buy_plate)
+	plater_sheet.refused.connect(func(why: String, at: Vector2): say(why, true, at))
+	news = DishNews.new(); add_child(news)
+	news.pressed.connect(func(): tapped.emit(); open_log())
+	news.away.connect(func(): if log_pill.visible and not reduced_motion: UiMotion.bump(log_pill, 1.12))
 	lift_layer = KitchenLayer.new(); lift_layer.paint = _paint_lift; add_child(lift_layer); lift_layer.hide()
 	tip = UiTip.new(); tip.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tip); tip.hide()
+	dish_log = DishLog.new(); add_child(dish_log)
+	dish_log.closed.connect(func(): tapped.emit(); close_log())
 	hide()
 
 func _button(text_value: String, tone: int, glyph_name := "") -> GameButton:
@@ -281,6 +327,15 @@ func open(plot: String, snapshot: Dictionary) -> void:
 	_departing.clear()
 	_dropping.clear()
 	_rises.clear()
+	_bursts.clear()
+	_shone.clear()
+	sheet_for = ""
+	plater_sheet.hide()
+	dish_log.hide()
+	news.dismiss()
+	for pictured in [plater_sheet, dish_log]: pictured.use_art(art)
+	news.picture.art = art
+	for b in picker_buttons: b.picture.art = art
 	_dim = 1.0
 	refresh(snapshot, [])
 	show()
@@ -290,23 +345,30 @@ func open(plot: String, snapshot: Dictionary) -> void:
 func refresh(snapshot: Dictionary, events: Array) -> void:
 	kitchen = snapshot.get("kitchens", {}).get(key, {})
 	coins = int(snapshot.get("coins", 0))
+	_book = snapshot.get("recipe_book", {})
+	_caught = snapshot.get("caught", [])
+	_pipes = snapshot.get("pipes", {})
 	_outs = []
 	for p in snapshot.get("grid", {}).get("plots", []):
 		if p.key == key: _outs = p.get("outs", [])
 	_per_tick = maxi(1, roundi(float(Kitchen.balance().tick_seconds) / 0.05))
 	if active is String and Kitchen.belt(kitchen, active) == null: active = null
+	if sheet_for != "" and not kitchen.get("machines", {}).has(sheet_for): close_plater()
 	_beat = clampf(float(kitchen.get("steps", 0)) / float(_per_tick), 0.0, 1.0)
 	for event in events:
 		match str(event.get("kind", "")):
 			"tick":
 				_departing.clear()
 				_event_tick = int(event.tick)
-			"binned": _dropping.append({"on": event.on, "tile": event.tile, "from": event.from, "tick": _event_tick})
-			"merged", "worked": if event.ruined: _tell_ruined(event)
+			"binned": _dropping.append({"on": event.on, "level": int(event.get("level", Kitchen.PAPER)), "tile": event.tile, "from": event.from, "tick": _event_tick})
+			"merged", "worked":
+				if event.ruined: _tell_ruined(event)
+				if event.get("first", false): _tell_new(event)
 			"served", "cleared":
 				var c := Kitchen.connector(kitchen, int(event.connector))
-				_departing.append({"tile": event.tile, "on": event.on, "side": str(c.get("wall", "S"))})
+				_departing.append({"tile": event.tile, "on": event.on, "level": int(event.get("level", Kitchen.PAPER)), "side": str(c.get("wall", "S"))})
 	if cash.amount != coins: cash.set_amount(coins)
+	if sheet_for != "": plater_sheet.show_state(kitchen, sheet_for, _pipes, coins)
 	_refresh_controls()
 	queue_redraw()
 
@@ -318,8 +380,62 @@ func _tell_ruined(event: Dictionary) -> void:
 	_told[mix] = true
 	say("Ruined: no dish has " + mix, true, tile_base(event.tile) - Vector2(0, 0.9 * cell))
 
-## Android Back: drop what is dragged where it was, close the picker, then the selection, then Build; false when there is nothing left to close.
+## A dish's first time on a plate.
+func _tell_new(event: Dictionary) -> void:
+	if not visible: return
+	news.reduced_motion = reduced_motion
+	news.layout(area, _news_top(), unit)
+	news.tell(str(event.dish), int(event.level))
+
+## Over the Dishes pill, or up by the HUD while Build or a sheet has the bottom.
+func _news_top() -> float:
+	if building or sheet_for != "": return pier.position.y + pier.size.y + 18.0 * unit
+	return minf(area.position.y + 640.0 * unit, log_pill.position.y - (DishNews.HEIGHT + 16.0) * unit)
+
+# ---------------------------------------------------------------- the Plater's sheet and the log
+
+func open_plater(mid: String) -> void:
+	_close_picker()
+	sheet_for = mid
+	plater_sheet.show_state(kitchen, mid, _pipes, coins)
+	plater_sheet.open_sheet(reduced_motion)
+	news.layout(area, _news_top(), unit)
+	_refresh_controls()
+
+func close_plater() -> void:
+	if sheet_for == "": return
+	sheet_for = ""
+	plater_sheet.hide()
+	if visible: grab_focus(true)
+	_refresh_controls()
+
+func _buy_plate(level: int) -> void:
+	if sheet_for == "": return
+	tapped.emit()
+	var mid := sheet_for
+	var result := _send({"type": "kitchen_plater_upgrade", "kitchen": key, "tile": mid, "level": level})
+	if not result.get("ok", false):
+		if result.has("why"): say(str(result.why), true, Vector2(area.get_center().x, plater_sheet.box.position.y + 40.0 * unit))
+		return
+	_rises.append({"at": tile_base(mid), "amount": -int(result.price), "t": _time})
+	_bursts.append({"tile": mid, "level": level, "t": _time})
+
+func open_log() -> void:
+	_close_picker()
+	news.dismiss()
+	dish_log.open_log(_book.get("plated", {}), _caught, reduced_motion)
+	if not _book.get("plated_new", []).is_empty(): _send({"type": "dish_log_seen"})
+
+func close_log() -> void:
+	if not dish_log.visible: return
+	dish_log.hide()
+	if visible: grab_focus(true)
+
+## Android Back and Escape: close the log, drop what is dragged where it was, close the
+## Plater's sheet, the picker, then the selection, then Build; false when there is nothing left to close.
 func back() -> bool:
+	if dish_log.visible: close_log(); return true
+	if sheet_for != "": close_plater(); return true
 	if not drag.is_empty(): _end_drag(); return true
 	if picker_for >= 0: _close_picker(); return true
 	if building and active != null: select(null); return true
@@ -365,8 +481,14 @@ func layout(scene: Rect2, inset: float, sky := 0.0) -> void:
 	_scroll_shelf(shelf_at)
 	joint_layer.queue_redraw()
 	turn_button.size = Vector2(76.0, 46.0) * k
+	plates_button.size = Vector2(104.0, 46.0) * k
 	sell_button.size = Vector2(128.0, 46.0) * k
-	for b in [turn_button, sell_button]: b.fit(k)
+	for b in [turn_button, plates_button, sell_button]: b.fit(k)
+	log_pill.set_meta("count", -1)
+	_place_log_pill()
+	plater_sheet.layout(scene, k)
+	dish_log.layout(scene, k)
+	news.layout(scene, _news_top(), k)
 	_layout_picker()
 	_refresh_controls()
 
@@ -398,26 +520,36 @@ func _show_card(id: String) -> void:
 func _layout_picker() -> void:
 	var k := unit
 	picker.configure(UiKit.panel(), k)
-	var cols := 3
-	var bw := 104.0 * k
-	var bh := 48.0 * k
+	var cols := 4
+	var step: Vector2 = (PickerCard.SIZE + Vector2(6.0, 6.0)) * k
 	var rows := ceili(float(picker_buttons.size()) / cols)
-	picker.size = Vector2(cols * bw + (cols + 1) * 8.0 * k, 40.0 * k + rows * (bh + 8.0 * k) + 8.0 * k)
-	picker_title.position = Vector2.ZERO
-	picker_title.size = Vector2(picker.size.x, 40.0 * k)
+	picker.size = Vector2(cols * step.x + 18.0 * k, 38.0 * k + rows * step.y + 7.0 * k)
+	picker_title.position = Vector2(0, 8.0 * k)
+	picker_title.size = Vector2(picker.size.x, 24.0 * k)
 	picker_title.add_theme_font_size_override("font_size", maxi(8, roundi(15.0 * k)))
 	for i in picker_buttons.size():
-		var b: GameButton = picker_buttons[i]
-		b.size = Vector2(bw, bh)
-		b.position = Vector2(8.0 * k + (i % cols) * (bw + 8.0 * k), 40.0 * k + floori(i / float(cols)) * (bh + 8.0 * k))
-		b.fit(k)
+		picker_buttons[i].fit(k)
+		picker_buttons[i].position = Vector2(12.0 * k + (i % cols) * step.x, 38.0 * k + floori(i / float(cols)) * step.y)
+
+## "Dishes N", centred at the bottom.
+func _place_log_pill() -> void:
+	var made: int = _book.get("plated", {}).size()
+	if int(log_pill.get_meta("count", -1)) != made:
+		log_pill.set_meta("count", made)
+		log_pill.setup({"glyph": "book", "text": "Dishes  %d" % made, "dot": not _book.get("plated_new", []).is_empty()}, unit)
+		log_pill.accessibility_name = "Dish log, %d made" % made
+		log_pill.position = Vector2(area.get_center().x - log_pill.size.x * 0.5, area.end.y - 34.0 * unit - log_pill.size.y)
+		news.pill = Rect2(log_pill.position, log_pill.size)
+	log_pill.set_dot(not _book.get("plated_new", []).is_empty())
 
 func set_building(on: bool) -> void:
 	building = on
 	active = null
+	close_plater()
 	_scroll_shelf(0.0)
 	_end_drag()
 	_close_picker()
+	news.layout(area, _news_top(), unit)
 	_refresh_controls()
 
 func select(head: Variant) -> void:
@@ -426,6 +558,8 @@ func select(head: Variant) -> void:
 
 func _refresh_controls() -> void:
 	sheet.visible = building
+	_place_log_pill()
+	log_pill.visible = not building and sheet_for == ""
 	var label := "Done" if building else "Build"
 	if build_pill.label != label:
 		build_pill.accessibility_name = label
@@ -441,7 +575,14 @@ func _refresh_controls() -> void:
 	picker.visible = picker_for >= 0
 	if picker_for >= 0:
 		var c := Kitchen.connector(kitchen, picker_for)
-		for i in picker_buttons.size(): picker_buttons[i].selected = c.get("item") == picker_items[i]
+		for i in picker_buttons.size():
+			var item: Variant = picker_items[i]
+			picker_buttons[i].put(item != null and not Kitchen.unlocked(item, _caught), c.get("item") == item, item != null and _new_catches().has(Kitchen.catch_of(item)))
+
+## The species whose ingredient no picker has shown yet.
+func _new_catches() -> Array:
+	var fresh: Array = _book.get("new", [])
+	return [] if fresh.is_empty() else _caught.filter(func(id): return fresh.has(str(ExpeditionBook.species(id).recipe)))
 
 ## One tag per outlet, over its hatch; out of the way while building.
 func _place_outlet_tags() -> void:
@@ -454,7 +595,7 @@ func _place_outlet_tags() -> void:
 		outlet_tags.append(tag)
 	for i in outlet_tags.size():
 		var tag: UiOutletTag = outlet_tags[i]
-		tag.visible = i < outlets.size() and i < _outs.size() and not building
+		tag.visible = i < outlets.size() and i < _outs.size() and not building and sheet_for == ""
 		if not tag.visible: continue
 		var c: Dictionary = outlets[i]
 		var state := [key, str(_outs[i].to), area, cell, int(c.id)]
@@ -478,20 +619,22 @@ func _place_actions(machine: Dictionary) -> void:
 	var shown := building and drag.is_empty() and not machine.is_empty()
 	turn_button.visible = shown and machine.axis != "o"
 	sell_button.visible = shown
+	plates_button.visible = shown and machine.id == "plater" and int(machine.level) + 1 < Kitchen.balance().plates.size()
 	if not shown: return
-	var price := UiMotion.grouped(Kitchen.machine_price(machine.id))
+	var price := UiMotion.grouped(Kitchen.worth_of(machine))
 	if sell_button.cost != price:
 		sell_button.cost = price
 		sell_button.accessibility_name = "Sell the selected machine for %s" % price
 	var gap := 8.0 * unit
-	var beside := turn_button.size.x + gap if turn_button.visible else 0.0
+	var first: GameButton = plates_button if plates_button.visible else turn_button
+	var beside := first.size.x + gap if first.visible else 0.0
 	var width := beside + sell_button.size.x
 	var at := tile_base(active)
 	var block := _block_rect(active, machine.axis)
 	var top := minf(at.y - 2.05 * cell, block.position.y - (float(HIGH.get(machine.id, 0.0)) + 0.1) * cell) - 50.0 * unit
 	if top < pier.position.y + pier.size.y + gap: top = block.end.y + 1.2 * cell
-	turn_button.position = Vector2(clampf(at.x - width * 0.5, area.position.x + gap, area.end.x - gap - width), top)
-	sell_button.position = Vector2(turn_button.position.x + beside, top)
+	first.position = Vector2(clampf(at.x - width * 0.5, area.position.x + gap, area.end.x - gap - width), top)
+	sell_button.position = Vector2(first.position.x + beside, top)
 
 # ---------------------------------------------------------------- geometry
 
@@ -605,6 +748,12 @@ func _gui_input(event: InputEvent) -> void:
 			_begin_drag(machine.id, _grab, machine.axis)
 		if not drag.is_empty(): _aim(event.position + _grab_offset)
 
+## Escape closes what is open, as Android Back does.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
+		if not back(): leave_requested.emit()
+		get_viewport().set_input_as_handled()
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and tip != null:
 		_finger = -1
@@ -678,7 +827,7 @@ func _begin_drag(id: String, from: String, axis: String) -> void:
 	_close_picker()
 	drag = {"id": id, "from": from, "axis": axis, "at": "", "ok": false}
 	_drag_after = {}
-	lift_layer.size = (Vector2(150.0, 91.0) if id in ["join", "bin"] else Vector2(110.0, 110.0)) * unit
+	lift_layer.size = LIFT.get(id, Vector2(110.0, 110.0)) * unit
 	lift_layer.queue_redraw()
 	if tip.visible: _tip_seconds = 0.0; tip.dismiss()
 	_refresh_controls()
@@ -823,6 +972,12 @@ func tap(p: Vector2) -> void:
 			_open_picker(hatch)
 		else: _pipe_from(Kitchen.outlet_index(kitchen, hatch))
 		return
+	var piece := _belt_at(p)
+	var mid := Kitchen.machine_at(kitchen, piece) if piece != "" else ""
+	if mid != "" and kitchen.machines[mid].id == "plater":
+		tapped.emit()
+		open_plater(mid)
+	else: close_plater()
 
 func _lay(g: Dictionary) -> void:
 	tapped.emit()
@@ -846,6 +1001,7 @@ func remove_active() -> void:
 	if _send({"type": "kitchen_erase", "kitchen": key, "tile": active}).get("ok", false): select(back)
 
 func _open_picker(id: int) -> void:
+	close_plater()
 	picker_for = id
 	var c := Kitchen.connector(kitchen, id)
 	var h := _hatch_at(c)
@@ -860,9 +1016,14 @@ func _close_picker() -> void:
 	if picker_for < 0: return
 	picker_for = -1
 	_refresh_controls()
+	if not _new_catches().is_empty(): _send({"type": "ingredients_seen"})
 
 func _pick(item: Variant) -> void:
 	if picker_for < 0: return
+	if item != null and not Kitchen.unlocked(item, _caught):
+		var card: PickerCard = picker_buttons[picker_items.find(item)]
+		say("Catch it on a dive first", false, picker.position + card.position + Vector2(card.size.x * 0.5, 0))
+		return
 	tapped.emit()
 	_send({"type": "kitchen_set_inlet", "kitchen": key, "id": picker_for, "item": item})
 	_close_picker()
@@ -906,16 +1067,23 @@ func _process(delta: float) -> void:
 		joint_layer.visible = not bins.is_empty()
 		joint_layer.queue_redraw()
 	if joint_layer.visible: joint_layer.material.set_shader_parameter("amount", 0.42 + 0.1 * sin(_time * 4.0))
+	for mid in kitchen.get("machines", {}):
+		var machine: Dictionary = kitchen.machines[mid]
+		if machine.work == null or machine.id != "plater" or _into_work(machine) <= REVEAL: continue
+		if _shone.get(mid, -1) == int(machine.work.began): continue
+		_shone[mid] = int(machine.work.began)
+		_bursts.append({"tile": mid, "level": int(machine.work.level), "t": _time})
+	_bursts = _bursts.filter(func(b): return _time - float(b.t) < BURST)
 	queue_redraw()
 
 # ---------------------------------------------------------------- drawing
 
 func _seconds() -> float: return 0.0 if reduced_motion else _time
 
-func _sprite(identity: String, at: Vector2, direction := "S", seconds := 0.0, tint := Color.WHITE) -> void:
+func _sprite(identity: String, at: Vector2, direction := "S", seconds := 0.0, tint := Color.WHITE, grow := 1.0) -> void:
 	var drawn: Array = art.frame_draw(identity, "static", direction, seconds)
 	if drawn.is_empty(): return
-	var registered: Rect2 = art.registered_rect(identity, at, cell, "static", direction)
+	var registered: Rect2 = art.registered_rect(identity, at, cell * grow, "static", direction)
 	var trim: Rect2 = drawn[2]
 	var target := Rect2(registered.position + trim.position * registered.size, trim.size * registered.size)
 	_canvas.draw_texture_rect_region(drawn[0], target, drawn[1], Color(tint, tint.a * _dimmer), false)
@@ -969,24 +1137,27 @@ func _belt_tile(k: String, at: Vector2, seconds: float, st: Dictionary, tint := 
 	_sprite(str(parts.deck), at, direction, 0.0 if shape[2] else seconds, tint)
 	for part in parts.lips: _sprite(str(parts.lips[part]), at, direction, 0.0, tint)
 
-## A plate and what is on it (PlateArt's layers). A set no recipe allows is mush.
-func _plate(on: Array, at: Vector2, alpha := 1.0) -> void:
+## Food on its paper, or on a plate of `level`, with its glints (PlateArt). A set no
+## recipe allows is mush.
+func _plate(on: Array, at: Vector2, alpha := 1.0, level := Kitchen.PAPER) -> void:
 	var p := at - Vector2(0, deck())
 	var tint := Color(1, 1, 1, alpha)
 	if Kitchen.ruined(on):
 		_kit("plate-ruined-S", p, tint)
 		_fumes(p, alpha)
 		return
-	for layer in PlateArt.layers(art, on): _sprite(layer[0], p - Vector2(0, float(layer[1]) * cell), "S", 0.0, tint)
+	for layer in PlateArt.layers(art, on, level): _sprite(layer[0], p - Vector2(0, float(layer[1]) * cell), "S", 0.0, tint, layer[2])
+	if level >= 0: PlateArt.glints(_canvas, p, cell, level, _seconds(), p.x / unit * 0.003, alpha * _dimmer, reduced_motion)
 
 ## The plate on a tile. One a station is working on changes part way through, the
 ## Sear's little by little.
 func _tile_plate(k: String, p: Dictionary, at: Vector2) -> void:
 	var machine: Dictionary = kitchen.machines.get(k, {})
-	if not Kitchen.is_station(kitchen, k) or machine.work == null: _plate(p.on, at); return
+	if not Kitchen.is_station(kitchen, k) or machine.work == null: _plate(p.on, at, 1.0, int(p.get("level", Kitchen.PAPER))); return
 	var e := _into_work(machine)
 	if machine.id != "sear" or Kitchen.ruined(machine.work.on):
-		_plate(machine.work.was if e < float(SWAP[machine.id]) else machine.work.on, at)
+		if e < float(SWAP[machine.id]): _plate(machine.work.was, at)
+		else: _plate(machine.work.on, at, 1.0, int(machine.work.get("level", Kitchen.PAPER)))
 		return
 	_plate(machine.work.was, at)
 	if e > 1.2: _plate(machine.work.on, at, _smooth((e - 1.2) / 1.3))
@@ -1056,7 +1227,7 @@ func _dropping_items() -> Array:
 		var turn := 0.0 if reduced_motion else g
 		var p := at + Vector2(0, turn * 0.2 * cell)
 		out.append([row, 2.0, func(): _faded(func():
-			_about(p - Vector2(0, deck()), turn * 0.5, Vector2.ONE * (1.0 - 0.35 * turn), func(): _plate(d.on, p, 1.0 - g)))])
+			_about(p - Vector2(0, deck()), turn * 0.5, Vector2.ONE * (1.0 - 0.35 * turn), func(): _plate(d.on, p, 1.0 - g, d.level)))])
 	return out
 
 # ---------------------------------------------------------------- the stations
@@ -1084,6 +1255,11 @@ func _station_items(st: Dictionary, mid: String, alpha := 1.0) -> Array:
 		out.append([m.y, 1.0, func(): _kit("join-frame-back-S", at, tint)])
 		out.append([m.y, 2.9, func(): _kit("wasabi-bar-S", at, tint)])
 		out.append([m.y, 3.0, func(): _kit("wasabi-tool-S", at - Vector2(0, _tool_up(st, mid) * HEIGHT * cell), tint)])
+		out.append([m.y, 3.2, func(): _kit("join-frame-front-S", at, tint)])
+		return out
+	if id == "plater":
+		out.append([m.y, 1.0, func(): _kit("join-frame-back-S", at, tint)])
+		out.append([m.y, 3.0, func(): _kit("plater-dome-%s-S" % Kitchen.balance().plates[int(machine.level)].id, at - Vector2(0, _tool_up(st, mid) * HEIGHT * cell), tint)])
 		out.append([m.y, 3.2, func(): _kit("join-frame-front-S", at, tint)])
 		return out
 	var corner := float(join_kit().frameCorner)
@@ -1116,12 +1292,34 @@ func _tool_up(st: Dictionary, mid: String) -> float:
 	var rest: float = REST[machine.id]
 	if machine.work == null: return rest
 	var e := _into_work(machine)
+	if machine.id == "plater":
+		if reduced_motion: return 0.0 if e >= 1.0 and e < 2.3 else rest
+		# Down over the food, a rattle, then up off the plate.
+		return rest * (1.0 - _smooth((e - 0.75) / 0.5) + _smooth((e - 2.05) / 0.6)) + (absf(sin(e * 12.0)) * 0.025 if e > 1.3 and e < 2.0 else 0.0)
 	var low := 0.03 if machine.id == "wasabi" else -0.18
 	if reduced_motion: return low if e >= 1.0 and e < 2.6 else rest
 	if e < 1.0: return rest
 	if machine.id == "wasabi": return minf(rest, rest * (1.0 - _smooth((e - 1.0) / 0.6) + _smooth((e - 2.0) / 0.8)) + low)
 	var down := clampf((e - 1.0) / 0.45, 0.0, 1.0)
 	return rest - (rest - low) * (down * down - _smooth((e - 2.2) / 0.75))
+
+## The reveal: gold light and stars flying out as the dome lifts off the plate (only the
+## light under reduced motion). `f` runs 0 to 1.
+func _burst(p: Vector2, level: int, f: float) -> void:
+	if _shine == null:
+		_shine = GradientTexture2D.new(); _shine.width = 64; _shine.height = 64
+		_shine.fill = GradientTexture2D.FILL_RADIAL; _shine.fill_from = Vector2(0.5, 0.5); _shine.fill_to = Vector2(1.0, 0.5)
+		_shine.gradient = Gradient.new(); _shine.gradient.colors = PackedColorArray([Color(1.0, 0.941, 0.706, 0.95), Color(1.0, 0.843, 0.353, 0.0)])
+	var reach := Vector2(0.75, 0.75) * cell
+	_canvas.draw_texture_rect(_shine, Rect2(p - reach, reach * 2.0), false, Color(1, 1, 1, _dimmer * (1.0 - f)))
+	if reduced_motion: return
+	var out := 1.0 - pow(1.0 - f, 3.0)
+	var n := 7 + level
+	for i in n:
+		var odd := i % 2 == 1
+		var r := (0.35 + (0.62 + 0.07 * level) * out * (0.75 if odd else 1.0)) * cell
+		var at := p + Vector2.from_angle(i * TAU / n + 0.3) * Vector2(r, r * 0.85)
+		PlateArt.star(_canvas, at, (0.13 if odd else 0.2 + 0.015 * level) * cell * (1.0 - f * 0.6), Color(Color.WHITE if odd else GOLDS[level], _dimmer * minf(1.0, 2.2 * (1.0 - f))), f * 1.4 + i)
 
 ## The Sear's flame: tongues from the burner down onto the plate, and their glow.
 func _flame(at: Vector2, e: float, alpha: float) -> void:
@@ -1282,7 +1480,7 @@ func _paint_machine(layer: KitchenLayer, id: String) -> void:
 			var box: Array = PICTURE[id]
 			cell = minf(layer.size.x / (box[4] - box[3]), layer.size.y / (box[5] + box[6]))
 			origin = layer.size * 0.5 + Vector2(-(box[3] + box[4]) * 0.5, (box[5] - box[6]) * 0.5) * cell - Vector2(3.5, 3.5) * cell
-			_draw_machine({"tick": 0, "plates": {}, "machines": {"3,3": {"id": id, "axis": box[0], "work": null}},
+			_draw_machine({"tick": 0, "plates": {}, "machines": {"3,3": {"id": id, "axis": box[0], "level": 0, "work": null}},
 				"belts": {"3,3": {"ins": [box[1]], "outs": [box[2]]}}}, "3,3")
 			return
 		cell = minf(layer.size.x / 3.3, layer.size.y / 2.0)
@@ -1356,7 +1554,7 @@ func _draw() -> void:
 		var from := tile_base(d.tile)
 		var to := _wall_point(d.tile, d.side, 0.75)
 		var at := from.lerp(to, eased)
-		if q < 1.0: items.append([Kitchen.xy(d.tile).y, 2.0, func(): _faded(func(): _plate(d.on, at, 1.0 - q * 0.6))])
+		if q < 1.0: items.append([Kitchen.xy(d.tile).y, 2.0, func(): _faded(func(): _plate(d.on, at, 1.0 - q * 0.6, d.level))])
 	var west_x := origin.x - WALL * cell / 2.0
 	var east_x := origin.x + N * cell + WALL * cell / 2.0
 	for y in N:
@@ -1375,6 +1573,8 @@ func _draw() -> void:
 		items.append([_hatch_row(c), 4.5, func(): _hatch(c, t)])
 		# A side hatch's metal lip lies on the floor: the belt runs over it.
 		if c.wall in ["W", "E"]: items.append([_hatch_row(c), -1.0, func(): _kit("hatch-lip-%s" % FACE[c.wall], _hatch_at(c))])
+	for b in _bursts:
+		if kitchen.machines.has(b.tile): items.append([N, 9.0, func(): _faded(func(): _burst(tile_base(b.tile) - Vector2(0, deck()), b.level, (_time - float(b.t)) / BURST))])
 	_draw_items(items)
 	if active is String: _selected(active)
 	for k in loose:

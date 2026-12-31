@@ -123,7 +123,7 @@ func run() -> void:
 	check(state().connectors[0].item == "salmon" and not screen().picker.visible, "picking salmon sets the inlet")
 	for i in 400: app.session.advance(0.05)
 	await live(3)
-	check(int(state().served) > 0 and int(app.session.snapshot().pipes.mastery) == int(state().served), "the line sends its dishes down the pipe (%d)" % int(state().served))
+	check(int(state().served) > 0 and int(app.session.snapshot().pipes.mastery) == 0, "the line sends its salmon down the pipe, no dish yet (%d)" % int(state().served))
 	await tap_at(screen().point_for(outlet) - Vector2(0, 0.3 * screen().cell) + screen().get_global_rect().position)
 	await settled()
 	check(app.grid_screen.visible and app.grid_screen._linking == {"from": PLOT, "outlet": Kitchen.outlet_index(state(), outlet)}, "tapping an outlet chooses where its pipe goes, on the pier")

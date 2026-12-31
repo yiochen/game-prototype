@@ -116,7 +116,7 @@ func run() -> void:
 		if ui.overlay == "award": break
 		if live() != null: live().protection = 1.0
 		await process_frame
-	check(ui.overlay == "award" and ui.award.name.text == "Budai sashimi", "the award names Budai sashimi")
+	check(ui.overlay == "award" and ui.award.name.text == "Budai", "the award names Budai")
 	await create_timer(0.6).timeout
 	await capture("07-award")
 	print("Expedition reef captures: %d failures" % failures.size())

@@ -1,7 +1,7 @@
 extends RefCounted
-## Kitchen (#100, #101, #103-#106): a 7x7 room, wall connectors, the belt drawn between
+## Kitchen (#94, #100, #101, #103-#106): a 7x7 room, wall connectors, the belt drawn between
 ## them and the machines standing on it. Headless; ported from
-## design/kitchen-104-preview/engine.js (approved 2026-12-26).
+## design/plater-94-preview/engine.js (approved 2026-12-27).
 ##
 ## - Connectors sit in the walls. An inlet sends plates into the floor tile in
 ##   front of it (its mouth); an outlet takes plates from its mouth. Their places
@@ -30,6 +30,10 @@ extends RefCounted
 ##   then the plate goes on. Wasabi and Roe add their ingredient, which no inlet sends;
 ##   Sear and Press run their process on everything on the plate. A plate it has nothing
 ##   to do to (it already has it, or it is ruined) goes straight through.
+## - Food rides on paper. The Plater, a one-tile station, puts a finished dish on a plate of
+##   its own level's colour and lets anything else through. On paper a dish sells for
+##   `bare` of its price, on a plate for the plate's `mult` (#94). No station touches a
+##   plated dish; a Join tips what it takes off its plate, so its result is on paper.
 ## - Belt runs into a work tile from any side its body is not on, and one belt leaves; the
 ##   last open side is kept for that. The Press's body takes two sides that meet at a
 ##   corner, so belt turns through it. No belt lies under a body: setting a station down
@@ -45,10 +49,11 @@ extends RefCounted
 ## A kitchen record (saved, JSON-safe):
 ##   {"tick", "connectors": [{"id", "wall", "at", "kind", "item", "mode", "feed"}],
 ##    "belts": {"x,y": {"ins": [sides], "outs": [sides], "turn", "take"}},
-##    "plates": {"x,y": {"id", "on": [tokens], "from", "made" (the tick a Join made it)}},
+##    "plates": {"x,y": {"id", "on": [tokens], "from", "made" (the tick a Join made it), "level" (its plate; none on paper)}},
 ##    "machines": {"x,y" (a Join's middle, a station's work tile): {"id", "axis": "h"|"v" for a Join, "o" for
 ##      one tile (no way round), else the sides its body is on ("E", "ES"),
-##      "work": null|{"left", "on", "began", and "a", "b" (a Join) or "was" (a station)}}},
+##      "work": null|{"left", "on", "began", and "a", "b" (a Join) or "was" (a station), "level" (a Plater)},
+##      and for a Plater "level" (its plate, 0 White to 4 Black) and "last" (the recipe it plated last)}},
 ##    "next_plate", "served", "cleared", "ruined", "steps"}
 ## A guest room's line (GameSession.room_line) is the same record with no machines.
 const PATH := "res://content/kitchen.json"
@@ -62,6 +67,8 @@ const WAYS := {"h": ["N", "S"], "v": ["W", "E"]}
 const BODY := {"N": ["N"], "E": ["E"], "S": ["S"], "W": ["W"], "ES": ["E", "S"], "SW": ["S", "W"], "WN": ["W", "N"], "NE": ["N", "E"]}
 ## The ways round a machine can stand, by the floor tiles it covers, in Turn's order.
 const AXES := {1: ["o"], 2: ["E", "S", "W", "N"], 3: ["h", "v"], 4: ["ES", "SW", "WN", "NE"]}
+## No plate: food on paper.
+const PAPER := -1
 static var _balance: Dictionary = {}
 
 static func balance() -> Dictionary:
@@ -202,7 +209,7 @@ static func plate_on(a: Array, b: Array) -> Array:
 	var had := {}
 	for token in a + b: had[item_of(token)] = had.get(item_of(token), []) + procs_of(token)
 	var items: Array = had.keys()
-	items.sort_custom(func(x, y): return int(balance().ingredients[x].z) < int(balance().ingredients[y].z))
+	items.sort_custom(func(x, y): return float(balance().ingredients[x].z) < float(balance().ingredients[y].z))
 	return items.map(func(i): return _token(i, had[i]))
 
 ## The recipe a plate is, or "".
@@ -224,17 +231,28 @@ static func ruined(on: Array) -> bool:
 		if on.all(func(token): return _wanted(token, recipe.has)): return false
 	return true
 
-static func value_of(on: Array) -> int:
+## A dish's price on a plate of `level`, or on paper (PAPER).
+static func price_of(recipe: String, level := PAPER) -> int:
+	return maxi(1, roundi(float(balance().recipes[recipe].value) * float(balance().bare if level < 0 else balance().plates[level].mult)))
+
+static func value_of(on: Array, level := PAPER) -> int:
 	var recipe := recipe_of(on)
-	if recipe != "": return int(balance().recipes[recipe].value)
+	if recipe != "": return price_of(recipe, level)
 	return int(balance().ingredients[item_of(on[0])].get("value", 0)) if on.size() == 1 and not ruined(on) else 0
 
-# A plate in a guest room or a pipe is named by its set: "rice+salmon" (#93).
+# A plate in a guest room or a pipe is named by its set, "rice+salmon" (#93), and the
+# level of the plate it is on, "rice+salmon@2" (#94); paper adds nothing.
 static var _dishes := {}
 
-static func dish_id(on: Array) -> String: return "+".join(on)
+static func dish_id(on: Array, level := PAPER) -> String: return "+".join(on) + ("@%d" % level if level >= 0 else "")
 
-static func plate_of(id: String) -> Array: return Array(id.split("+"))
+static func plate_of(id: String) -> Array: return Array(id.get_slice("@", 0).split("+"))
+
+## The level of the plate a dish is on, or PAPER.
+static func level_of(id: String) -> int: return int(id.get_slice("@", 1)) if id.contains("@") else PAPER
+
+## The dish whatever it is on: what a guest asks for.
+static func dish_on_any(id: String) -> String: return id.get_slice("@", 0)
 
 static func is_dish(id: Variant) -> bool:
 	return id is String and not dish(id).is_empty()
@@ -243,10 +261,11 @@ static func is_dish(id: Variant) -> bool:
 static func dish(id: String) -> Dictionary:
 	if not _dishes.has(id):
 		var on := plate_of(id)
+		var level := level_of(id)
 		_dishes[id] = {}
-		if _valid_set(on) and plate_on(on, []) == on and not ruined(on):
+		if id == dish_id(on, level) and level < balance().plates.size() and (level < 0 or recipe_of(on) != "") and _valid_set(on) and plate_on(on, []) == on and not ruined(on):
 			var recipe := recipe_of(on)
-			_dishes[id] = {"name": str(balance().recipes[recipe].name) if recipe != "" else ", ".join(on.map(name_of)), "price": value_of(on)}
+			_dishes[id] = {"name": str(balance().recipes[recipe].name) if recipe != "" else ", ".join(on.map(name_of)), "price": value_of(on, level)}
 	return _dishes[id]
 
 ## Whether only its station puts an ingredient on a plate, never an inlet.
@@ -255,6 +274,13 @@ static func is_add_on(item: String) -> bool: return bool(balance().ingredients[i
 ## What an inlet can send.
 static func inlet_items() -> Array: return balance().ingredients.keys().filter(func(i): return not is_add_on(i))
 
+## The creature whose first catch unlocks an ingredient, or "".
+static func catch_of(item: String) -> String: return str(balance().ingredients[item].get("catch", ""))
+
+## Whether inlets can send it; `caught` lists the creatures caught so far.
+static func unlocked(item: String, caught: Array) -> bool:
+	return balance().ingredients.has(item) and not is_add_on(item) and (catch_of(item) == "" or caught.has(catch_of(item)))
+
 ## What a station makes of a plate; the same set when it has nothing to do to it.
 static func after(id: String, on: Array) -> Array:
 	var spec: Dictionary = balance().machines[id]
@@ -262,6 +288,33 @@ static func after(id: String, on: Array) -> Array:
 	if spec.has("adds"): return on if on.any(func(token): return item_of(token) == spec.adds) else plate_on(on, [spec.adds])
 	if spec.has("applies"): return on.map(func(token): return _token(item_of(token), procs_of(token) + [spec.applies]))
 	return on
+
+## What a station makes of the plate in front of it: {on, level}, or {} for nothing to do.
+static func work_on(machine: Dictionary, plate: Dictionary) -> Dictionary:
+	if plate.has("level"): return {}
+	if machine.id == "plater": return {"on": plate.on, "level": int(machine.level)} if recipe_of(plate.on) != "" else {}
+	var on := after(machine.id, plate.on)
+	return {"on": on} if on != plate.on else {}
+
+# ---------------------------------------------------------------- the Plater's levels (#94)
+
+static func plate_name(level: int) -> String: return str(balance().plates[level].name)
+
+## Whether a Plater can go up a level: {ok, next (its plates entry)} or {ok, why}.
+static func can_upgrade(state: Dictionary, mid: String, mastery: int, cash: int) -> Dictionary:
+	if not state.machines.has(mid) or state.machines[mid].id != "plater": return _fail("No Plater here.")
+	var level := int(state.machines[mid].level) + 1
+	if level >= balance().plates.size(): return _fail("This is the best plate.")
+	var next: Dictionary = balance().plates[level]
+	if mastery < int(next.mastery): return _fail("Send out more dishes first.")
+	if cash < int(next.price): return _fail("Not enough cash")
+	return {"ok": true, "next": next}
+
+## Everything paid for a machine, levels included: what selling it gives back.
+static func worth_of(machine: Dictionary) -> int:
+	var worth := machine_price(machine.id)
+	for level in int(machine.get("level", 0)) + 1: worth += int(balance().plates[level].price)
+	return worth
 
 # ---------------------------------------------------------------- machines
 
@@ -442,7 +495,9 @@ static func place_machine(state: Dictionary, id: String, mid: String, axis := ""
 	if axes_of(id) == ["o"]: axis = "o"
 	elif axis == "": axis = best_axis(state, id, mid)
 	if not axes_of(id).has(axis) or not fits(state, mid, axis): return _fail("It needs clear floor.")
-	_settle(state, mid, {"id": id, "axis": axis, "work": null})
+	var machine := {"id": id, "axis": axis, "work": null}
+	if balance().machines[id].get("plates", false): machine.level = 0
+	_settle(state, mid, machine)
 	return {"ok": true, "mid": mid, "axis": axis}
 
 ## Moves a machine; its belt stays put. A Join takes the plate it is making with it, a
@@ -470,10 +525,11 @@ static func turn_machine(state: Dictionary, mid: String) -> Dictionary:
 			if fits(state, k, axis, mid): return move_machine(state, mid, k, axis)
 	return _fail("No room to turn here.")
 
-## Takes a machine away; `id` says what to refund.
+## Takes a machine away; `worth` is what to refund.
 static func sell_machine(state: Dictionary, mid: String) -> Dictionary:
 	if not state.machines.has(mid): return _fail("No machine here.")
-	return {"ok": true, "id": _lift(state, mid).id}
+	var machine := _lift(state, mid)
+	return {"ok": true, "id": machine.id, "worth": worth_of(machine)}
 
 ## Joins and stations: one belt leaves.
 static func _one_out(state: Dictionary, k: String) -> bool: return is_middle(state, k) or is_station(state, k)
@@ -622,10 +678,12 @@ static func loop_at(state: Dictionary, k: String) -> Array:
 
 # ---------------------------------------------------------------- connectors in play
 
-static func set_inlet(state: Dictionary, id: int, item: Variant) -> Dictionary:
+## `caught`: the creatures caught so far; their ingredients are unlocked (#94).
+static func set_inlet(state: Dictionary, id: int, item: Variant, caught: Array = []) -> Dictionary:
 	var c := connector(state, id)
 	if c.is_empty() or c.kind != "in": return _fail("Not an inlet.")
 	if item != null and not inlet_items().has(item): return _fail("Unknown ingredient.")
+	if item != null and not unlocked(item, caught): return _fail("Not unlocked yet.")
 	c.item = item
 	return {"ok": true}
 
@@ -651,7 +709,8 @@ static func set_piped(state: Dictionary, piped: Array) -> void:
 ## Plates on a Join's ends stay for the Join, which works after the plates move, and a
 ## station at work holds its plate. Stations look last, so a plate straight off an inlet
 ## is held too.
-## Returns this tick's events: {kind: "served"|"cleared", connector, tile, on, value}
+## Returns this tick's events: {kind: "served"|"cleared", connector, tile, on, value, level}
+## (`level`: the plate it is on, PAPER for none; also on "binned", and on a Plater's "worked" with `dish`, the recipe)
 ## {kind: "merged"|"worked", tile, on, ruined, value: 0} (`by` the station's id) and {kind: "binned", tile, from, on, value: 0}
 ## (`from` as a plate's: the tile it left, or "wall:<side>" straight off an inlet).
 static func tick(state: Dictionary) -> Array:
@@ -730,7 +789,7 @@ static func tick(state: Dictionary) -> Array:
 			events.append(_arrive(state, connector(state, int(e.outlet)), p, k))
 			continue
 		if is_bin(state, e.tile):
-			events.append(_binned(e.tile, k, p.on))
+			events.append(_binned(e.tile, k, p))
 			continue
 		var t: Dictionary = state.belts[e.tile]
 		if t.ins.size() > 1: t.take = (t.ins.find(OPP[e.side]) + 1) % t.ins.size()
@@ -747,7 +806,7 @@ static func tick(state: Dictionary) -> Array:
 		var m := mouth_of(c)
 		var b: Variant = belt(state, m.tile)
 		if int(c.feed) > 0 or b == null or not b.ins.has(m.side) or state.plates.has(m.tile): continue
-		if is_bin(state, m.tile): events.append(_binned(m.tile, "wall:" + m.side, [c.item]))
+		if is_bin(state, m.tile): events.append(_binned(m.tile, "wall:" + m.side, {"on": [c.item]}))
 		else: state.plates[m.tile] = {"id": int(state.next_plate), "on": [c.item], "from": "wall:" + m.side}
 		state.next_plate = int(state.next_plate) + 1
 		c.feed = int(balance().feed_ticks)
@@ -763,19 +822,26 @@ static func _finish_stations(state: Dictionary, events: Array) -> void:
 		if int(machine.work.left) > 0: continue
 		var on: Array = machine.work.on
 		var bad := ruined(on)
+		var event := {"kind": "worked", "tile": k, "by": machine.id, "on": on, "ruined": bad, "value": 0}
 		if state.plates.has(k): state.plates[k].on = on
+		if machine.work.has("level"):
+			event.level = int(machine.work.level)
+			event.dish = recipe_of(on)
+			machine.last = event.dish
+			if state.plates.has(k): state.plates[k].level = event.level
 		if bad: state.ruined = int(state.ruined) + 1
 		machine.work = null
-		events.append({"kind": "worked", "tile": k, "by": machine.id, "on": on, "ruined": bad, "value": 0})
+		events.append(event)
 
 ## Stations: take hold of the plate that is there, if there is something to do to it.
 static func _start_stations(state: Dictionary) -> void:
 	for k in state.machines:
 		var machine: Dictionary = state.machines[k]
 		if not is_station(state, k) or machine.work != null or not state.plates.has(k): continue
-		var was: Array = state.plates[k].on
-		var on := after(machine.id, was)
-		if on != was: machine.work = {"left": int(balance().work_ticks), "was": was, "on": on, "began": int(state.tick)}
+		var next := work_on(machine, state.plates[k])
+		if next.is_empty(): continue
+		machine.work = {"left": int(balance().work_ticks), "was": state.plates[k].on, "began": int(state.tick)}
+		machine.work.merge(next)
 
 ## Joins: finish the plate in hand, else start on the next pair once the middle is clear.
 static func _work(state: Dictionary, events: Array) -> void:
@@ -818,16 +884,17 @@ static func _free(state: Dictionary, e: Dictionary, plates: Dictionary, moving: 
 	if not plates.has(e.tile): return true
 	return vacating_ok and moving.has(e.tile)
 
-static func _binned(tile: String, from: String, on: Array) -> Dictionary:
-	return {"kind": "binned", "tile": tile, "from": from, "on": on, "value": 0}
+static func _binned(tile: String, from: String, plate: Dictionary) -> Dictionary:
+	return {"kind": "binned", "tile": tile, "from": from, "on": plate.on, "value": 0, "level": int(plate.get("level", PAPER))}
 
 static func _arrive(state: Dictionary, outlet: Dictionary, plate: Dictionary, from: String) -> Dictionary:
+	var level := int(plate.get("level", PAPER))
 	# A ruined plate never enters a pipe (#93).
 	if outlet.mode == "serve" and not ruined(plate.on):
 		state.served = int(state.served) + 1
-		return {"kind": "served", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": value_of(plate.on), "plate": int(plate.id)}
+		return {"kind": "served", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": value_of(plate.on, level), "plate": int(plate.id), "level": level}
 	state.cleared = int(state.cleared) + 1
-	return {"kind": "cleared", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": 0, "plate": int(plate.id)}
+	return {"kind": "cleared", "connector": int(outlet.id), "tile": from, "on": plate.on, "value": 0, "plate": int(plate.id), "level": level}
 
 # ---------------------------------------------------------------- saves
 
@@ -849,11 +916,18 @@ static func valid(state: Variant) -> bool:
 		if not k is String or not inside(xy(k)) or not b is Dictionary or not b.get("ins") is Array or not b.get("outs") is Array: return false
 	for k in state.plates:
 		var p: Variant = state.plates[k]
-		if not state.belts.has(k) or not p is Dictionary or not _valid_set(p.get("on")): return false
+		if not state.belts.has(k) or not p is Dictionary or not _valid_set(p.get("on")) or not _valid_level(p, p.on): return false
 	return _valid_machines(state)
 
 static func _valid_set(on: Variant) -> bool:
 	return on is Array and not on.is_empty() and on.all(_valid_token)
+
+## A plate's level, if it has one: a plate there is, under a finished dish.
+static func _valid_level(record: Dictionary, on: Array) -> bool:
+	return not record.has("level") or (is_level(record.level) and recipe_of(on) != "")
+
+static func is_level(value: Variant) -> bool:
+	return (value is int or value is float) and float(value) == floorf(float(value)) and value >= 0 and value < balance().plates.size()
 
 static func _valid_token(token: Variant) -> bool:
 	if not token is String or not balance().ingredients.has(item_of(token)): return false
@@ -866,6 +940,8 @@ static func _valid_machines(state: Dictionary) -> bool:
 	for mid in state.machines:
 		var machine: Variant = state.machines[mid]
 		if not mid is String or not machine is Dictionary or not balance().machines.has(machine.get("id")) or not axes_of(machine.id).has(machine.get("axis")): return false
+		if (machine.id == "plater") != machine.has("level") or (machine.has("level") and not is_level(machine.level)): return false
+		if machine.has("last") and not balance().recipes.has(machine.last): return false
 		var body := body_of(mid, machine.axis)
 		for k in block_of(mid, machine.axis):
 			if taken.has(k) or not inside(xy(k)) or state.belts.has(k) == body.has(k): return false
@@ -876,6 +952,7 @@ static func _valid_machines(state: Dictionary) -> bool:
 		if machine.id != "join" and not state.plates.has(mid): return false
 		for part in (["a", "b", "on"] if machine.id == "join" else ["was", "on"]):
 			if not _valid_set(work.get(part)): return false
+		if (machine.id == "plater") != work.has("level") or not _valid_level(work, work.on): return false
 		for part in ["left", "began"]:
 			if not (work.get(part) is int or work.get(part) is float): return false
 	return true
@@ -890,7 +967,10 @@ static func normalize(state: Dictionary) -> void:
 	for p in state.plates.values():
 		p.id = int(p.id)
 		if p.has("made"): p.made = int(p.made)
+		if p.has("level"): p.level = int(p.level)
 	for machine in state.machines.values():
+		if machine.has("level"): machine.level = int(machine.level)
 		if machine.work == null: continue
+		if machine.work.has("level"): machine.work.level = int(machine.work.level)
 		machine.work.left = int(machine.work.left)
 		machine.work.began = int(machine.work.began)

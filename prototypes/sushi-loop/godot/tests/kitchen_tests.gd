@@ -79,7 +79,7 @@ func single_line_serves() -> void:
 	check(int(s.served) >= 10, "served %d" % s.served)
 	var value := 0
 	for e in events: value += int(e.value)
-	check(value == int(s.served) * 6, "each salmon is worth 6")
+	check(value == int(s.served), "each salmon is worth 1")
 
 func drawn_only_from_a_head() -> void:
 	var s := Kitchen.create("W1in,S3out")
@@ -256,7 +256,7 @@ func session_kitchens() -> void:
 	for i in 400: session.advance(0.05)
 	var served := int(session.snapshot().kitchens[plot].served)
 	check(served > 0, "the session's kitchen serves (%d)" % served)
-	check(int(session._state.coins) == coins and int(session._state.pipes.mastery) == served, "a kitchen earns nothing itself; each dish raises mastery")
+	check(int(session._state.coins) == coins and int(session._state.pipes.mastery) == 0, "a kitchen earns nothing itself, and loose salmon no mastery")
 	var saved := session.save_data()
 	var loaded := Session.new_session(9, {})
 	check(loaded.restore(JSON.parse_string(JSON.stringify(saved))), "a kitchen survives a save")

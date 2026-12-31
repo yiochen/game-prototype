@@ -47,10 +47,14 @@ static func _in_pipe(p: Dictionary, grid: Dictionary) -> bool:
 	var outs: Array = grid.plots.get(p.from, {}).get("outs", [])
 	return int(p.outlet) < outs.size() and outs[int(p.outlet)].to == p.to and int(outs[int(p.outlet)].inlet) == int(p.inlet)
 
+## Whole mastery bars filled: what the Plater's levels need (#94).
+static func mastery_level(pipes: Dictionary) -> int:
+	return int(pipes.mastery) / int(Grid.definition().mastery_step)
+
 static func snapshot(pipes: Dictionary) -> Dictionary:
 	var step := int(Grid.definition().mastery_step)
 	return {"clock": float(pipes.clock), "riding": pipes.riding.duplicate(true), "mastery": int(pipes.mastery),
-		"mastery_part": float(int(pipes.mastery) % step) / step}
+		"mastery_level": mastery_level(pipes), "mastery_part": float(int(pipes.mastery) % step) / step}
 
 static func valid(state: Dictionary, recipes: Dictionary) -> bool:
 	var pipes: Variant = state.get("pipes")

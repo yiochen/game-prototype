@@ -76,7 +76,7 @@ func every_recipe_can_be_built() -> void:
 		var s := line(lines[id][0], lines[id][1], lines[id][2])
 		check(Kitchen.loose_ends(s).is_empty(), id + ": no loose end")
 		var e := serves(s, id)
-		check(Kitchen.recipe_of(e.on) == id and e.value == int(Kitchen.balance().recipes[id].value), "%s: %s for %d" % [id, e.on, e.value])
+		check(Kitchen.recipe_of(e.on) == id and e.value == Kitchen.price_of(id), "%s: %s for %d" % [id, e.on, e.value])
 		check(int(s.ruined) == 0, id + ": none ruined")
 
 func add_ons() -> void:

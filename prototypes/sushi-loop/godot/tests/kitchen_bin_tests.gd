@@ -59,7 +59,7 @@ func clears_a_ruined_branch() -> void:
 	var binned := of_kind(events, "binned")
 	var served := of_kind(events, "served")
 	check(binned.size() >= 10 and binned.all(func(e): return Kitchen.ruined(e.on) and e.tile == K(3, 5) and e.from == K(4, 5) and e.value == 0), "ruined plates are binned: %d" % binned.size())
-	check(served.size() >= 10 and served.all(func(e): return e.value == 12), "the served line never sees one: %d" % served.size())
+	check(served.size() >= 10 and served.all(func(e): return e.value == 3), "the served line never sees one: %d" % served.size())
 	check(int(s.ruined) - binned.size() <= 3, "none is left standing")
 	check(int(s.served) == served.size(), "a binned plate is not served")
 

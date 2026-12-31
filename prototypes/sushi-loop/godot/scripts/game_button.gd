@@ -167,7 +167,7 @@ func _layout_content(ink: Color) -> void:
 	var stacked := priced and verb != ""
 	caption.text = text; caption.visible = captioned and text != "" and not stacked
 	caption.add_theme_font_size_override("font_size", px); caption.add_theme_color_override("font_color", ink)
-	glyph_image.visible = glyph != null and not priced
+	glyph_image.visible = glyph != null and not stacked
 	glyph_image.texture = glyph; glyph_image.modulate = ink
 	verb_label.visible = stacked; cost_label.visible = priced; cost_image.visible = priced and cost_icon != null
 	cost_label.text = cost; cost_label.add_theme_color_override("font_color", SHORT if short != "" else ink)

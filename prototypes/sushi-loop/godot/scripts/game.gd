@@ -182,7 +182,7 @@ func _ready() -> void:
 	tea_ui.closed.connect(func(id: String, grade: Dictionary):
 		# The guest sips: happy for a good pour, surprised by a spill, otherwise no bubble.
 		if grade.id in ["ideal", "good", "overflow"]: world.tip_effects.append({"kind": "tea_ack", "customer_id": id, "grade": grade.id, "start": world.time}))
-	expedition_ui = ExpeditionPresentation.new(); add_child(expedition_ui)
+	expedition_ui = ExpeditionPresentation.new(); expedition_ui.dish_art = world.art; add_child(expedition_ui)
 	expedition_ui.commander = func(request: Dictionary) -> Dictionary: return session.command(request)
 	expedition_ui.state_provider = func() -> Dictionary: return ExpeditionBook.snapshot(session._state, session._store)
 	expedition_ui.save_requested.connect(func(): save_now())
@@ -362,6 +362,15 @@ func _make_cheat_menu() -> void:
 			{"section": "Room", "label": "DEV · Fill notes", "action": func(): _grid_command({"type": "room_cheat_fill_notes"})},
 			{"section": "Room", "label": "DEV · Fill room", "action": func(): _grid_command({"type": "room_cheat_fill"})},
 		])
+	# Kitchens (#94): what the Plater and the catches wait for.
+	cheat_menu.register("kitchen", func():
+		if not kitchen_ui.visible: return []
+		var entries := [{"section": "Kitchen", "label": "DEV · Mastery up", "keep_open": true, "action": func(): _kitchen_command({"type": "cheat_mastery"})}]
+		for id in ExpeditionBook.creatures():
+			if id in world.state.get("caught", []): continue
+			entries.append({"section": "Kitchen", "label": "DEV · Catch %s" % ExpeditionBook.species(id).name, "keep_open": true,
+				"action": func(): _kitchen_command({"type": "discover_recipe", "recipe_id": str(ExpeditionBook.species(id).recipe)})})
+		return entries)
 	cheat_menu.register("grid", func():
 		if not grid_screen.visible: return []
 		var made: Array = world.state.get("grid", {}).get("made", {}).keys().filter(func(dish): return world.state.grid.made[dish])
@@ -598,7 +607,7 @@ func _process(delta: float) -> void:
 		expedition_ui.reduced_motion = world.reduced_motion
 		expedition_ui.update({"expedition": ExpeditionBook.snapshot(session._state, session._store)}, delta)
 	audio.set_scene(_music_scene())
-	world.sale_pops = world.sale_pops.filter(func(pop: Dictionary): return world.time - float(pop.time) < 1.0)
+	world.sale_pops = world.sale_pops.filter(func(pop: Dictionary): return world.time - float(pop.time) < 1.5)
 	TipArt.expire(world)
 	_hidden_refresh_elapsed += delta
 	var hidden := grid_screen != null and grid_screen.visible and not transition.busy
@@ -626,7 +635,7 @@ func advance_time(elapsed: float, refresh_view := true, max_steps := 0) -> Array
 			if ending_scene.is_empty(): ending_scene = session.snapshot()
 			_start_dish_flight(event,ending_scene)
 		if event.type == "sale":
-			world.sale_pops.append({"x": event.x, "y": event.y, "time": world.time})
+			world.sale_pops.append({"x": event.x, "y": event.y, "time": world.time, "price": int(event.price), "level": Kitchen.level_of(str(event.recipe_id))})
 		if event.type == "tip": _present_tip_event(event)
 	if refresh_view: _refresh()
 	return events

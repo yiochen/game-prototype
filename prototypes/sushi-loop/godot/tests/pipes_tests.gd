@@ -56,10 +56,10 @@ func plates_arrive() -> void:
 	check(piped.size() > 5, "piped plates arrive: %d" % piped.size())
 	check(of_type(events, "plate_in").all(func(e): return e.source == "piped"), "a room with a pipe gets no market plates")
 	var sales := of_type(events, "sale")
-	check(not sales.is_empty() and sales.all(func(e): return e.recipe_id == "salmon" and e.price == 6), "guests pay the plate's own value: %d" % sales.size())
+	check(not sales.is_empty() and sales.all(func(e): return e.recipe_id == "salmon" and e.price == 1), "guests pay the plate's own value: %d" % sales.size())
 	var first: Dictionary = s._state.pipes.riding[0]
 	check(is_equal_approx(float(first.due) - float(first.left), 1.2 + 1.5), "one plot's ride takes its time")
-	check(int(s._state.kitchens[COOK].cleared) == 0 or int(s._state.pipes.mastery) > 0, "the outlet serves")
+	check(int(s._state.kitchens[COOK].cleared) == 0 or int(s._state.kitchens[COOK].served) > 0, "the outlet serves")
 	check(s.snapshot().objects.filter(func(o): return o.kind == "seat").any(func(o): return o.active), "seats are supplied by the pipe")
 
 func a_taken_inlet_drops() -> void:
@@ -71,7 +71,7 @@ func a_taken_inlet_drops() -> void:
 	check(dropped.size() > 5 and int(s._state.room.drops) == dropped.size(), "a full belt drops what arrives: %d" % dropped.size())
 	check(s.pipe_events.size() > 0 and s.pipe_events[-1] == {"from": COOK, "outlet": 0, "to": START}, "the grid is told which pipe")
 	check(s.snapshot().rooms[START].losing == [0], "the room's first inlet shows the warning")
-	check(int(s._state.pipes.mastery) > dropped.size(), "dropped dishes still raised mastery")
+	check(int(s._state.pipes.mastery) == 0, "a loose ingredient is no dish: no mastery (#94)")
 	var line := int(s._state.kitchens[COOK].served)
 	run_for(s, 10.0)
 	check(int(s._state.kitchens[COOK].served) > line, "nothing backs up into the kitchen")
@@ -136,9 +136,14 @@ func mastery_counts_kitchens_only() -> void:
 		passed.append_array(s._state.pipes.riding)
 	check(int(s._state.pipes.mastery) == 0 and not passed.is_empty(), "plates passed on by a guest room don't count")
 	check(passed.all(func(p): return p.dish == "market_nigiri"), "market plates are passed on")
+	var kitchen: Dictionary = s._state.kitchens[COOK]
+	kitchen.plates.clear()
 	Help.link(s, COOK, 0, START)
-	run_for(s, 40.0)
-	check(int(s._state.pipes.mastery) == int(s._state.kitchens[COOK].served) and int(s._state.pipes.mastery) > 0, "each dish counts once, as it leaves its kitchen")
+	for i in 800:
+		for p in kitchen.plates.values(): p.on = ["rice", "salmon"]
+		s.advance(0.05)
+	check(int(s._state.room.drops) > 0, "some are dropped")
+	check(int(s._state.pipes.mastery) == int(s._state.kitchens[COOK].served) and int(s._state.pipes.mastery) > 0, "each dish counts once, as it leaves its kitchen, dropped later or not")
 	check(s.snapshot().pipes.mastery_part > 0.0, "the bar moves")
 
 func ruined_plates_stay_out() -> void:

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Native issue #24 evidence from the real game: the hooked chase through
 ## route terrain (live arrows, draining resistance, speed streaks), a hit, the
-## catch cutscene with the harpoon reeled home, the recipe award, the results
+## catch cutscene with the harpoon reeled home, the ingredient award, the results
 ## and the NEW recipe in a chef's picker; then a second dive whose hull gives
 ## out mid-chase (the cable snaps, the eel escapes). Run through
 ## tools/test_native.py --visible with an output folder.
@@ -87,8 +87,8 @@ func run() -> void:
 	await capture("06-cutscene")
 	guard = 0
 	while ui.overlay != "award" and guard < 400: await process_frame; guard += 1
-	check(ui.overlay == "award" and ui.cards.award.panel.visible, "the cutscene opens the recipe award by itself")
-	check(ui.award.name.text == "Eel roll" and ui.award.chips[0].value.text == "48" and ui.award.chips[1].value.text == "7.5 sec", "the award shows the recipe's name, price and base prep")
+	check(ui.overlay == "award" and ui.cards.award.panel.visible, "the cutscene opens the ingredient award by itself")
+	check(ui.award.name.text == "Eel" and ui.award.from.text == "From the Storm Eel", "the award shows the ingredient and the creature")
 	await play(0.3)
 	await capture("07-award")
 	ui._award_continue()

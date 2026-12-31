@@ -166,7 +166,7 @@ func run() -> void:
 	await process_frame
 	check(rode and lost and not grid()._art._falls.is_empty(), "a lost plate hops out at the full room")
 	await live(3)
-	check(int(app.session.snapshot().pipes.mastery) > 0, "dishes sent raise mastery")
+	check(int(app.session.snapshot().pipes.mastery) == 0, "loose salmon is no dish, so mastery waits (#94)")
 	plus = null; tag = null; tags = []
 	app.queue_free(); app = null
 	for i in 10: await process_frame
