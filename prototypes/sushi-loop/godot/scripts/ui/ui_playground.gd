@@ -315,7 +315,7 @@ func _actions(demo: String, w: Control, unit: float) -> Array:
 			return [["In / out", func(): w.update({"port": "out", "text": "1 out"} if w.props.port == "in" else {"port": "in", "text": "2 in"})]]
 		"bar":
 			return [["+15%", func(): w.set_value(w.value + 0.15)], ["Empty", func(): w.set_value(0.0)],
-				["Kind", func(): w.set_kind("mas" if w.kind == "rep" else "rep"); UiMotion.bump(w, 1.04)]]
+				["Kind", func(): w.set_kind({"rep": "mas", "mas": "heat", "heat": "rep"}[w.kind]); UiMotion.bump(w, 1.04)]]
 		"tip":
 			var warn := [false]
 			var toggle := func():

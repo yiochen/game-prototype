@@ -23,6 +23,7 @@ const BuildPalette = preload("res://scripts/features/build_palette.gd")
 const Seats = preload("res://scripts/features/seats.gd")
 const Kitchen = preload("res://scripts/features/kitchen.gd")
 const Pipes = preload("res://scripts/features/pipes.gd")
+const Rush = preload("res://scripts/features/rush.gd")
 ## Self-contained features whose records are store slices. `_state` is the
 ## session's own `core` slice; it also refers to these slices under their
 ## names so older code can read them, but never holds a copy.
@@ -35,7 +36,7 @@ const AWAY_COMMANDS := ["away_begin", "away_resume", "away_credit"]
 ## Kitchens (#100): belt drawn in a kitchen plot's room, its inlets and outlets.
 ## Every request names the kitchen by plot key (`kitchen`).
 const KITCHEN_COMMANDS := ["kitchen_draw", "kitchen_erase", "kitchen_set_inlet",
-	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell", "kitchen_plater_upgrade"]
+	"kitchen_machine_place", "kitchen_machine_move", "kitchen_machine_turn", "kitchen_machine_sell", "kitchen_plater_upgrade", "kitchen_rush", "kitchen_cheat_rush"]
 const ROOM_COMMANDS := ["room_collect", "room_cheat_fill_notes", "room_cheat_fill"]
 ## Rooms as worlds (#87): see `_world` below.
 const ROOM_WORLD_PREFIX := "room:"
@@ -645,7 +646,7 @@ func _restore_rooms(data: Dictionary, configuration: Dictionary, store: Store, s
 	for key in state.grid.get("plots", {}):
 		if Grid.is_room(state.grid, key, "kitchen") != state.kitchens.has(key): return false
 	for key in state.kitchens:
-		if not Kitchen.valid(state.kitchens[key]): return false
+		if not Kitchen.valid(state.kitchens[key]) or not Rush.valid(state.kitchens[key]): return false
 	if not Grid.valid(state) or not Pipes.valid(state, configuration.recipes): return false
 	for key in state.grid.get("plots", {}):
 		if Grid.is_room(state.grid, key, "guest") != (key in rooms): return false
@@ -710,7 +711,7 @@ func _normalize_restored_numbers() -> void:
 	WorkshopBook.normalize(_state)
 	Away.normalize(_state)
 	Grid.normalize(_state)
-	for kitchen in _state.get("kitchens", {}).values(): Kitchen.normalize(kitchen)
+	for kitchen in _state.get("kitchens", {}).values(): Kitchen.normalize(kitchen); Rush.normalize(kitchen)
 	Pipes.normalize(_state)
 	RecipeBook.normalize(_state)
 	GuestRoom.normalize(_state)
@@ -1157,11 +1158,13 @@ func _rooms_view() -> Dictionary:
 			"events": _rooms[key].events.size()}
 	return view
 
-## The grid with each kitchen's plates sent in the last minute (#93).
+## The grid with each kitchen's plates sent in the last minute (#93) and its rush bar (#96).
 func _grid_view() -> Dictionary:
 	var view := Grid.snapshot(_state)
 	for p in view.plots:
-		if p.get("kind") == "kitchen": p.sent_per_minute = _kitchen_rate(p.key)
+		if p.get("kind") != "kitchen": continue
+		p.sent_per_minute = _kitchen_rate(p.key)
+		p.rush = Rush.view(Rush.of(_state.kitchens[p.key]))
 	return view
 
 ## Plates a kitchen sent down its pipes a minute, over the last minute (or since it began).
@@ -3339,36 +3342,45 @@ func _sync_kitchens() -> void:
 		var cell := Grid.cell(key)
 		var shape := Grid.shape(cell.x, cell.y)
 		kitchens[key] = Kitchen.create(Kitchen.layout_for(int(shape["in"]), int(shape.out)))
+		Rush.of(kitchens[key])
 
 ## Kitchens tick on their own clock (Kitchen tick_seconds), every kitchen every
-## step, open or not. A dish that leaves through a piped outlet raises mastery and rides
+## step, open or not; a rush (#96) does several steps of work in one. A dish that leaves through a piped outlet raises mastery and rides
 ## on (#93); a kitchen itself earns nothing. `began`: the pipes' clock before the steps.
 func _step_kitchens(count: int, began: float) -> void:
 	var kitchens: Variant = _state.get("kitchens")
 	if not kitchens is Dictionary or kitchens.is_empty(): return
-	var per_tick := maxi(1, roundi(float(Kitchen.balance().tick_seconds) / float(_configuration.service.step_seconds)))
+	var step := float(_configuration.service.step_seconds)
+	var per_tick := maxi(1, roundi(float(Kitchen.balance().tick_seconds) / step))
 	for key in kitchens:
 		var kitchen: Dictionary = kitchens[key]
-		var into := -int(kitchen.steps)
-		kitchen.steps = int(kitchen.steps) + count
-		while int(kitchen.steps) >= per_tick:
-			kitchen.steps = int(kitchen.steps) - per_tick
-			into += per_tick
-			var events := Kitchen.tick(kitchen)
-			for event in events:
-				if event.has("dish"): event.first = RecipeBook.plate(_state, event.dish, event.level)
-				if event.kind != "served": continue
-				# A loose ingredient is no dish: it earns no mastery (#94).
-				if Kitchen.recipe_of(event.on) != "": _state.pipes.mastery = int(_state.pipes.mastery) + 1
-				if not _sends.has(key): _sends[key] = {"since": began, "at": []}
-				var at: Array = _sends[key].at
-				at.append(_clock_advance(began, float(_configuration.service.step_seconds) * into))
-				while at[-1] - at[0] >= 60.0: at.pop_front()
-				_send_plate(key, Kitchen.outlet_index(kitchen, int(event.connector)), Kitchen.dish_id(event.on, event.level), _clock_advance(began, float(_configuration.service.step_seconds) * into))
-			var list: Array = kitchen_events.get_or_add(key, [])
-			list.append({"kind": "tick", "tick": int(kitchen.tick)})
-			list.append_array(events)
-			if list.size() > ROOM_EVENT_LIMIT: kitchen_events[key] = list.slice(list.size() - ROOM_EVENT_LIMIT)
+		var rush := Rush.of(kitchen)
+		for index in count:
+			kitchen.steps = int(kitchen.steps) + Rush.work(rush, step)
+			while int(kitchen.steps) >= per_tick:
+				kitchen.steps = int(kitchen.steps) - per_tick
+				_tick_kitchen(key, kitchen, rush, began, _clock_advance(began, step * (index + 1)))
+			Rush.wear(rush, step)
+
+## One tick of a kitchen at `now` on the pipes' clock.
+func _tick_kitchen(key: String, kitchen: Dictionary, rush: Dictionary, began: float, now: float) -> void:
+	var events := Kitchen.tick(kitchen)
+	for event in events:
+		if event.has("dish"): event.first = RecipeBook.plate(_state, event.dish, event.level)
+		if event.kind != "served": continue
+		# A loose ingredient is no dish: it earns no mastery (#94) and charges no rush (#96).
+		if Kitchen.recipe_of(event.on) != "":
+			_state.pipes.mastery = int(_state.pipes.mastery) + 1
+			event.charged = Rush.deliver(rush)
+		if not _sends.has(key): _sends[key] = {"since": began, "at": []}
+		var at: Array = _sends[key].at
+		at.append(now)
+		while at[-1] - at[0] >= 60.0: at.pop_front()
+		_send_plate(key, Kitchen.outlet_index(kitchen, int(event.connector)), Kitchen.dish_id(event.on, event.level), now)
+	var list: Array = kitchen_events.get_or_add(key, [])
+	list.append({"kind": "tick", "tick": int(kitchen.tick)})
+	list.append_array(events)
+	if list.size() > ROOM_EVENT_LIMIT: kitchen_events[key] = list.slice(list.size() - ROOM_EVENT_LIMIT)
 
 ## A head or target in a request: a tile key "x,y", or a connector id.
 static func _kitchen_point(value: Variant) -> Variant:
@@ -3430,6 +3442,15 @@ func _kitchen_command(request: Dictionary) -> Dictionary:
 			_state.coins = int(_state.coins) - int(can.next.price)
 			kitchen.machines[tile].level = int(kitchen.machines[tile].level) + 1
 			return {"ok": true, "changed": true, "price": int(can.next.price)}
+		# Only the kitchen's own screen sends this: the grid never starts a rush (#96).
+		"kitchen_rush":
+			var started := Rush.start(Rush.of(kitchen))
+			return {"ok": true, "changed": true} if started.ok else started
+		"kitchen_cheat_rush":
+			var rush := Rush.of(kitchen)
+			if Rush.running(rush): return {"ok": false, "reason": "running"}
+			rush.energy = int(Rush.balance().dishes)
+			return {"ok": true, "changed": true}
 	return {"ok": false, "reason": "unknown_command"}
 
 ## The creatures caught at least once: their recipe is discovered. Their ingredients are

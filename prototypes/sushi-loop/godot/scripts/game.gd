@@ -365,7 +365,8 @@ func _make_cheat_menu() -> void:
 	# Kitchens (#94): what the Plater and the catches wait for.
 	cheat_menu.register("kitchen", func():
 		if not kitchen_ui.visible: return []
-		var entries := [{"section": "Kitchen", "label": "DEV · Mastery up", "keep_open": true, "action": func(): _kitchen_command({"type": "cheat_mastery"})}]
+		var entries := [{"section": "Kitchen", "label": "DEV · Mastery up", "keep_open": true, "action": func(): _kitchen_command({"type": "cheat_mastery"})},
+			{"section": "Kitchen", "label": "DEV · Fill Rush", "keep_open": true, "action": func(): _kitchen_command({"type": "kitchen_cheat_rush", "kitchen": kitchen_ui.key})}]
 		for id in ExpeditionBook.creatures():
 			if id in world.state.get("caught", []): continue
 			entries.append({"section": "Kitchen", "label": "DEV · Catch %s" % ExpeditionBook.species(id).name, "keep_open": true,

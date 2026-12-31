@@ -87,6 +87,11 @@ var targets: Array = []:
 	set(value):
 		if value == targets: return
 		targets = value; _redraw("marks")
+## Kitchens with a rush on (#96): they glow from behind and embers rise off them.
+var hot: Array = []:
+	set(value):
+		if value == hot: return
+		hot = value; _redraw("marks"); _redraw("riders")
 ## Plot key -> the time its piece last changed (a build pops in).
 var _changed := {}
 var _pieces := {}
@@ -104,6 +109,7 @@ var _glints := []
 var _foam := PackedVector2Array()
 var _light: GradientTexture2D
 var _arc: GradientTexture2D
+var _heat: GradientTexture2D
 
 static func kit() -> Dictionary:
 	if _kit.is_empty(): _kit = JSON.parse_string(FileAccess.get_file_as_string(DIR + "kit.json"))
@@ -126,6 +132,7 @@ func _init() -> void:
 	_shoal = _radial(Color(0.37, 0.82, 0.88, 0.45), Color(0.37, 0.82, 0.88, 0.0), 1.0)
 	_light = _gradient([[0.0, Color("fff2b8")], [0.28, Color("ffd77a99")], [0.7, Color("ffd77a00")]])
 	_arc = _gradient([[0.0, Color.WHITE], [0.4, Color("9fe8ff88")], [0.7, Color("9fe8ff00")]])
+	_heat = _gradient([[0.0, Color("ff9a2ee6")], [0.495, Color("ff9a2ee6")], [0.735, Color("ff6a1a88")], [0.99, Color("ff6a1a00")]])
 	if _fx.is_empty():
 		_fx = JSON.parse_string(FileAccess.get_file_as_string(DIR + "sea-fx.json"))
 		_fx_texture = load(DIR + "sea-fx.png")
@@ -227,7 +234,8 @@ func _process(delta: float) -> void:
 	if reduced_motion: return
 	time += delta
 	_redraw("sea")
-	if not targets.is_empty() or selected != "": _redraw("marks")
+	if not targets.is_empty() or selected != "" or not hot.is_empty(): _redraw("marks")
+	if not hot.is_empty(): _redraw("riders")
 	if not _changed.is_empty(): _redraw("plots")
 	_redraw("shore")
 	if workshop != "locked": _redraw("glow")
@@ -597,6 +605,9 @@ static func _part(path: PackedVector2Array, reach: float) -> PackedVector2Array:
 
 ## What is lit on the ground: the plates riding the pipes and the selection and target rings.
 func _draw_marks() -> void:
+	for key in hot:
+		var r := 2.7 * k
+		_c.draw_texture_rect(_heat, Rect2(centre(key) - Vector2(r, r + 0.6 * k), Vector2(r, r) * 2.0), false, Color(1, 1, 1, (0.75 + 0.25 * _swing(0.5)) * _hot_shade(key)))
 	_draw_plates(false)
 	for key in targets: _ring(_box(str(key)), Color("6fe08c"), 0.6 + 0.4 * _swing(0.65), 1.0 / 3.0)
 	if selected != "": _ring(shore_box(selected) if selected in SHORE else _box(selected), Color("fff1d3"), 0.5 + 0.5 * _swing(1.3))
@@ -644,9 +655,26 @@ func _draw_tag(at: Vector2, tag: Dictionary) -> void:
 		x += icon * unit
 	UiKit.draw_text(_c, tag.text, x, at.y, 14.0, unit, colors[2])
 
+## A rushing kitchen's glow, held back while it is out of reach of link mode.
+func _hot_shade(key: String) -> float: return 1.0 if _lit(key) else 0.3
+
+## Embers off a rushing kitchen: [x in units, delay in seconds].
+const EMBERS := [[-1.6, 0.0], [-1.0, 0.7], [-0.3, 0.3], [0.4, 0.95], [1.0, 0.5], [1.6, 0.15]]
+func _draw_embers() -> void:
+	if reduced_motion: return
+	for key in hot:
+		var at := centre(key) - Vector2(0, 0.6 * k)
+		for ember in EMBERS:
+			var f := fposmod((time + float(ember[1])) / 1.2, 1.0)
+			var shade := (f / 0.2 if f < 0.2 else 1.0 - (f - 0.2) / 0.8) * _hot_shade(key)
+			var p := at + Vector2(float(ember[0]) * k + 3.0 * unit * f, -lerpf(1.0, 3.6, f) * k)
+			_c.draw_circle(p, 5.0 * unit, Color(1.0, 0.48, 0.12, 0.35 * shade))
+			_c.draw_circle(p, 2.5 * unit, Color(1.0, 0.753, 0.29, shade))
+
 ## The plates in the pipes over the roofs, and those a full room lost: each hops out of
 ## the pipe's end, tips over and is gone.
 func _draw_riders() -> void:
+	_draw_embers()
 	_draw_plates(true)
 	var dish := UiKit.art("bubbles/covered-dish")
 	for f in _falls:
