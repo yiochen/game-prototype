@@ -8,7 +8,8 @@ extends Control
 ## sheet. The shore (#97, design/dock-97-preview/) has two more targets off the grid: the
 ## Workshop (locked until one unlock lights it and raises the submarine) and the submarine
 ## (Dive or Quick trip, on one charge; ⚓ shows it is charged and opens the sheet). Back closes the menu, the pipe choice, then the sheet. Arrow keys move the
-## selection. Reads the session snapshot's `grid`, `rooms`, cash and salvage, and asks
+## selection. A kitchen's rush (#96) only shows here: its bar in the sheet, 🔥 once it is full
+## (a tap goes in, where the Rush button is) and embers while it lasts. Reads the session snapshot's `grid`, `rooms`, cash and salvage, and asks
 ## for commands; the game sends them through dispatch() and calls refresh() each frame.
 signal command_requested(request: Dictionary)
 signal close_requested
@@ -95,6 +96,8 @@ var _sheet_body: Control
 var _sheet_open := false
 var _rate_chip: UiChip
 var _collect: GameButton
+## The selected kitchen's rush bar: {phase, flame, word, bar, width}, or {} (#96).
+var _energy: Dictionary = {}
 ## The submarine sheet's charge meter while charging, and its time label.
 var _meter: UiBar
 var _meter_time: Label
@@ -199,6 +202,7 @@ func refresh(snapshot: Dictionary) -> void:
 			for out in p.get("outs", []):
 				if str(out.to) != "": links.append({"from": p.key, "outlet": p.outs.find(out), "to": str(out.to), "inlet": int(out.inlet)})
 		_art.set_plots(by_key, links)
+		_art.hot = _grid.plots.filter(func(p): return _rush_phase(p) == "on").map(func(p): return p.key)
 		_place_tiles()
 		_sync_bubbles()
 	_show_link()
@@ -225,12 +229,14 @@ func ride(traffic: Dictionary, drops: Array) -> void:
 func _structure_of() -> Array:
 	var structure := []
 	for p in _grid.plots:
-		structure.append([p.key, p.state, p.get("kind", ""), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", [])])
+		structure.append([p.key, p.state, p.get("kind", ""), p.get("pieces", []).size(), p.get("outs", []), p.get("inbound", []), _rush_phase(p)])
 	for key in _rooms:
 		var r: Dictionary = _rooms[key]
 		structure.append([key, int(r.notes) > 0, r.losing.is_empty()])
 	structure.append([_workshop, bool(_charge.ready), _dive_pending, _linking.is_empty()])
 	return structure
+
+static func _rush_phase(p: Dictionary) -> String: return str(p.get("rush", {}).get("phase", ""))
 
 func _sheet_key() -> Array:
 	var p := _plot(_selected)
@@ -259,6 +265,7 @@ func _update_numbers() -> void:
 	if is_instance_valid(_collect) and not r.is_empty():
 		var notes := UiMotion.grouped(int(r.notes))
 		if _collect.cost != notes: _collect.cost = notes
+	if not _energy.is_empty(): _show_energy(_plot(_selected).get("rush", {}))
 
 var _last_ok := false
 
@@ -372,7 +379,7 @@ func _plot_label(p: Dictionary) -> String:
 # ---------------------------------------------------------------- bubbles
 
 ## 💵 notes waiting and ⚠ plates dropped on each guest room, and + on a kitchen with no
-## pipe yet (#93), each its own 44 px target. None while choosing where a pipe goes.
+## pipe yet (#93) or 🔥 on one whose rush is ready (#96), each its own 44 px target. None while choosing where a pipe goes.
 func _wanted_bubbles() -> Array:
 	var list := []
 	if not _linking.is_empty(): return list
@@ -383,6 +390,8 @@ func _wanted_bubbles() -> Array:
 		if p.state != "room": continue
 		if p.kind == "kitchen" and not p.outs.is_empty() and p.outs.all(func(out): return str(out.to) == ""):
 			list.append({"id": "%s/pipe" % p.key, "art": "bubbles/plus", "name": "No pipe yet: add one", "alert": false, "key": p.key, "index": 0, "of": 1})
+		elif _rush_phase(p) == "ready":
+			list.append({"id": "%s/rush" % p.key, "art": "bubbles/flame", "name": "Rush ready: go in", "alert": false, "key": p.key, "index": 0, "of": 1})
 		if not _rooms.has(p.key): continue
 		var r: Dictionary = _rooms[p.key]
 		var here := []
@@ -448,6 +457,9 @@ func _bubble_tapped(id: String) -> void:
 		say("Full: plates lost", true, Vector2(_art.centre(key).x, _art.roof(key) - 4.0 * _unit))
 	elif what == "pipe":
 		start_link(key, 0)
+	elif what == "rush":
+		_select(key)
+		_enter(key)
 	elif what == "trip":
 		# ⚓ only opens Expedition (user, 2026-12-13): a one-tap trip would hide the dive.
 		_select(key)
@@ -693,7 +705,7 @@ func _pipe_cost(from: String, to: String) -> int:
 
 func _fill_sheet() -> void:
 	for child in _sheet_body.get_children(): child.queue_free()
-	_rate_chip = null; _collect = null; _meter = null; _meter_time = null
+	_rate_chip = null; _energy = {}; _collect = null; _meter = null; _meter_time = null
 	var p := _plot(_selected)
 	if p.is_empty() and not _selected in GridArt.SHORE:
 		_close_sheet(); return
@@ -746,6 +758,12 @@ func _fill_plot(p: Dictionary, width: float) -> float:
 		cx += chip.size.x / u + 6.0
 		_sheet_body.add_child(chip)
 	var chips_h := cy + 30.0
+	if p.has("rush"):
+		var row := _energy_row(p.rush, chip_room)
+		row.position = Vector2(chip_left, chips_h + 6.0) * u
+		_sheet_body.add_child(row)
+		chips.append(row)
+		chips_h += 36.0
 	var head_h := maxf(picture.size.y / u, chips_h)
 	picture.position.y = (head_h - picture.size.y / u) * 0.5 * u
 	if chips_h < head_h:
@@ -950,6 +968,42 @@ func _chips(p: Dictionary) -> Array:
 				"kitchen":
 					_rate_chip = add.call({"glyph": "dish", "text": "%d/min" % int(p.get("sent_per_minute", 0))})
 	return chips
+
+## The kitchen's rush bar in its sheet: the one inside, only to look at (#96).
+func _energy_row(rush: Dictionary, width: float) -> Control:
+	var u := _unit
+	var row := Control.new(); row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.size = Vector2(width, 30.0) * u
+	var flame := TextureRect.new(); flame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; flame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	flame.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	flame.position = Vector2(0, 2.0) * u; flame.size = Vector2(26.0, 26.0) * u
+	row.add_child(flame)
+	var word := _label("", 14.0, 900, Color("592c10"))
+	word.position = Vector2(34.0, 0) * u; word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(word)
+	var bar := UiBar.new(); row.add_child(bar)
+	_energy = {"phase": "", "row": row, "flame": flame, "word": word, "bar": bar, "width": width}
+	_show_energy(rush)
+	return row
+
+func _show_energy(rush: Dictionary) -> void:
+	if rush.is_empty(): return
+	var bar: UiBar = _energy.bar
+	if _energy.phase == rush.phase:
+		if absf(bar.value - float(rush.level)) > 0.001: bar.put(float(rush.level))
+		return
+	var u := _unit
+	_energy.phase = rush.phase
+	var words: String = {"fill": "", "ready": "Rush ready", "on": "Rush!"}[rush.phase]
+	var taken := UiKit.text_width(words, 14.0 * u) / u + 8.0 if words != "" else 0.0
+	_energy.word.text = words
+	_energy.word.size = Vector2(taken, 30.0) * u
+	_energy.flame.texture = UiKit.faded_art("bubbles/flame") if rush.phase == "fill" else UiKit.art("bubbles/flame")
+	_energy.flame.modulate.a = 0.75 if rush.phase == "fill" else 1.0
+	_energy.row.accessibility_name = {"fill": "Rush charging", "ready": "Rush ready inside", "on": "Rush on"}[rush.phase]
+	bar.setup({"kind": "heat", "value": float(rush.level), "w": float(_energy.width) - 34.0 - taken}, u)
+	bar.position = Vector2(34.0 + taken, 9.0) * u
 
 ## A room's pipes from kit `y` down: its inlets in use, two to a row (or the market's
 ## nigiri when none is), then every outlet. A pipe carries many dishes, so each row shows

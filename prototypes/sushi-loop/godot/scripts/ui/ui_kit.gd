@@ -38,6 +38,18 @@ static func glyph(name: String) -> Texture2D: return texture("glyphs/" + name)
 ## Colour art: "currency/cash", "currency/salvage", "bubbles/anchor" ...
 static func art(path: String) -> Texture2D: return texture(path)
 
+## Colour art with most of its colour gone, for something not lit yet.
+static func faded_art(path: String) -> Texture2D:
+	var id := "faded:" + path
+	if not _textures.has(id):
+		var image := art(path).get_image()
+		if image.is_compressed(): image.decompress()
+		image.convert(Image.FORMAT_RGBA8)
+		image.adjust_bcs(1.0, 1.0, 0.35)
+		image.generate_mipmaps()
+		_textures[id] = ImageTexture.create_from_image(image)
+	return _textures[id]
+
 static func text_width(text: String, px: float, weight := 900) -> float:
 	return font(weight).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(px))).x
 

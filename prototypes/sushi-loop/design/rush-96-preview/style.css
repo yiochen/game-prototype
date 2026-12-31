@@ -1,0 +1,27 @@
+/* #96 kitchen rush, on the pier: on top of #97's and #93's styles. */
+.rush-96 .kitchen-frame{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;background:#151b3c}
+.rush-96 .kitchen-frame.open{visibility:visible}
+.rush-96 .grid-view[hidden]{display:none}
+
+/* 🔥 over a kitchen whose bar is full */
+.rush-96 .bubble.hot .face img{animation:lick .5s ease-in-out infinite alternate;transform-origin:50% 90%}
+@keyframes lick{from{scale:1 .94;rotate:-3deg}to{scale:1.04 1.08;rotate:3deg}}
+
+/* a kitchen rushing while you are on the pier: firelight round it and embers off its roof */
+.rush-96 .plot-heat{position:absolute;pointer-events:none;width:0;height:0}
+.rush-96 .plot-heat::before{content:"";position:absolute;left:calc(-2.7*var(--k));top:calc(-2.7*var(--k));width:calc(5.4*var(--k));height:calc(5.4*var(--k));border-radius:50%;background:radial-gradient(#ff9a2ee6 35%,#ff6a1a88 52%,#ff6a1a00 70%);animation:glow .5s ease-in-out infinite alternate}
+.rush-96 .plot-heat i{position:absolute;z-index:1;width:5px;height:5px;border-radius:50%;background:#ffc04a;box-shadow:0 0 5px 1px #ff7a1f;animation:ember 1.2s linear infinite}
+.rush-96 .plot-heat i:nth-child(1){left:calc(-1.6*var(--k))}.rush-96 .plot-heat i:nth-child(2){left:calc(-1*var(--k));animation-delay:-.7s}.rush-96 .plot-heat i:nth-child(3){left:calc(-.3*var(--k));animation-delay:-.3s}
+.rush-96 .plot-heat i:nth-child(4){left:calc(.4*var(--k));animation-delay:-.95s}.rush-96 .plot-heat i:nth-child(5){left:calc(1*var(--k));animation-delay:-.5s}.rush-96 .plot-heat i:nth-child(6){left:calc(1.6*var(--k));animation-delay:-.15s}
+@keyframes glow{from{opacity:.75}to{opacity:1}}
+@keyframes ember{from{translate:0 calc(-1*var(--k));opacity:0}20%{opacity:1}to{translate:3px calc(-3.6*var(--k));opacity:0}}
+.rush-96.reduced .plot-heat i{display:none}
+
+/* the kitchen's sheet: the same bar as inside */
+.rush-96 .energy{display:flex;align-items:center;gap:8px;flex:1 1 100%;font-weight:900;font-size:14px;color:#592c10}
+.rush-96 .energy img{width:26px;height:26px}
+.rush-96 .energy.fill img{filter:saturate(.35) opacity(.75)}
+.rush-96 .energy .ui-bar{flex:1;min-width:50px}
+.rush-96 .energy span{white-space:nowrap}
+.rush-96 .energy span:empty{display:none}
+.rush-96 .ui-bar.heat>i{background:linear-gradient(#ffb347,#f2602a)}

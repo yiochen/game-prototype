@@ -40,6 +40,10 @@ extends Control
 ##   dome puts a dish on a coloured plate in a burst of stars. Tapped outside Build it
 ##   opens its sheet (plater_sheet.gd); a dish plated for the first time gets a card
 ##   (dish_news.gd) that flies into the Dishes pill, which opens the log (dish_log.gd).
+## - The rush (#96, design/rush-96-preview/, approved 2026-12-31): the control beside Dishes
+##   (rush_control.gd) charges as a spark flies in from each dish sent out, and full it is
+##   the red Rush button. A rush glows in from the screen's edges, embers rise and moving
+##   plates leave hot streaks. It hides behind Build and the Plater's sheet.
 signal leave_requested
 ## An outlet's tag (#93): choose where its pipe goes, on the pier.
 signal pipe_requested(outlet: int)
@@ -66,6 +70,8 @@ const KitchenLayer = preload("res://scripts/kitchen/kitchen_layer.gd")
 const TINT = preload("res://scripts/kitchen/tint.gdshader")
 const UiMotion = preload("res://scripts/ui/ui_motion.gd")
 const GameButton = preload("res://scripts/game_button.gd")
+const RushControl = preload("res://scripts/kitchen/rush_control.gd")
+const Rush = preload("res://scripts/features/rush.gd")
 
 const N := 7
 const WALL := 0.42
@@ -115,6 +121,11 @@ const LIFT := {"join": Vector2(150.0, 91.0), "bin": Vector2(150.0, 91.0), "plate
 const BURST := 1.1
 const REVEAL := 2.15
 const GOLDS := [Color("fff3c4"), Color("ffe27a"), Color("ffd15a"), Color("ffe27a"), Color("ffc83a")]
+## Seconds a dish's spark takes to the rush bar, and "Rush!" stays up.
+const SPARK := 0.62
+const SHOUT := 1.3
+## The glow a rush casts in from the screen's edges: from the edge, part way, and clear.
+const HEAT := [[0.0, Color(1.0, 0.408, 0.094, 0.5)], [0.45, Color(1.0, 0.549, 0.157, 0.2)], [1.0, Color(1.0, 0.667, 0.235, 0.0)]]
 static var _glow: GradientTexture2D
 static var _shine: GradientTexture2D
 
@@ -150,6 +161,11 @@ var plater_sheet: PlaterSheet
 ## The Plater whose sheet is open, or "".
 var sheet_for := ""
 var log_pill: UiHud
+var rush: RushControl
+var sparks_layer: KitchenLayer
+var shout: Label
+var _sparks: Array = []           # dishes' sparks on their way to the bar: {from, t}
+var _heat := 0.0                  # how hot the room looks, 0..1
 var dish_log: DishLog
 var news: DishNews
 var plates_button: GameButton
@@ -257,6 +273,8 @@ func _init() -> void:
 		picker_items.append(item)
 	log_pill = UiHud.new(); add_child(log_pill); log_pill.hide()
 	log_pill.pressed.connect(func(): tapped.emit(); open_log())
+	rush = RushControl.new(); add_child(rush); rush.hide()
+	rush.pressed.connect(tap_rush)
 	plater_sheet = PlaterSheet.new(); add_child(plater_sheet)
 	plater_sheet.closed.connect(func(): tapped.emit(); close_plater())
 	plater_sheet.buy_requested.connect(_buy_plate)
@@ -265,6 +283,12 @@ func _init() -> void:
 	news.pressed.connect(func(): tapped.emit(); open_log())
 	news.away.connect(func(): if log_pill.visible and not reduced_motion: UiMotion.bump(log_pill, 1.12))
 	lift_layer = KitchenLayer.new(); lift_layer.paint = _paint_lift; add_child(lift_layer); lift_layer.hide()
+	sparks_layer = KitchenLayer.new(); sparks_layer.paint = _paint_sparks; add_child(sparks_layer)
+	sparks_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shout = Label.new(); shout.text = "Rush!"; shout.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(shout); shout.hide()
+	shout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; shout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	shout.add_theme_font_override("font", UiKit.font(1000))
+	for ink in [["font_color", Color("ffd84a")], ["font_outline_color", Color("592c10")], ["font_shadow_color", Color("592c10")]]: shout.add_theme_color_override(ink[0], ink[1])
 	tip = UiTip.new(); tip.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tip); tip.hide()
 	dish_log = DishLog.new(); add_child(dish_log)
 	dish_log.closed.connect(func(): tapped.emit(); close_log())
@@ -337,7 +361,13 @@ func open(plot: String, snapshot: Dictionary) -> void:
 	news.picture.art = art
 	for b in picker_buttons: b.picture.art = art
 	_dim = 1.0
+	_sparks.clear()
+	sparks_layer.queue_redraw()
+	shout.hide()
+	rush.reduced_motion = reduced_motion
+	rush.reset()
 	refresh(snapshot, [])
+	_heat = 1.0 if _rushing() else 0.0
 	show()
 	grab_focus()
 
@@ -366,6 +396,7 @@ func refresh(snapshot: Dictionary, events: Array) -> void:
 				if event.get("first", false): _tell_new(event)
 			"served", "cleared":
 				var c := Kitchen.connector(kitchen, int(event.connector))
+				if event.get("charged", false): _throw_spark(c)
 				_departing.append({"tile": event.tile, "on": event.on, "level": int(event.get("level", Kitchen.PAPER)), "side": str(c.get("wall", "S"))})
 	if cash.amount != coins: cash.set_amount(coins)
 	if sheet_for != "": plater_sheet.show_state(kitchen, sheet_for, _pipes, coins)
@@ -419,6 +450,108 @@ func _buy_plate(level: int) -> void:
 		return
 	_rises.append({"at": tile_base(mid), "amount": -int(result.price), "t": _time})
 	_bursts.append({"tile": mid, "level": level, "t": _time})
+
+# ---------------------------------------------------------------- the rush (#96)
+
+func _rushing() -> bool: return kitchen.has("rush") and Rush.running(kitchen.rush)
+
+## The bar counts a dish once its spark lands, so the button waits for the last one.
+func _show_rush() -> void:
+	if not kitchen.has("rush"): return
+	if not rush.visible: _sparks.clear()
+	var phase := Rush.phase(kitchen.rush)
+	if phase == "on": rush.show_state("on", Rush.level(kitchen.rush))
+	elif phase == "ready" and _sparks.is_empty(): rush.show_state("ready", 1.0)
+	else: rush.show_state("fill", maxf(0.0, Rush.level(kitchen.rush) - _sparks.size() / float(Rush.balance().dishes)))
+
+func tap_rush() -> void:
+	match rush.phase:
+		"fill": say("Send out dishes to fill it", false, rush.position + Vector2(rush.size.x * 0.5, 14.0 * unit))
+		"ready":
+			tapped.emit()
+			_close_picker()
+			if _send({"type": "kitchen_rush", "kitchen": key}).get("ok", false): _shout()
+
+func _shout() -> void:
+	shout.show()
+	shout.modulate.a = 1.0
+	shout.scale = Vector2.ONE
+	shout.rotation = 0.0
+	var tween := shout.create_tween()
+	if shout.has_meta("tween") and shout.get_meta("tween").is_valid(): shout.get_meta("tween").kill()
+	shout.set_meta("tween", tween)
+	if reduced_motion: tween.tween_interval(SHOUT * 0.8)
+	else:
+		shout.modulate.a = 0.0
+		shout.scale = Vector2.ONE * 0.4
+		shout.rotation = deg_to_rad(-8.0)
+		tween.tween_property(shout, "scale", Vector2.ONE * 1.15, SHOUT * 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.parallel().tween_property(shout, "modulate:a", 1.0, SHOUT * 0.16)
+		tween.parallel().tween_property(shout, "rotation", deg_to_rad(-4.0), SHOUT * 0.16)
+		tween.tween_property(shout, "scale", Vector2.ONE, SHOUT * 0.1)
+		tween.tween_property(shout, "scale", Vector2.ONE * 1.03, SHOUT * 0.49)
+		tween.tween_property(shout, "scale", Vector2.ONE * 1.3, SHOUT * 0.25)
+	tween.parallel().tween_property(shout, "modulate:a", 0.0, SHOUT * 0.25)
+	tween.tween_callback(shout.hide)
+
+## A dish sent out throws a spark from its outlet to the bar.
+func _throw_spark(c: Dictionary) -> void:
+	if visible and rush.visible and not reduced_motion: _sparks.append({"from": _hatch_at(c) - Vector2(0, 0.3 * cell), "t": _time})
+
+func _land_sparks() -> void:
+	if _sparks.is_empty(): return
+	var flying := _sparks.size()
+	_sparks = _sparks.filter(func(s): return _time - float(s.t) < SPARK)
+	if _sparks.size() < flying:
+		rush.catch_spark()
+		_show_rush()
+	sparks_layer.queue_redraw()
+
+func _paint_sparks(layer: KitchenLayer) -> void:
+	var to := rush.position + rush.flame_point()
+	var flame := UiKit.art("bubbles/flame")
+	for s in _sparks:
+		var f := pow(clampf((_time - float(s.t)) / SPARK, 0.0, 1.0), 1.7)
+		var from: Vector2 = s.from
+		var over := Vector2((from.x + to.x) * 0.5 + (to.x - from.x) * 0.15, minf(from.y, to.y) - 40.0 * unit)
+		var at := _curve(from, over, to, f)
+		var side := 26.0 * unit * (0.6 + 0.7 * sin(f * PI))
+		layer.draw_texture_rect(_warm(), Rect2(at - Vector2.ONE * side, Vector2.ONE * side * 2.0), false)
+		layer.draw_texture_rect(flame, Rect2(at - Vector2.ONE * side * 0.5, Vector2.ONE * side), false)
+
+## Hot streaks behind a plate that moves during a rush.
+func _streaks(k: String, p: Dictionary, at: Vector2) -> void:
+	if _heat < 0.05 or reduced_motion or str(p.get("from", k)) == k: return
+	var way := _plate_point(k, p, 1.0) - _plate_point(k, p, 0.0)
+	if way.length() < 1.0: return
+	var d := way.normalized()
+	for line in [[-0.17, 0.42, 2.5], [0.0, 0.6, 3.5], [0.17, 0.42, 2.5]]:
+		var head := at - Vector2(0, deck()) - d * Vector2(0.2, 0.16) * cell + Vector2(d.y, d.x) * float(line[0]) * cell
+		var shade := _heat * _dimmer
+		_canvas.draw_polyline_colors(PackedVector2Array([head, head - d * float(line[1]) * cell]),
+			PackedColorArray([Color(1.0, 0.84, 0.353, 0.95 * shade), Color(1.0, 0.43, 0.118, 0.0)]), float(line[2]) * unit, true)
+
+## The room during a rush: a warm glow in from the screen's edges, and embers rising through it.
+func _draw_heat() -> void:
+	if _heat < 0.02: return
+	var strength := _heat * (0.85 if reduced_motion else 0.85 + 0.15 * sin(_time * 7.0))
+	var box := area
+	for band in [[box.position, Vector2(0, box.size.y), Vector2(70, 0)], [Vector2(box.end.x, box.position.y), Vector2(0, box.size.y), Vector2(-70, 0)],
+			[Vector2(box.position.x, box.end.y), Vector2(box.size.x, 0), Vector2(0, -190)], [box.position, Vector2(box.size.x, 0), Vector2(0, 60)]]:
+		var into: Vector2 = band[2] * unit
+		for i in 2:
+			var a: Vector2 = band[0] + into * float(HEAT[i][0])
+			var b: Vector2 = band[0] + into * float(HEAT[i + 1][0])
+			var near := Color(HEAT[i][1], HEAT[i][1].a * strength)
+			var far := Color(HEAT[i + 1][1], HEAT[i + 1][1].a * strength)
+			draw_polygon(PackedVector2Array([a, a + band[1], b + band[1], b]), PackedColorArray([near, near, far, far]))
+	if reduced_motion: return
+	for i in 26:
+		var f := fmod(_time * (0.22 + 0.2 * _chance(i, 1)) + _chance(i, 2), 1.0)
+		var at := Vector2(_chance(i, 3) * box.size.x + sin(_time * 2.0 + i) * 10.0 * unit, box.size.y + 10.0 * unit - f * box.size.y * (0.55 + 0.45 * _chance(i, 4)))
+		draw_circle(box.position + at, (1.6 + 2.4 * _chance(i, 5)) * (1.0 - f * 0.5) * unit, Color(Color("ffb53c") if i % 3 else Color("ff6a2a"), _heat * sin(f * PI)), true, -1.0, true)
+
+static func _chance(i: int, n: int) -> float: return fposmod(sin(i * 12.9898 + n * 78.233) * 43758.5453, 1.0)
 
 func open_log() -> void:
 	_close_picker()
@@ -484,6 +617,16 @@ func layout(scene: Rect2, inset: float, sky := 0.0) -> void:
 	plates_button.size = Vector2(104.0, 46.0) * k
 	sell_button.size = Vector2(128.0, 46.0) * k
 	for b in [turn_button, plates_button, sell_button]: b.fit(k)
+	rush.fit(k)
+	rush.position = Vector2(scene.end.x - (14.0 + RushControl.SIZE.x) * k, scene.end.y - (36.0 + RushControl.SIZE.y) * k)
+	shout.add_theme_font_size_override("font_size", roundi(84.0 * k))
+	shout.add_theme_constant_override("outline_size", roundi(24.0 * k))
+	shout.add_theme_constant_override("shadow_outline_size", roundi(24.0 * k))
+	shout.add_theme_constant_override("shadow_offset_x", 0)
+	shout.add_theme_constant_override("shadow_offset_y", roundi(5.0 * k))
+	shout.size = Vector2(scene.size.x, 90.0 * k)
+	shout.position = scene.position + Vector2(0, 300.0 * k)
+	shout.pivot_offset = shout.size * 0.5
 	log_pill.set_meta("count", -1)
 	_place_log_pill()
 	plater_sheet.layout(scene, k)
@@ -531,14 +674,14 @@ func _layout_picker() -> void:
 		picker_buttons[i].fit(k)
 		picker_buttons[i].position = Vector2(12.0 * k + (i % cols) * step.x, 38.0 * k + floori(i / float(cols)) * step.y)
 
-## "Dishes N", centred at the bottom.
+## "Dishes N", at the bottom beside the rush control.
 func _place_log_pill() -> void:
 	var made: int = _book.get("plated", {}).size()
 	if int(log_pill.get_meta("count", -1)) != made:
 		log_pill.set_meta("count", made)
-		log_pill.setup({"glyph": "book", "text": "Dishes  %d" % made, "dot": not _book.get("plated_new", []).is_empty()}, unit)
+		log_pill.setup({"glyph": "book", "text": "Dishes  %d" % made, "h": 48.0, "dot": not _book.get("plated_new", []).is_empty()}, unit)
 		log_pill.accessibility_name = "Dish log, %d made" % made
-		log_pill.position = Vector2(area.get_center().x - log_pill.size.x * 0.5, area.end.y - 34.0 * unit - log_pill.size.y)
+		log_pill.position = Vector2(area.position.x + 14.0 * unit, area.end.y - 36.0 * unit - log_pill.size.y)
 		news.pill = Rect2(log_pill.position, log_pill.size)
 	log_pill.set_dot(not _book.get("plated_new", []).is_empty())
 
@@ -560,6 +703,8 @@ func _refresh_controls() -> void:
 	sheet.visible = building
 	_place_log_pill()
 	log_pill.visible = not building and sheet_for == ""
+	rush.visible = log_pill.visible
+	_show_rush()
 	var label := "Done" if building else "Build"
 	if build_pill.label != label:
 		build_pill.accessibility_name = label
@@ -1074,6 +1219,8 @@ func _process(delta: float) -> void:
 		_shone[mid] = int(machine.work.began)
 		_bursts.append({"tile": mid, "level": int(machine.work.level), "t": _time})
 	_bursts = _bursts.filter(func(b): return _time - float(b.t) < BURST)
+	_heat = lerpf(_heat, 1.0 if _rushing() else 0.0, minf(1.0, delta * 7.0))
+	_land_sparks()
 	queue_redraw()
 
 # ---------------------------------------------------------------- drawing
@@ -1321,6 +1468,14 @@ func _burst(p: Vector2, level: int, f: float) -> void:
 		var at := p + Vector2.from_angle(i * TAU / n + 0.3) * Vector2(r, r * 0.85)
 		PlateArt.star(_canvas, at, (0.13 if odd else 0.2 + 0.015 * level) * cell * (1.0 - f * 0.6), Color(Color.WHITE if odd else GOLDS[level], _dimmer * minf(1.0, 2.2 * (1.0 - f))), f * 1.4 + i)
 
+## The light round a flame.
+static func _warm() -> GradientTexture2D:
+	if _glow == null:
+		_glow = GradientTexture2D.new(); _glow.width = 64; _glow.height = 64
+		_glow.fill = GradientTexture2D.FILL_RADIAL; _glow.fill_from = Vector2(0.5, 0.5); _glow.fill_to = Vector2(1.0, 0.5)
+		_glow.gradient = Gradient.new(); _glow.gradient.colors = PackedColorArray([Color(1.0, 0.745, 0.275, 0.75), Color(1.0, 0.47, 0.12, 0.0)])
+	return _glow
+
 ## The Sear's flame: tongues from the burner down onto the plate, and their glow.
 func _flame(at: Vector2, e: float, alpha: float) -> void:
 	if e < 1.0: return
@@ -1330,12 +1485,8 @@ func _flame(at: Vector2, e: float, alpha: float) -> void:
 	var t := _seconds()
 	var top := at.y - 1.15 * HEIGHT * cell
 	var low := at.y - deck() - 0.02 * cell
-	if _glow == null:
-		_glow = GradientTexture2D.new(); _glow.width = 64; _glow.height = 64
-		_glow.fill = GradientTexture2D.FILL_RADIAL; _glow.fill_from = Vector2(0.5, 0.5); _glow.fill_to = Vector2(1.0, 0.5)
-		_glow.gradient = Gradient.new(); _glow.gradient.colors = PackedColorArray([Color(1.0, 0.745, 0.275, 0.75), Color(1.0, 0.47, 0.12, 0.0)])
 	var reach := Vector2(0.42, 0.42) * cell
-	_canvas.draw_texture_rect(_glow, Rect2(Vector2(at.x, low) - reach, reach * 2.0), false, Color(1, 1, 1, shade))
+	_canvas.draw_texture_rect(_warm(), Rect2(Vector2(at.x, low) - reach, reach * 2.0), false, Color(1, 1, 1, shade))
 	for tongue in [[Color("ff7a1f"), 0.075, 1.0], [Color("ffc23a"), 0.05, 0.86], [Color("fff3c0"), 0.026, 0.62]]:
 		var w: float = tongue[1] * cell
 		for i in range(-2, 3):
@@ -1548,7 +1699,9 @@ func _draw() -> void:
 		var p: Dictionary = kitchen.plates[k]
 		var at := _plate_point(k, p, eased)
 		var row := roundi((at.y - origin.y) / cell - 0.5)
-		items.append([row, 2.0, func(): _faded(func(): _tile_plate(k, p, at))])
+		items.append([row, 2.0, func(): _faded(func():
+			_streaks(k, p, at)
+			_tile_plate(k, p, at))])
 	items.append_array(_dropping_items())
 	for d in _departing:
 		var from := tile_base(d.tile)
@@ -1595,6 +1748,7 @@ func _draw() -> void:
 		draw_rect(Rect2(area.get_center().x - width * 0.5 - 14.0 * unit, y - 14.0 * unit, width + 28.0 * unit, 28.0 * unit), Color(NIGHT, 0.6))
 		UiKit.draw_text(self, text_value, area.get_center().x - width * 0.5, y, 15.0, unit, UiKit.CREAM)
 	RoomView.draw_night_sky(self, Rect2(area.position, Vector2(area.size.x, sky_height)))
+	_draw_heat()
 	art.end_frame()
 
 static func _hatch_row(c: Dictionary) -> int:

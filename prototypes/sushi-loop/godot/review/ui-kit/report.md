@@ -10,7 +10,7 @@ Per cell: mean absolute difference (0-255, max channel) and the share of pixels 
 | btn-maple-dot | 3.44 | 3.45% | 155 |
 | btn-secondary | 2.82 | 3.24% | 181 |
 | btn-pressed | 3.87 | 3.21% | 167 |
-| hud-menu | 2.79 | 3.02% | 170 |
+| hud-menu | 2.78 | 3.02% | 170 |
 | btn-selected | 2.86 | 2.77% | 195 |
 | hud-cash | 3.32 | 2.72% | 213 |
 | hud-salvage | 2.96 | 2.51% | 209 |
@@ -28,8 +28,8 @@ Per cell: mean absolute difference (0-255, max channel) and the share of pixels 
 | count-12 | 0.91 | 0.82% | 145 |
 | close | 1.29 | 0.81% | 187 |
 | close-pressed | 1.27 | 0.81% | 187 |
-| bubble-pressed | 1.95 | 0.76% | 62 |
 | bubble-anchor | 2.04 | 0.76% | 62 |
+| bubble-pressed | 1.95 | 0.76% | 62 |
 | dot | 0.47 | 0.76% | 52 |
 | bubble-flame | 1.69 | 0.65% | 73 |
 | chip-stool | 0.87 | 0.49% | 166 |
@@ -42,6 +42,7 @@ Per cell: mean absolute difference (0-255, max channel) and the share of pixels 
 | glyphs | 1.03 | 0.10% | 59 |
 | bar-rep | 0.21 | 0.03% | 54 |
 | bar-mas | 0.21 | 0.02% | 49 |
+| bar-heat | 0.22 | 0.02% | 45 |
 | panel | 1.09 | 0.00% | 35 |
 | sheet | 1.08 | 0.00% | 29 |
 | catalog | 0.13 | 0.00% | 18 |

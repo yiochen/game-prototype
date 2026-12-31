@@ -1,0 +1,35 @@
+/* #96: the kitchen's page, on top of #94's styles. Scoped, so the built site's stylesheet order never matters. */
+.kitchen-96{overflow:hidden;background:#151b3c}
+.kitchen-96 .phone{border-radius:0;box-shadow:none}
+.kitchen-96 .news{top:auto;bottom:104px}.kitchen-96 .news.high{top:108px;bottom:auto}
+
+/* the bottom row: Dishes, then Rush. Rush keeps its place and size in all three states. */
+.kitchen-96 .phone .log{left:14px;bottom:36px;transform:none;--h:48px}
+.kitchen-96 .phone .rush{position:absolute;right:14px;bottom:36px;z-index:2;width:206px;height:48px;min-height:48px;--h:48px;gap:7px;justify-content:flex-start;padding-left:10px;padding-right:18px;touch-action:manipulation}
+.kitchen-96 .rush>img{width:30px;height:30px;margin:0;flex:none;transform-origin:50% 90%}
+.kitchen-96 .rush .ui-bar{flex:1;height:14px;border-radius:7px}
+.kitchen-96 .rush .ui-bar>i{border-radius:7px;background:linear-gradient(#ffb347,#f2602a)}
+.kitchen-96 .rush.fill>img{filter:saturate(.35) opacity(.8)}
+.kitchen-96 .phone .rush.ready{justify-content:center;gap:8px;padding:0 18px;font-size:21px;font-weight:900}
+.kitchen-96 .rush.ready .ui-bar{display:none}
+.kitchen-96 .rush.ready>img{width:36px;height:36px;margin:-6px 0 0}
+.kitchen-96 .rush.ready::before{content:"";position:absolute;inset:-3px;border-radius:999px;box-shadow:0 0 0 3px #ffd15a,0 0 20px 7px #ff9a2ecc;animation:ask .7s ease-in-out infinite alternate;pointer-events:none}
+.kitchen-96 .rush.ready>img,.kitchen-96 .rush.on>img{animation:lick .45s ease-in-out infinite alternate}
+.kitchen-96 .rush.on>img{animation-duration:.18s}
+.kitchen-96 .rush.on #rushWord{color:#c23d1a}
+@keyframes ask{from{opacity:.45}to{opacity:1}}
+@keyframes lick{from{scale:1 .94;rotate:-3deg}to{scale:1.04 1.1;rotate:3deg}}
+.kitchen-96 .spark{position:absolute;z-index:6;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;filter:drop-shadow(0 0 6px #ff9a2e)}
+.kitchen-96 .shout{position:absolute;left:0;right:0;top:300px;z-index:6;text-align:center;pointer-events:none;font-size:84px;line-height:1;font-weight:1000;color:#ffd84a;-webkit-text-stroke:12px #592c10;paint-order:stroke fill;filter:drop-shadow(0 5px 0 #592c10) drop-shadow(0 0 22px #ff7a1f)}
+
+/* #93's outlet tags */
+.kitchen-96 .outlet-tag{position:absolute;z-index:2;min-height:44px;gap:7px;padding:0 12px;font-size:16px}
+.kitchen-96 .outlet-tag.left{transform:translateY(-50%)}.kitchen-96 .outlet-tag.right{transform:translate(-100%,-50%)}.kitchen-96 .outlet-tag.mid{transform:translateX(-50%)}
+.kitchen-96 .outlet-tag:active{filter:brightness(.94)}
+.kitchen-96 .outlet-tag .ui-glyph{--s:16px;margin:0}
+.kitchen-96 .locator{display:grid;grid-template-columns:repeat(5,6px);gap:2px}
+.kitchen-96 .locator i{width:6px;height:6px;border-radius:1.5px;background:#e1cba3}
+.kitchen-96 .locator i.me{background:#633b21}.kitchen-96 .locator i.to{background:#ff624b}
+
+.kitchen-96.reduced *,.kitchen-96.reduced *::before{animation:none!important}
+@media (prefers-reduced-motion:reduce){.kitchen-96 *,.kitchen-96 *::before{animation:none!important}}

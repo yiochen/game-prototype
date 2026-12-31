@@ -13,7 +13,7 @@ One HTML reference for every widget the game reuses (user, 2026-12-05: keep the 
 | Bottom sheet | `.ui-sheet` + `.ui-grab` | `ui/ui_box.gd` with `UiKit.sheet()` | The maple panel with top corners only, a cream catalog inside. |
 | Chip | `.ui-chip` (`.short`, `.ok`) | `ui/ui_chip.gd` | A fact on a catalog. |
 | Port | `.ui-port.in` / `.out` | `ui/ui_box.gd` with `UiKit.port()` | Blue in, green out (#89). |
-| Bar | `.ui-bar.rep` / `.mas` | `ui/ui_bar.gd` | |
+| Bar | `.ui-bar.rep` / `.mas` / `.heat` | `ui/ui_bar.gd` | |
 | Tip | `.ui-tip` (`.warn`, `.below`) | `ui/ui_tip.gd` | Walnut note with a caret; red for a warning. |
 | World bubble | `.ui-bubble` (`.alert`) | `ui/ui_bubble.gd` | The #62 tea bubble's family: cream with a walnut outline, tail centred; contents are colour art. |
 | Glyphs | `.ui-glyph.g-*` | `UiKit.glyph(name)` (`assets/ui/kit/glyphs/`) | Flat single-colour masks; they take the text colour. |
