@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sushi Loop · #96 kitchen</title>
+  <script type="module" crossorigin src="../../../../../assets/sushi-loop/design/rush-96-preview/kitchen-ClwK839J.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/engine-CP8NXN07.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/manifest-NI-2b9a4.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/kit-DRlZ-bLz.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/kit-R9jUBS0I.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/kit-DZh00gwQ.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/kit-BU6lkkbw.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/junction-NSW-D1cs5Hy8.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/belt-BF-g6cL-.js">
+  <link rel="modulepreload" crossorigin href="../../../../../assets/balance-Bfugc9G1.js">
+  <link rel="stylesheet" crossorigin href="../../../../../assets/engine-B_bNjzNg.css">
+  <link rel="stylesheet" crossorigin href="../../../../../assets/kitchen-4QyoarqH.css">
+  <link rel="stylesheet" crossorigin href="../../../../../assets/ui-kit-DgKhKbzj.css">
+</head>
+<body class="kitchen-96">
+<div class="phone ui" id="phone">
+  <canvas id="view" width="390" height="844" aria-label="Kitchen"></canvas>
+  <div id="tags"></div>
+  <div class="hud" id="hud">
+    <button class="ui-hud" id="pier" aria-label="Back to the pier"><span class="ui-glyph g-back"></span>Pier</button>
+    <div class="ui-hud cash" role="status"><img id="cashIcon" alt=""><span id="cash">0</span></div>
+    <button class="ui-hud" id="build" aria-controls="palette" aria-expanded="false"><span class="ui-glyph g-edit"></span><span id="buildLabel">Build</span></button>
+  </div>
+  <p class="instruction" id="instruction" hidden></p>
+  <div class="actions" id="actions" hidden>
+    <button class="ui-btn secondary" id="turn">Turn</button>
+    <button class="ui-btn secondary" id="upgrade" hidden><span class="ui-glyph g-upgrade"></span>Plates</button>
+    <button class="ui-btn maple" id="sell">Sell</button>
+  </div>
+  <button class="ui-hud log" id="log" aria-label="Dish log"><span class="ui-glyph g-book"></span>Dishes&nbsp;<span id="logCount">0</span></button>
+  <button class="rush fill ui-hud" id="rush"><img id="rushFlame" alt=""><span id="rushWord">Rush</span><span class="ui-bar heat"><i id="rushBar"></i></span></button>
+  <div class="shout" id="shout" aria-hidden="true" hidden>Rush!</div>
+  <button class="ui-panel news" id="news" aria-live="polite" hidden>
+    <span class="rays"><img id="newsArt" alt=""></span>
+    <span class="words"><small>New dish!</small><b id="newsName"></b><span class="jump" id="newsPrice"></span></span>
+  </button>
+  <section class="ui-sheet plater" id="plater" role="dialog" aria-label="Plater" hidden>
+    <div class="top"><div><h2>Plater</h2><span id="platerDish"></span></div><button class="ui-close" id="platerX" aria-label="Close"></button></div>
+    <div class="ui-catalog"><ol class="ladder" id="ladder"></ol>
+      <div class="need" id="mastery" hidden><span></span><div class="ui-bar mas"><i></i></div></div>
+      <button class="ui-btn primary" id="buyPlate"></button><p class="best" id="finest" hidden>The finest plate there is</p></div>
+  </section>
+  <div class="veil" id="veil" hidden>
+    <section class="ui-panel book" id="book" role="dialog" aria-label="Dish log" hidden>
+      <div class="top"><div><h2>Dishes</h2><span id="kinds"></span></div><button class="ui-close" id="bookX" aria-label="Close"></button></div>
+      <ul class="ui-catalog dishes" id="dishes"></ul>
+    </section>
+  </div>
+  <img class="lift" id="lift" alt="" hidden>
+  <section class="ui-panel picker" id="picker" role="dialog" aria-label="Inlet ingredient" hidden>
+    <div class="picker-title">This inlet sends</div>
+    <div class="picker-row" id="pickerRow"></div>
+  </section>
+  <section class="ui-sheet palette" id="palette" aria-label="Build palette" hidden>
+    <div class="tabs" role="tablist">
+      <button class="ui-btn maple selected" role="tab" aria-selected="true"><span class="ui-glyph g-layout"></span>Line</button>
+    </div>
+    <div class="ui-catalog band" id="band"></div>
+  </section>
+</div>
+</body>
+</html>
